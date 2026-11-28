@@ -20,7 +20,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: emsebi/MikroTik-Route-Manager
-          ref: f8cc434726289f3219bf117fe78409bc2a2b45fc
+          ref: 9350141a1ebfe53c6c964250f89600d105729368
           path: independent-mrm-source
           persist-credentials: false
           clean: true
@@ -52,7 +52,7 @@ jobs:
           fi
           for i in $(seq 1 15); do
             if curl --noproxy '*' -fsS --max-time 3 http://10.1.1.5:8088/healthz >/dev/null; then
-              echo "MRM isolated deployment healthy: http://10.1.1.5:8088/login"
+              echo "EMSebi Route Manager deployment healthy: http://10.1.1.5:8088/login"
               echo "First-run admin password is available ONLY in local container logs/Portainer."
               exit 0
             fi
