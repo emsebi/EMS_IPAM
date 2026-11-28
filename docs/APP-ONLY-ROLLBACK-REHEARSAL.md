@@ -56,3 +56,69 @@ After asserting a deliberately failed recovery, the **test harness only** restor
 The historical [updater at 1800cc1](https://github.com/emsebi/EMS_IPAM/blob/1800cc119166ee65cd90cbc810cf7d52d733cf1c/.github/workflows/main-panel-guarded-update.yml) is **not modified or invoked** by this change. It still requires `$LIVE/modules` before an update but leaves the app on `$BACK/modules`, does not persist that selection in the normal Compose configuration, and suppresses restore-command failure without requiring recovery health/identity. The new controller validates a replacement for the last behavior in isolation; it is not wired into that unsafe historical workflow.
 
 Before VM rollout, implement and rehearse a reviewed app-only adapter that captures the actual installed mounts/configuration, persists a durable lifecycle selection, holds a deployment lock, records crash-recovery state, preserves the exact frozen modules, validates all startup/migration compatibility and restores a real permitted backup in isolation. In-process exception/interrupt handling does not claim power-loss, SIGKILL or deployment-host restart recovery. Direct VM access was previously unavailable from this workspace; no new access or install is attempted here. Continue independent #89 work while this operational gate is blocked. No new real RADIUS test is requested.
+
+
+## Durable transition fence and explicit recovery verification
+
+`scripts/app_only_journal.py` now wraps the shared controller in the Docker
+rehearsal. Its `execute_journaled_transition(adapter, directory)` acquires a
+nonblocking Linux `flock` **before any adapter access**, and writes an atomic,
+fsynced pending record before the first app mutation. The record holds only an
+operation ID, status/phase, immutable baseline image/configuration hash and one
+aggregate protected-identity hash; no environment, credentials, row data or raw
+adapter exceptions. The lock file is never unlinked. Files are private 0600 in a
+0700 directory; symlinked paths, hard-linked/nonregular files, unknown schemas,
+duplicate JSON keys and corrupt/oversized records are refused.
+
+All invocations for one installation must use the **same stable state directory**
+on a trusted local durable filesystem, outside release/checkout/temporary
+locations. The rehearsal uses a temporary directory only because all its
+resources are disposable. This is an advisory single-host lock, not a distributed
+lock or a defense against another root/operator bypassing it. It is not wired
+into any VM workflow. Do not delete a pending record, choose a fresh directory,
+or remove the lock file to bypass a failed operation.
+
+A verified apply or rollback writes a completed outcome. A failed rollback leaves
+`recovery_required`; SIGKILL leaves `pending`. Both block the next apply without
+calling its adapter. Failure to persist the initial mutation fence prevents
+installation; failure to write during recovery does not suppress in-process app
+restoration, but never permits a success claim or blind retry. A failed terminal
+write also fails the caller. Preflight refusal before mutation does not create a
+pending operation or erase earlier evidence.
+
+`verify_pending_recovery(adapter, directory)` is an explicit **read-only** check.
+It requires the original captured app image/configuration, healthy baseline,
+preserved data and original protected identities, independently, before marking
+the record recovered. It calls neither install nor restore and cannot repair a
+protected component or database. A healthy but different candidate is not enough.
+The caller must retain independent data expectations; the hash-only journal is
+not a backup, a launch manifest, an audit history, or a source of credentials.
+A future reviewed operational adapter must supply that evidence and any explicitly
+permitted app-only repair. No automatic restart/retry is implemented.
+
+The 17 new journal tests (32 with the existing controller tests) include real
+competing processes and SIGKILL after simulated install, during simulated
+rollback and before terminal persistence. They also exercise corrupt state,
+unsafe file types/modes, storage/atomic-replace/fsync failure, stale lock release,
+repeat transitions and strict read-only recovery. These are local filesystem /
+process tests, not a VM test or power-loss simulation.
+
+The existing ten Docker outcomes now all use the journal. Each deliberately
+failed rollback must block another apply; only after test-harness restoration
+and all four independent recovery checks may the fixture continue. An additional
+case kills the real controller process **after Docker has removed the owned test
+app**, then verifies the durable pending fence, refusal of a second apply and
+explicit restoration/verification of the captured current baseline. It takes a
+fresh restored backup first, so the full rehearsal has ten actual backup restores.
+No Docker command is in flight at that acknowledged kill checkpoint. Evidence
+retains `journal_checks` and `process_kill` separately from transition outcomes.
+The protected DB and inert sentinel keep their identities; acknowledged rows,
+color choices and ledger survive, without restoring the app database.
+
+This increment closes the tested single-host concurrency/process-death gap only
+for the isolated adapter. Actual installed-mount/config capture, durable Compose
+selection, retained-module startup/migration compatibility and protected VM
+installation/UI acceptance remain blocked. Disk/host power loss, filesystem or
+Docker-daemon crash, concurrent production writes, distributed deployments and
+non-cooperating commands are not covered. The old operational updater and
+lab-deploy remain prohibited; RADIUS remains fully frozen and is not tested here.

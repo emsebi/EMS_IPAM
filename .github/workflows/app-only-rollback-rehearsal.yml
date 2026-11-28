@@ -4,7 +4,9 @@ on:
     paths:
       - scripts/app-only-rollback-rehearsal.py
       - scripts/app_only_transition.py
+      - scripts/app_only_journal.py
       - scripts/tests/test_app_only_transition.py
+      - scripts/tests/test_app_only_journal.py
       - .github/workflows/app-only-rollback-rehearsal.yml
       - docker-app/server/**
       - docker-app/public/**
@@ -15,7 +17,9 @@ on:
     paths:
       - scripts/app-only-rollback-rehearsal.py
       - scripts/app_only_transition.py
+      - scripts/app_only_journal.py
       - scripts/tests/test_app_only_transition.py
+      - scripts/tests/test_app_only_journal.py
       - .github/workflows/app-only-rollback-rehearsal.yml
       - docker-app/server/**
       - docker-app/public/**
@@ -41,7 +45,7 @@ jobs:
       - name: Verify source and test app transition failures
         run: |
           python3 candidate/scripts/checksums.py --check
-          python3 -m unittest discover -s candidate/scripts/tests -p 'test_app_only_transition.py' -v
+          python3 -m unittest discover -s candidate/scripts/tests -p 'test_app_only*.py' -v
       - name: Restore backup and exercise app transition failures in disposable Docker
         run: |
           python3 candidate/scripts/app-only-rollback-rehearsal.py --baseline baseline --candidate candidate --evidence evidence/app-only-rollback.json

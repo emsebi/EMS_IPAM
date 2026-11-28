@@ -1,3 +1,25 @@
+# Integrate durable rollout fence into ongoing #93 — 2026-11-28
+
+Continue map HEAD 840efd5 with #96 merge 57f34e93e33927e5c1b385e0e95cbbfce3a7349d. Candidate c9babea passed all four gates in 46184763709 (51 browser/API) and isolated rehearsal 46184763518; downloaded artifact 15278858915 proves ten expected transitions, ten real backup restores and SIGKILL after owned-app removal with retry blocked and explicit recovery verified. This integration changes only rollout scripts/tests/docs/checksums plus the already published main screenshot; map/app runtime code from 840efd5 is unchanged. Retain both continuation histories and the complete checksum inventory. Exact merged/integration CI belongs in #89.
+
+The journal protects the isolated adapter from concurrent/blind retries; it is not a VM adapter or automatic crash repair. Installed mounts/durable Compose and retained-module compatibility still block rollout. No VM deployment/contact or real device access; RADIUS remains fully frozen, no new real test, and Dark Mode/data preserved. #93 remains draft/PARTIAL. Continue all open #89 rows; no ready-for-test/stable/DONE claim.
+
+---
+
+# App-only durable transition fence — 2026-11-28
+
+Fresh main 7ce2f9fa42bd303c791e76dfaa697229ccc6a3ce is the screenshot-only child of #95 merge 030dddd; no CI run exists for that skip-ci screenshot SHA itself. Merge CI 46153415241 and isolated rehearsal 46153415236 are green. Open draft #93 remains 840efd50def005cd1a2ff6a1859c9ca3c31c31bb with all four gates green in 46153578048; #12 is inactive draft. Read current #89 and both acceptance contracts. Merged Import/color/scope/recovery increments are preserved, and all open requests remain active.
+
+Continue the rollout foundation with scripts/app_only_journal.py: an exclusive Linux-local flock before adapter access, private atomic/fsynced pending state before app mutation, and refusal of every subsequent apply after process death or failed recovery. Never delete/rotate the lock inode or use a new state directory to bypass pending recovery. Explicit read-only recovery verification requires the original image/config, healthy baseline, preserved data and original protected identities; it never restores or retries anything. No secrets, raw errors, configuration or rows enter the journal. Corrupt/unknown/unsafe storage fails closed. Persistence failure cannot become successful deployment; app recovery still runs if later journal writes fail.
+
+Seventeen new local tests plus fifteen existing controller tests pass, including actual competing processes/SIGKILL at three simulated-adapter checkpoints, storage/fsync/atomic-replace failures, protected drift and strictly verified recovery. The Docker rehearsal now uses this wrapper for all ten existing transitions, refuses a new apply after each failed rollback and explicitly verifies test-harness recovery. An additional real Docker case kills the controller after removal of only the owned test app, verifies pending-state survival/retry refusal, then restores and verifies the captured current baseline. Ten fresh pg_dump restores are required in total. Exact candidate CI/artifact results belong in PR/#89; local Docker is unavailable, so syntax/unit tests alone do not prove Docker behavior.
+
+No actual VM adapter is provided: installed-mount/config capture, persistent Compose lifecycle, retained frozen-module startup/migration compatibility and protected VM install/UI remain blockers. The journal must ultimately live at one fixed private path outside a release/checkout; this is not distributed locking, automatic crash repair or host power-loss proof. Historical source 613c217 on 8888 is mixed with retained installed modules, not a uniform current deployed SHA. No VM access/deploy, real network/device contact, Config Push or new real RADIUS test. RADIUS code/config/DB/schema/users/NAS/secrets/credentials/container/image/migration/restart/redeploy remain entirely frozen. Dark Mode/data/other projects untouched; not ready-for-test/stable/DONE.
+
+Next: actual app-only mount/Compose adapter compatibility in isolation before any VM action, alongside independent #93 manual node/link/reconciliation and scope/View-Edit, and the remaining Import/color/Radio/Link Planner/NAC/Inventory/Client/Reports acceptance rows. Work executes; Chat handles decisions/feedback; GitHub/#89 owns status.
+
+---
+
 # Integrate verified app recovery into draft #93 — 2026-11-28
 
 PR #95 candidate 46229f411b001c8e74786f933d5acc25c6b8c0d2 passed all four gates in 46153153505 and all ten expected Docker transition outcomes in 46153153493 (nine actual backup restores, 41 runtime files, preserved acknowledged writes/protected identities, clean teardown). It was merged as 030dddd763f9adce6c04cbe741b1d1b2fa49b71e; merge CI is checked separately in #89. Integrate that main into existing #93 head 8d2ae97 without changing its map/runtime code. Preserve both continuation histories, use the newer recovery documentation that includes the operational blockers, and regenerate the union of explicit checksum entries. Exact integration-head CI is recorded in #93/#89.
