@@ -9,12 +9,17 @@ import argparse
 import hashlib
 import json
 import os
+import select
+import signal
 from pathlib import Path
 import subprocess
 import tempfile
 import time
 import uuid
-from app_only_transition import AppBaseline, TransitionFailure, canonical_environment, execute_app_transition
+from app_only_transition import AppBaseline, TransitionFailure, canonical_environment
+
+from app_only_journal import (JournalBlocked, TransitionJournal, execute_journaled_transition,
+                              verify_pending_recovery)
 
 BASELINE_SHA = 'f3995f6f75a258d63e6f93ec252825799e7a8de2'
 LABEL = 'ems.app-only-rehearsal'
@@ -205,6 +210,8 @@ class Rehearsal:
 
     def run(self, temp):
         self.temp = temp
+        self.journal_directory = temp / 'app-transition-state'
+        self.report['journal_checks'] = []
         require(command('git', '-C', str(self.baseline), 'rev-parse', 'HEAD').decode().strip() == BASELINE_SHA,
                 'Baseline must be the explicitly pinned former app source')
         command('docker', 'info')
@@ -277,6 +284,7 @@ class Rehearsal:
         # The current baseline is now the new image, not the historical pinned old one.
         self.transition_case('repeat-candidate-health-failure', 'rolled_back')
         require(self.identity(self.app)['image'] == self.owned('image', self.new_image)['Id'], 'Repeated rollback did not retain current fixture baseline')
+        self.process_kill_case()
         self.assert_protected()
         self.report['protected_identity_unchanged'] = True
         self.report['data_preserved'] = True
@@ -291,7 +299,7 @@ class Rehearsal:
         baseline = adapter.capture_baseline()
         app_identity = self.identity(self.app)
         try:
-            result = execute_app_transition(adapter)
+            result = execute_journaled_transition(adapter, self.journal_directory)
         except TransitionFailure as error:
             result = error.report
         # Persist the actual result even when the test's expected outcome differs.
@@ -310,13 +318,88 @@ class Rehearsal:
         self.assert_protected()
         require(self.preserved_data(), 'Transition changed acknowledged data')
         self.check(fault + ': ' + expected + ' with explicit evidence')
+        with TransitionJournal(self.journal_directory) as journal:
+            record = journal.read()
+        require(record['status'] == ('recovery_required' if expected == 'rollback_failed' else 'complete'),
+                'Journal does not match verified transition outcome')
+        if expected != 'blocked':
+            require(record['outcome'] == expected, 'Journal outcome differs from controller')
+        self.report['journal_checks'].append({'case': fault, 'status': record['status'], 'outcome': record['outcome']})
         if expected == 'rollback_failed':
+            # A new apply is refused before even querying the adapter.
+            try:
+                execute_journaled_transition(RehearsalTransitionAdapter(self), self.journal_directory)
+                raise RuntimeError('Unverified recovery allowed another apply')
+            except JournalBlocked as error:
+                require(str(error) == 'recovery-verification-required', 'Unexpected journal refusal')
             # Test-harness reset only, AFTER asserting failed recovery. This is
             # never an implicit retry/repair in the controller or a VM operation.
             recovery = RehearsalTransitionAdapter(self)
             require(recovery.restore_baseline(baseline) and recovery.verify_baseline_identity(baseline)
                     and recovery.baseline_healthy() and recovery.verify_preserved_data(), 'Isolated fixture recovery failed')
             self.assert_protected()
+            verification = verify_pending_recovery(recovery, self.journal_directory)
+            require(verification['status'] == 'recovered', 'Recovered fixture journal remains unverified')
+            self.report['journal_checks'][-1]['retry_blocked'] = True
+            self.report['journal_checks'][-1]['recovery_verification'] = verification
+
+    def process_kill_case(self):
+        # Kill a real controller process after the owned app has been removed,
+        # with its pending record fsynced. No Docker command is still in flight
+        # at the acknowledged checkpoint; protected components are untouched.
+        self.prepare_backup('process-kill-after-app-removal')
+        self.phase = 'process kill after app removal'
+        baseline = self.app_baseline()
+        read_fd, write_fd = os.pipe()
+        pid = os.fork()
+        if pid == 0:
+            os.close(read_fd)
+            try:
+                class InterruptedAdapter(RehearsalTransitionAdapter):
+                    def install_candidate(inner):
+                        inner.r.remove_app()
+                        os.write(write_fd, b'removed')
+                        signal.pause()
+                        raise RuntimeError('Unexpected resume')
+                execute_journaled_transition(InterruptedAdapter(self), self.journal_directory)
+            finally:
+                os._exit(2)
+        os.close(write_fd)
+        try:
+            require(bool(select.select([read_fd], [], [], 60)[0]) and os.read(read_fd, 16) == b'removed',
+                    'Interrupted worker did not reach the app-removal checkpoint')
+        finally:
+            os.close(read_fd)
+            os.kill(pid, signal.SIGKILL)
+            _, status = os.waitpid(pid, 0)
+        require(os.WIFSIGNALED(status) and os.WTERMSIG(status) == signal.SIGKILL, 'Worker was not killed as expected')
+        with TransitionJournal(self.journal_directory) as journal:
+            record = journal.read()
+        require(record['status'] == 'pending' and record['phase'] == 'install-candidate', 'Lost durable pending fence')
+        try:
+            execute_journaled_transition(RehearsalTransitionAdapter(self), self.journal_directory)
+            raise RuntimeError('A killed transition was silently retried')
+        except JournalBlocked as error:
+            require(str(error) == 'recovery-verification-required', 'Unexpected post-kill refusal')
+        self.assert_protected()
+        require(self.preserved_data(), 'Process kill changed acknowledged data')
+        class MissingAppAdapter(RehearsalTransitionAdapter):
+            def baseline_healthy(inner):
+                return inner.r.wait_health(attempts=1)
+        unverified = verify_pending_recovery(MissingAppAdapter(self), self.journal_directory)
+        require(unverified['status'] == 'recovery_required'
+                and unverified['failed_checks'] == ['baseline-identity', 'baseline-health'],
+                'Missing app was accepted as recovered')
+        # Explicit test-harness repair only. The journal itself never restores
+        # anything, and this exact captured image/config must pass every check.
+        recovery = RehearsalTransitionAdapter(self)
+        require(recovery.restore_baseline(baseline), 'Post-kill fixture restoration failed')
+        verification = verify_pending_recovery(recovery, self.journal_directory)
+        require(verification['status'] == 'recovered', 'Post-kill recovery was not fully verified')
+        self.report['process_kill'] = {'signal': 'SIGKILL', 'checkpoint': 'owned-app-removed',
+            'pending_fence_survived': True, 'retry_blocked': True,
+            'before_repair_verification': unverified, 'recovery_verification': verification}
+        self.check('real controller SIGKILL after app removal: retry blocked, explicit baseline recovery verified')
 
     def cleanup(self):
         failures = []
