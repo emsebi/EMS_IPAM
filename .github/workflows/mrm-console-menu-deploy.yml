@@ -1,0 +1,38 @@
+name: EMS Route Manager console setup deployment
+on:
+  push:
+    branches: [ops/mrm-host-access-20261128]
+    paths: ['.github/workflows/mrm-console-menu-deploy.yml']
+permissions:
+  contents: read
+concurrency:
+  group: mrm-isolated-lab
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: emsebi/MikroTik-Route-Manager
+          ref: 7d0f7c03d27c9e8498a42a10be56724f3409677c
+          path: independent-mrm-source
+          persist-credentials: false
+      - name: Deploy only Route Manager and verify local CLI
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          root="$HOME/mikrotik-route-manager-lab"
+          test -f "$root/.env"
+          docker inspect mikrotik-route-manager >/dev/null
+          docker tag mikrotik-route-manager:0.2 mikrotik-route-manager:before-console-menu
+          cp independent-mrm-source/{app.py,ems_list.py,ems-list,compose.yaml,Dockerfile,install.sh,README.md,README_FA.md} "$root/"
+          cd "$root"
+          printf 'FROM mikrotik-route-manager:before-console-menu\nCOPY --chown=10001:10001 app.py ems_list.py /app/\nCOPY --chmod=755 ems-list /usr/local/bin/ems-list\n' > .Dockerfile.lab-offline
+          docker build --network=none --pull=false -t mikrotik-route-manager:0.2 -f .Dockerfile.lab-offline .
+          docker compose --project-name mikrotik-route-manager up -d --no-build --no-deps --force-recreate
+          curl --noproxy '*' --retry 15 --retry-all-errors --retry-delay 1 --max-time 3 -fsS http://10.1.1.5:8088/healthz
+          docker exec mikrotik-route-manager ems-list show >/dev/null
+          printf '0\n' | docker exec -i mikrotik-route-manager ems-list
+          echo 'Existing credentials retained. No TAR exported.'
