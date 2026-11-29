@@ -122,3 +122,44 @@ installation/UI acceptance remain blocked. Disk/host power loss, filesystem or
 Docker-daemon crash, concurrent production writes, distributed deployments and
 non-cooperating commands are not covered. The old operational updater and
 lab-deploy remain prohibited; RADIUS remains fully frozen and is not tested here.
+
+
+## Observed app bind mounts
+
+`scripts/app_only_mounts.py` adds a pure, read-only inventory builder used by the
+isolated adapter. It captures the actual Docker `Mounts` source, target, read-only
+flag and private propagation, alongside explicit tmpfs options. It does not assume
+that installed modules live under the checkout or an earlier update directory.
+A reviewed caller policy requires the exact target set and modes. Missing, extra,
+overlapping, writable module mounts, volumes-from, named/anonymous volumes,
+recursive bind flags, unsupported modes/options and malformed input fail closed.
+This intentionally narrow Linux bind + tmpfs profile is not a general Docker
+configuration converter. Errors do not echo paths or inspect values.
+
+The captured immutable inventory contributes to baseline identity and produces
+argument arrays, never shell command text. It uses `--mount`, not `-v`, so a
+missing host source cannot silently become an empty module directory. The helper
+itself performs no I/O, resolves no host symlinks and does not authorize source
+paths or validate their file content; the future host adapter must separately
+verify ownership, directory/file identity and startup compatibility under its
+fixed lock. Capturing a pathname is not proof against host-side replacement or
+symlink/content drift.
+
+The disposable rehearsal now starts with synthetic retained files on a read-only
+module bind and a writable backup bind. Every candidate and rollback uses the
+observed current inventory, including after process-kill recovery. Acknowledged
+files written after upgrade survive alongside database writes. An additional
+negative case restores a different module source containing identical fixture
+bytes: even a healthy process must be classified `rollback_failed`, because the
+source identity changed. The test harness then explicitly restores/verifies the
+captured source. A separate Docker create attempt proves a missing source is
+refused and no empty directory is created. The expected total is eleven
+transition outcomes and eleven fresh backup restores, plus the existing actual
+SIGKILL/retry fence; exact results are recorded in the PR/#89 artifact.
+
+The mounted module directory contains only inert marker files, no module manifest
+or code. No RADIUS service, code, credentials or live files are mounted or tested.
+The new inventory has no deployment CLI or Compose installer. Durable Compose
+selection, complete installed runtime configuration, host-side file identity,
+frozen-module startup/migration compatibility and isolated VM install/UI remain
+blocking gates. The old updater and lab-deploy remain prohibited.
