@@ -1,0 +1,43 @@
+name: Standalone tunnel lab install
+on:
+  push:
+    branches: [ops/temporary-tunnel-lab-install-20261129]
+    paths: ['.github/workflows/temporary-tunnel-lab-install.yml']
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: [self-hosted, ems-ipam-lab]
+    timeout-minutes: 15
+    steps:
+      - name: Install independent tunnel project on authorized lab VM
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          target="$HOME/ems-tunnel-manager-lab"
+          test ! -e "$target" || { echo 'Existing target directory; stopping to preserve data'; exit 1; }
+          if docker container inspect ems-tunnel-manager >/dev/null 2>&1; then
+            echo 'Existing container; stopping to preserve data'; exit 1
+          fi
+          ip -4 addr show | grep -q '10\.1\.1\.5/'
+          if ss -H -ltn 'sport = :8096' | grep -q .; then
+            echo 'TCP port 8096 occupied'; exit 1
+          fi
+          if ss -H -lun 'sport = :51820' | grep -q .; then
+            echo 'UDP port 51820 occupied'; exit 1
+          fi
+          git clone https://github.com/emsebi/EMS-Tunnel-Manager.git "$target"
+          cd "$target"
+          git checkout --detach 65e51c7e4976d18edebcae8457dfa185611dc96a
+          printf 'EMS_ADMIN_PASSWORD=%s\nEMS_BIND_IP=10.1.1.5\nEMS_WEB_PORT=8096\nEMS_UDP_PORT=51820\nEMS_PUBLIC_URL=http://10.1.1.5:8096\n' "$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')" > .env
+          docker compose -p ems-tunnel-manager-lab up -d --build
+          curl --retry 20 --retry-delay 1 --retry-all-errors --max-time 3 -fsS http://10.1.1.5:8096/healthz
+          curl -fsS http://10.1.1.5:8096/ | grep -q 'Tunnel status'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://10.1.1.5:8096/admin)" = 401
+          docker exec ems-tunnel-manager wg --version
+          docker compose -p ems-tunnel-manager-lab ps
+          docker save ems-tunnel-manager:0.2.0-lab | gzip > ems-tunnel-manager-0.2.0-lab.tar.gz
+          gzip -t ems-tunnel-manager-0.2.0-lab.tar.gz
+          ls -lh ems-tunnel-manager-0.2.0-lab.tar.gz
+          printf 'VM image archive: %s/ems-tunnel-manager-0.2.0-lab.tar.gz\n' "$target"
