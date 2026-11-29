@@ -36,4 +36,5 @@ jobs:
           docker exec mikrotik-route-manager ems-list show >/dev/null
           printf '0\n' | docker exec -i mikrotik-route-manager ems-list
           docker exec mikrotik-route-manager python -c 'import app; app.init_db(); print("Personal defaults migration OK"); assert callable(app.set_selection)'
-          echo 'Existing credentials retained. No TAR exported.'
+          docker exec mikrotik-route-manager python -c 'import app; c=app.db(); cx=c.__enter__(); assert cx.execute("SELECT name FROM sqlite_master WHERE name=?",("user_defaults",)).fetchone(); c.__exit__(None,None,None)'
+          echo 'Personal default schema verified. Existing credentials retained. No TAR exported.'
