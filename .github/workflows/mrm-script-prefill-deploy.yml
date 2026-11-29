@@ -1,0 +1,37 @@
+name: Route Manager script form repair
+on:
+  push:
+    branches: [ops/mrm-host-access-20261128]
+    paths: ['.github/workflows/mrm-script-prefill-deploy.yml']
+permissions:
+  contents: read
+concurrency:
+  group: mrm-isolated-lab
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: emsebi/MikroTik-Route-Manager
+          ref: dcae4b221d9871e7f38b1d6eb9c478dc08ec5199
+          path: independent-mrm-source
+          persist-credentials: false
+      - name: Deploy and check prefilling without touching stored data
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          root="$HOME/mikrotik-route-manager-lab"
+          test -f "$root/.env"
+          docker inspect mikrotik-route-manager >/dev/null
+          docker tag mikrotik-route-manager:0.2 mikrotik-route-manager:before-script-prefill
+          cp independent-mrm-source/app.py independent-mrm-source/compose.yaml "$root/"
+          cd "$root"
+          printf 'FROM mikrotik-route-manager:before-script-prefill\nCOPY --chown=10001:10001 app.py /app/app.py\n' > .Dockerfile.lab-offline
+          docker build --network=none --pull=false -t mikrotik-route-manager:0.2 -f .Dockerfile.lab-offline .
+          docker compose --project-name mikrotik-route-manager up -d --no-build --no-deps --force-recreate
+          curl --noproxy '*' --retry 15 --retry-all-errors --retry-delay 1 --max-time 3 -fsS http://10.1.1.5:8088/healthz
+          docker exec mikrotik-route-manager python -c 'import app; print("Suggested panel source:", app.default_panel_source()); assert app.default_panel_source()'
+          echo 'Route Manager script form deployed; no TAR exported.'
