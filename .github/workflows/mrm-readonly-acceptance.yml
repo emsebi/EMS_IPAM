@@ -1,0 +1,31 @@
+name: Route Manager read-only integration acceptance
+on:
+  push:
+    branches: [ops/mrm-host-access-20261128]
+    paths: ['.github/workflows/mrm-readonly-acceptance.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 5
+    steps:
+      - name: Verify HTTP and read-only REST operations
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --noproxy '*' -fsS --max-time 5 http://10.1.1.5:8088/healthz
+          docker exec -i mikrotik-route-manager python - <<'PY'
+          import app
+          for path in ('ppp/active','ip/hotspot/active','ip/firewall/address-list'):
+              try:
+                  records=app.router_request('GET',path,timeout=5)
+              except Exception as exc:
+                  print(path, 'FAILED:', type(exc).__name__)
+                  raise SystemExit(1)
+              assert isinstance(records,list), 'Unexpected response'
+              print(path, 'read-only request successful')
+          with app.db() as cx:
+              assert cx.execute("SELECT name FROM sqlite_master WHERE name='user_defaults'").fetchone()
+          print('Personal default migration present. No router mutation or archive export.')
+          PY
