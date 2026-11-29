@@ -9,6 +9,7 @@ import {migrateDatabase,migrateModuleSchemas} from '../server/migrations.mjs';
 import {createModule} from '../../modules/network-map/backend/index.mjs';
 import {redactConfig,parseCisco,parseCiscoBundles} from '../../modules/network-map/discovery/device-parsers.mjs';
 import {settingsInput,impact,traceMac,traceSavedIp} from '../../modules/network-map/backend/model.mjs';
+import {assertManualLinks} from '../../modules/network-map/tests/manual-links-check.mjs';
 import {assertSavedBundleReads} from '../../modules/network-map/tests/saved-bundle-check.mjs';
 
 const moduleDir=fileURLToPath(new URL('../../modules/network-map/',import.meta.url));
@@ -181,5 +182,40 @@ test('saved bundle reads correct legacy states without discovery, writes or cros
   assert.equal(JSON.stringify(state).includes('private-other-node'),false);
   await assert.rejects(f.call('GET','/state',null,{role:'viewer'}),/forbidden/);
   assert.equal(f.getCollects(),0);assert.equal(f.getProbes(),0);
+ }finally{await f.close();}
+});
+
+test('manual cable CRUD preserves provenance, isolated company data and refresh/reconciliation state',async()=>{
+ const f=await fixture();try{
+  await assertManualLinks({pool:f.pool,call:f.call});
+  assert.equal(f.getCollects(),0);assert.equal(f.getProbes(),0);
+ }finally{await f.close();}
+});
+
+test('explicit synthetic refresh archives manual links and retains them while an endpoint is absent',async()=>{
+ const f=await fixture();try{
+  const settings={username:'netread',password:'map-pass',devices:[{address:'192.0.2.10'},{address:'192.0.2.11'}]};
+  const scan=async()=>{
+   await f.call('POST','/scan',{});
+   for(let i=0;i<150;i++){if((await f.call('GET','/state')).body.job?.status!=='running')break;await new Promise(r=>setTimeout(r,10));}
+   const state=(await f.call('GET','/state')).body;assert.equal(state.job.status,'completed');return state;
+  };
+  await f.call('PUT','/settings',settings);await scan();
+  await f.call('PUT','/layout',{positions:{'192.0.2.10':{x:150,y:180}},background:''});
+  const before=f.getCollects();
+  const created=(await f.call('POST','/manual-links',{revision:0,source:'192.0.2.10',target:'192.0.2.11',sourcePort:'Gi7',targetPort:'Gi8',label:'Synthetic manual cable'})).body;
+  assert.equal(f.getCollects(),before);
+  const refreshed=await scan();
+  assert.equal(refreshed.topology.links.find(l=>l.id===created.id).state,'unknown');
+  assert.deepEqual(refreshed.topology.manualLinks,created.topology.manualLinks);
+  const snapshots=(await f.pool.query("SELECT snapshot FROM network_map_snapshots WHERE company_id='map-co' ORDER BY created_at DESC")).rows;
+  assert.equal(snapshots[0].snapshot.manualLinks[0].id,created.id);
+  await f.call('PUT','/settings',{...settings,devices:settings.devices.slice(0,1)});
+  const hidden=await scan();assert.equal(hidden.topology.nodes.length,1);assert.equal(hidden.topology.manualLinks[0].id,created.id);
+  assert.ok(!hidden.topology.links.some(l=>l.id===created.id));
+  await f.call('PUT','/settings',settings);
+  const returned=await scan();assert.equal(returned.topology.links.find(l=>l.id===created.id).state,'unknown');
+  assert.deepEqual(returned.layout,{positions:{'192.0.2.10':{x:150,y:180}},background:''});
+  assert.equal(returned.topology.manualRevision,1);assert.equal(f.getCollects(),7);assert.equal(f.getProbes(),0);
  }finally{await f.close();}
 });

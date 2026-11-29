@@ -98,7 +98,7 @@ function linkEvidence(link,byId) {
 export function withBundleEvidence(topology) {
   const byId=new Map(topology.nodes.map(n=>[n.id,n]));
   const hasBundle=n=>n?.bundles?.length||n?.ports?.some(p=>['bond','bonding'].includes(p.media));
-  return {...topology,links:topology.links.map(l=>l.sourceBundle||l.targetBundle||hasBundle(byId.get(l.source))||hasBundle(byId.get(l.target))?linkEvidence(l,byId):l)};
+  return withManualLinks({...topology,links:topology.links.filter(l=>l.origin!=='manual').map(l=>l.sourceBundle||l.targetBundle||hasBundle(byId.get(l.source))||hasBundle(byId.get(l.target))?linkEvidence(l,byId):l)});
 }
 export function buildTopology(nodes, previous=emptyTopology()) {
   const byId=new Map(nodes.map(n=>[n.id,n]));
@@ -119,14 +119,47 @@ export function buildTopology(nodes, previous=emptyTopology()) {
       observedAt:n.collectedAt,confidence:old?'confirmed':'observed',state:'unknown'});
   }
   // Keep a previous cable visible when an endpoint fails; never invent a disconnect.
-  for(const l of previous.links||[])if(!links.has(l.id)&&byId.has(l.source)&&byId.has(l.target))links.set(l.id,{...l,confidence:'stale',state:'unknown'});
-  return {nodes,links:[...links.values()].map(l=>linkEvidence(l,byId)),updatedAt:new Date().toISOString()};
+  for(const l of previous.links||[])if(l.origin!=='manual'&&!links.has(l.id)&&byId.has(l.source)&&byId.has(l.target))links.set(l.id,{...l,confidence:'stale',state:'unknown'});
+  return withManualLinks({nodes,links:[...links.values()].map(l=>linkEvidence(l,byId)),updatedAt:new Date().toISOString(),
+    ...(Array.isArray(previous.manualLinks)?{manualLinks:previous.manualLinks,manualRevision:previous.manualRevision||0}:{})});
+}
+// Manual cable records are assertions, never fresh discovery/forwarding evidence.
+// Keep their stable IDs even while an endpoint is absent; render only valid pairs.
+function samePortPair(a,b) {
+  return (a.source===b.source&&a.target===b.target&&normalizePort(a.sourcePort)===normalizePort(b.sourcePort)&&normalizePort(a.targetPort)===normalizePort(b.targetPort))
+    ||(a.source===b.target&&a.target===b.source&&normalizePort(a.sourcePort)===normalizePort(b.targetPort)&&normalizePort(a.targetPort)===normalizePort(b.sourcePort));
+}
+export function withManualLinks(topology) {
+  if(!Array.isArray(topology.manualLinks))return topology;
+  const ids=new Set(topology.nodes.map(n=>n.id));
+  const discovered=topology.links.filter(l=>l.origin!=='manual').map(({manualRecordIds,...l})=>{
+    const matches=topology.manualLinks.filter(m=>samePortPair(l,m)).map(m=>m.id);
+    return matches.length?{...l,manualRecordIds:matches}:l;
+  });
+  const visible=topology.manualLinks.filter(l=>ids.has(l.source)&&ids.has(l.target)&&!discovered.some(d=>samePortPair(d,l)));
+  return {...topology,links:[...discovered,...visible.map(l=>({...l,
+    origin:'manual',protocol:'MANUAL',confidence:'manual',state:'unknown',observedAt:null}))]};
+}
+export function manualLinkInput(body,topology,id='') {
+  if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['revision','source','target','sourcePort','targetPort','label'].includes(k)))throw fail('Invalid manual link fields.');
+  const value=(key,max,required=true)=>{
+    const v=body[key]??'';
+    if(typeof v!=='string'||v.length>max||/[\x00-\x1f\x7f]/.test(v)||required&&!v.trim())throw fail('Invalid manual link '+key+'.');
+    return v.trim();
+  };
+  const source=value('source',100),target=value('target',100);
+  if(source===target)throw fail('Select two different devices.');
+  if(![source,target].every(id=>topology.nodes.some(n=>n.id===id)))throw fail('A link endpoint is absent from this company map.',404);
+  const sourcePort=normalizePort(value('sourcePort',80)),targetPort=normalizePort(value('targetPort',80)),label=value('label',160,false);
+  const duplicate=l=>l.id!==id&&!l.manualRecordIds?.includes(id)&&samePortPair(l,{source,target,sourcePort,targetPort});
+  if([...topology.links,...(topology.manualLinks||[])].some(duplicate))throw fail('This port pair is already recorded.',409);
+  return {source,target,sourcePort,targetPort,label};
 }
 function reachable(topology,root,omitNode,omitLink) {
   if(!root||root===omitNode||!topology.nodes.some(n=>n.id===root))return new Set();
   const found=new Set([root]),queue=[root];
   while(queue.length){const id=queue.shift();for(const l of topology.links){
-    if(l.id===omitLink||l.source===omitNode||l.target===omitNode||l.state==='down')continue;
+    if(l.origin==='manual'||l.id===omitLink||l.source===omitNode||l.target===omitNode||l.state==='down')continue;
     const other=l.source===id?l.target:l.target===id?l.source:null;
     if(other&&!found.has(other)){found.add(other);queue.push(other);}
   }}return found;
@@ -139,14 +172,14 @@ export function impact(topology,root,{nodeId,linkId}={}) {
 function shortest(topology,root,target) {
   const queue=[[root,[]]],seen=new Set([root]);
   while(queue.length){const [id,path]=queue.shift();if(id===target)return path;
-    for(const l of topology.links){if(l.state==='down')continue;const next=l.source===id?l.target:l.target===id?l.source:null;
+    for(const l of topology.links){if(l.origin==='manual'||l.state==='down')continue;const next=l.source===id?l.target:l.target===id?l.source:null;
       if(next&&!seen.has(next)){seen.add(next);queue.push([next,[...path,l.id]]);}}
   }return null;
 }
 export function traceMac(topology,mac,root) {
   mac=normalizeMac(mac); const observations=[];
   for(const n of topology.nodes)for(const row of n.macs||[])if(row.mac===mac){
-    const uplink=topology.links.some(l=>(l.source===n.id&&l.sourcePort===normalizePort(row.port))||(l.target===n.id&&l.targetPort===normalizePort(row.port)));
+    const uplink=topology.links.some(l=>l.origin!=='manual'&&((l.source===n.id&&l.sourcePort===normalizePort(row.port))||(l.target===n.id&&l.targetPort===normalizePort(row.port))));
     const port=n.ports?.find(p=>normalizePort(p.name)===normalizePort(row.port));
     observations.push({...row,nodeId:n.id,nodeName:n.name,observedAt:n.collectedAt,source:n.platform==='mikrotik'?'bridge-host':'mac-address-table',
       candidate:!uplink&&port?.mode!=='trunk'&&!port?.bundle&&!n.bundles?.some(b=>normalizePort(b.name)===normalizePort(row.port)||b.members.some(m=>normalizePort(m.port)===normalizePort(row.port)))&&!/^Po\d/i.test(row.port),stale:!['online','partial'].includes(n.status)||!Number.isFinite(Date.parse(n.collectedAt))||Date.now()-Date.parse(n.collectedAt)>300000});
