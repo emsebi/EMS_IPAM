@@ -1,0 +1,67 @@
+name: Route Manager VM update and independent tunnel login repair
+on:
+  push:
+    branches: [ops/mrm-host-access-20261128]
+    paths: ['.github/workflows/mrm-tabs-and-tunnel-login.yml']
+permissions:
+  contents: read
+concurrency:
+  group: mrm-isolated-lab
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: emsebi/MikroTik-Route-Manager
+          ref: 4d07ff51b212597822378c46e1a26c90d9f1225a
+          path: independent-mrm-source
+          persist-credentials: false
+      - name: Update Route Manager only and export image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          root="$HOME/mikrotik-route-manager-lab"
+          test -f "$root/.env"
+          docker inspect mikrotik-route-manager >/dev/null
+          docker tag mikrotik-route-manager:0.2 mikrotik-route-manager:lab-before-tabs
+          cp independent-mrm-source/app.py "$root/app.py"
+          cp independent-mrm-source/README.md independent-mrm-source/README_FA.md "$root/"
+          cd "$root"
+          printf 'FROM mikrotik-route-manager:lab-before-tabs\nCOPY --chown=10001:10001 app.py /app/app.py\n' > .Dockerfile.lab-offline
+          docker build --network=none --pull=false -t mikrotik-route-manager:0.2 -f .Dockerfile.lab-offline .
+          docker compose --project-name mikrotik-route-manager up -d --no-build --no-deps --force-recreate
+          curl --noproxy '*' --retry 15 --retry-all-errors --retry-delay 1 --max-time 3 -fsS http://10.1.1.5:8088/healthz
+          curl --noproxy '*' -fsS http://10.1.1.5:8088/login | grep -q 'EMSebi Route Manager'
+          docker tag mikrotik-route-manager:0.2 mikrotik-route-manager:0.2-amd64
+          docker save -o mikrotik-route-manager-0.2-amd64.tar mikrotik-route-manager:0.2-amd64
+          tar -tf mikrotik-route-manager-0.2-amd64.tar >/dev/null
+          ls -lh mikrotik-route-manager-0.2-amd64.tar
+          printf 'Route Manager archive: %s/mikrotik-route-manager-0.2-amd64.tar\n' "$root"
+      - uses: actions/checkout@v4
+        with:
+          repository: emsebi/EMS-Tunnel-Manager
+          ref: 5d3bfd39c6fbb6465fa06a1a8badfce899419e00
+          path: independent-tunnel-source
+          persist-credentials: false
+      - name: Repair only tunnel lab login without exporting a new tunnel image
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          root="$HOME/ems-tunnel-manager-lab"
+          test -f "$root/.env"
+          docker inspect ems-tunnel-manager >/dev/null
+          docker tag ems-tunnel-manager:0.2.0-lab ems-tunnel-manager:before-login-repair
+          cp independent-tunnel-source/webapp.py independent-tunnel-source/compose.yaml "$root/"
+          cd "$root"
+          printf 'FROM ems-tunnel-manager:before-login-repair\nCOPY webapp.py /app/webapp.py\n' > .Dockerfile.lab-offline
+          docker build --network=none --pull=false -t ems-tunnel-manager:0.2.0-lab -f .Dockerfile.lab-offline .
+          sed -i '/^EMS_ADMIN_PASSWORD=/d' .env
+          docker compose -p ems-tunnel-manager-lab up -d --no-build --no-deps --force-recreate
+          curl --noproxy '*' --retry 20 --retry-all-errors --retry-delay 1 --max-time 3 -fsS http://10.1.1.5:8096/healthz
+          curl --noproxy '*' -fsS -u admin:EMSebi-Setup-2026 http://10.1.1.5:8096/admin | grep -q 'Change admin password'
+          echo 'Tunnel lab password setup page is available.'
