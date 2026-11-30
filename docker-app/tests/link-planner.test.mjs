@@ -181,3 +181,20 @@ test('module-only DB migration, validation, user scoping, scenario CRUD and terr
    assert.equal(audit.length,2);
  }finally{await db.close();}
 });
+
+test('Printable report is offline, escaped, bilingual and only charts verified terrain',async()=>{
+ const {buildPrintableReport}=await import('../../modules/link-planner/public/print-report.mjs');
+ const config=valid(),budget=radioBudget(config);
+ const report={name:'<script>alert(1)</script>',generatedAt:'2026-12-01T00:00:00Z',config,budget,capacityReference:{modelA:'A',modelB:'B',note:'<img onerror=alert(1)>',phyCeilingMbps:400}};
+ const html=buildPrintableReport(report,'fa');
+ assert.match(html,/dir="rtl"/);assert.match(html,/&lt;script&gt;/);
+ assert.doesNotMatch(html,/<script>|<img onerror|<svg/);
+ assert.match(html,/تأیید نشده/);assert.match(html,/default-src 'none'/);
+ const samples=Array(81).fill(100);
+ const terrain={dataset:'srtm90m',source:'test',samples,clearance:assessTerrain(config,samples)};
+ const complete=buildPrintableReport({...report,terrain},'en');
+ assert.match(complete,/<svg /);assert.match(complete,/Terrain samples/);
+ assert.match(complete,/Not calculated/);assert.match(complete,/Save as PDF/);
+ const missing=buildPrintableReport({...report,terrain:{...terrain,clearance:assessTerrain(config,[100,null,100])}},'en');
+ assert.doesNotMatch(missing,/<svg/);assert.match(missing,/terrain is not verified/);
+});
