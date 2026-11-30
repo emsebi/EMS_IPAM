@@ -53,7 +53,9 @@ jobs:
           test -f "$stage/ingress_routes.py"
           test -f "$stage/wg_inbounds.py"
           test -f "$stage/wg_inbounds_web.py"
-          python3 -m compileall -q "$stage/webapp.py" "$stage/proxy_web.py" "$stage/proxy_profiles.py" "$stage/ingress_routes.py" "$stage/ingress_web.py" "$stage/wg_inbounds.py" "$stage/wg_inbounds_web.py"
+          test -f "$stage/paqet_clients.py"
+          test -f "$stage/paqet_web.py"
+          python3 -m compileall -q "$stage/webapp.py" "$stage/proxy_web.py" "$stage/proxy_profiles.py" "$stage/ingress_routes.py" "$stage/ingress_web.py" "$stage/wg_inbounds.py" "$stage/wg_inbounds_web.py" "$stage/paqet_clients.py" "$stage/paqet_web.py"
           docker build --tag ems-tunnel-manager:0.3.0-lab "$stage"
           printf 'STAGE=%s\n' "$stage" >> "$GITHUB_ENV"
           echo "New image built separately. Installed repo files untouched."
@@ -72,11 +74,13 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://10.1.1.5:8096/admin/profiles)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://10.1.1.5:8096/admin/inputs)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://10.1.1.5:8096/admin/wg-inbounds)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://10.1.1.5:8096/admin/paqet)" = 401
           docker exec ems-tunnel-manager python3 /app/webapp.py status
           docker exec ems-tunnel-manager python3 -c 'import webapp,ingress_web,ingress_routes; assert "/admin/inputs" in {x.rule for x in webapp.app.url_map.iter_rules()}; print("Ingress route admin UI registered")'
           docker exec ems-tunnel-manager python3 -c 'import webapp,wg_inbounds,wg_inbounds_web; assert "/admin/wg-inbounds" in {x.rule for x in webapp.app.url_map.iter_rules()}; print("MikroTik WG inbound to proxy outbound UI registered")'
+          docker exec ems-tunnel-manager python3 -c 'import webapp,paqet_clients,paqet_web; assert "/admin/paqet" in {x.rule for x in webapp.app.url_map.iter_rules()}; print("Paqet client setup wizard registered")'
           docker inspect ems-tunnel-manager --format 'DEPLOYED image={{.Config.Image}} status={{.State.Status}}'
-          echo 'EMS Tunnel UI, WG inbound editor and mapping routes reachable on 10.1.1.5:8096; state preserved.'
+          echo 'EMS Tunnel UI with Paqet client editor reachable on 10.1.1.5:8096; data preserved.'
       - name: Restore old tunnel service if new deployment fails
         if: failure() && env.BEFORE_IMAGE != ''
         shell: bash
