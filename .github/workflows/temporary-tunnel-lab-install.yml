@@ -19,13 +19,13 @@ jobs:
           set -Eeuo pipefail
           umask 077
           target="$HOME/ems-tunnel-manager-lab"
-          test -d "$target/.git"
-          ip -4 addr show | grep -q '10\.1\.1\.5/'
-          test "$(docker inspect ems-tunnel-manager --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}')" = "$target"
+          echo "check repo directory"; test -d "$target/.git"
+          echo "check VM IP"; ip -4 addr show | grep -q '10\.1\.1\.5/'
+          echo "check Docker labels"; test "$(docker inspect ems-tunnel-manager --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}')" = "$target"
           test "$(docker inspect ems-tunnel-manager --format '{{ index .Config.Labels "com.docker.compose.project" }}')" = "ems-tunnel-manager-lab"
-          [ -f "$target/.env" ]
-          [ -z "$(git -c safe.directory="$target" -C "$target" status --porcelain --untracked-files=no)" ]
-          origin="$(git -c safe.directory="$target" -C "$target" remote get-url origin)"
+          echo "check env exists"; [ -f "$target/.env" ]
+          echo "check tracked modifications"; [ -z "$(git -c safe.directory="$target" -C "$target" status --porcelain --untracked-files=no)" ]
+          echo "check origin"; origin="$(git -c safe.directory="$target" -C "$target" remote get-url origin)"
           case "$origin" in
             https://github.com/emsebi/EMS-Tunnel-Manager.git|https://github.com/emsebi/EMS-Tunnel-Manager) ;;
             *) echo "Unexpected source project"; exit 1 ;;
