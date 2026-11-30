@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {fail,text,normalizeMac,settingsInput,expandScopes,emptyTopology,buildTopology,withBundleEvidence,impact,traceMac,lookupIp,traceSavedIp,layoutInput,manualLinkInput} from './model.mjs';
+import {fail,text,normalizeMac,settingsInput,expandScopes,emptyTopology,buildTopology,withBundleEvidence,impact,traceMac,lookupIp,traceSavedIp,layoutInput,manualLinkInput,manualNodeInput} from './model.mjs';
 import {vault} from './vault.mjs';
 import {collectDevice,probeTcp} from '../discovery/ssh.mjs';
 
@@ -18,8 +18,8 @@ export function createModule(ctx) {
     const state=(await pool.query('SELECT topology,layout FROM network_map_state WHERE company_id=$1',[c])).rows[0]||{topology:emptyTopology(),layout:{positions:{},background:''}};
     return {...state,topology:withBundleEvidence(state.topology)};
   };
-  const saveTopology=async(c,topology)=>pool.query(`INSERT INTO network_map_state(company_id,topology) VALUES($1,$2::jsonb) ON CONFLICT(company_id) DO UPDATE SET topology=excluded.topology || CASE WHEN network_map_state.topology ? 'manualLinks'
-    THEN jsonb_build_object('manualLinks',network_map_state.topology->'manualLinks','manualRevision',network_map_state.topology->'manualRevision') ELSE '{}'::jsonb END`,[c,JSON.stringify(topology)]);
+  const saveTopology=async(c,topology)=>pool.query(`INSERT INTO network_map_state(company_id,topology) VALUES($1,$2::jsonb) ON CONFLICT(company_id) DO UPDATE SET topology=excluded.topology || CASE WHEN network_map_state.topology ? 'manualRevision'
+    THEN jsonb_build_object('manualLinks',COALESCE(network_map_state.topology->'manualLinks','[]'::jsonb),'manualNodes',COALESCE(network_map_state.topology->'manualNodes','[]'::jsonb),'manualRevision',network_map_state.topology->'manualRevision') ELSE '{}'::jsonb END`,[c,JSON.stringify({...topology,nodes:topology.nodes.filter(n=>n.origin!=='manual'),links:topology.links.filter(l=>l.origin!=='manual')})]);
   const busy=c=>jobs.get(c)?.status==='running'||healthLocks.has(c);
   async function verifyHostKey(c,address,port,fingerprint){
     await pool.query('INSERT INTO network_map_host_keys(company_id,address,port,fingerprint) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',[c,address,port,fingerprint]);
@@ -43,7 +43,7 @@ export function createModule(ctx) {
     if(deviceId&&(!queue[0]||!allowed.has(queue[0].address)))throw fail('Device is outside the saved scan scope.');
     const queued=new Set(queue.map(n=>n.address));
     if(!deviceId&&!settings.neighborOnly)for(const ip of expandScopes(settings.scopes))if(!queued.has(ip)){queue.push({id:ip,address:ip,name:ip,platform:'auto',probeFirst:true});queued.add(ip);}
-    const nodes=new Map(previous.nodes.filter(n=>!n.id.startsWith('peer:')&&allowed.has(n.address)).map(n=>[n.id,n]));
+    const nodes=new Map(previous.nodes.filter(n=>n.origin!=='manual'&&!n.id.startsWith('peer:')&&allowed.has(n.address)).map(n=>[n.id,n]));
     const configs={};job.total=queue.length;let cursor=0,collected=0;
     async function worker(){while(cursor<queue.length&&!job.cancelled){
       const target=queue[cursor++];if(collected>=500){job.limitReached=true;break;}
@@ -74,7 +74,7 @@ export function createModule(ctx) {
       nodes.set(id,{id,name:neighbor.deviceId||neighbor.address,address:neighbor.address||'',status:'unknown',platform:'unknown',ports:[],macs:[],features:{},neighbors:[],collectedAt:null});
       for(const k of keys)aliases.add(k.toLowerCase());
     }
-    const topology=buildTopology([...nodes.values()],previous);
+    const topology=withBundleEvidence({...buildTopology([...nodes.values()],previous),...(Array.isArray(previous.manualNodes)?{manualNodes:previous.manualNodes}:{})});
     job.snapshotId=await archive(c,user,topology,configs);await saveTopology(c,topology);
     job.status=job.cancelled?'cancelled':job.limitReached?'limited':'completed';job.finishedAt=new Date().toISOString();
     await audit(user,'network-map.scan','network_map',c,{companyId:c,detail:{devices:collected,status:job.status}});
@@ -110,6 +110,38 @@ export function createModule(ctx) {
       await audit(user,'network-map.settings','network_map',c,{companyId:c});return json(res,200,{ok:true});
     }
     if(route==='/state'&&method==='GET')return json(res,200,{ok:true,...await readState(c),job:jobs.get(c)||null});
+    const manualNodeRoute=route.match(/^\/manual-nodes(?:\/([0-9a-f]{8}-[0-9a-f-]{27}))?$/i);
+    if(manualNodeRoute&&['POST','PUT','DELETE'].includes(method)){
+      if((method==='POST')===!!manualNodeRoute[1])throw fail('Invalid manual device operation.');
+      const body=await readBody(req);
+      if(!Number.isSafeInteger(body?.revision)||body.revision<0)throw fail('A manual map revision is required.');
+      if(busy(c))throw fail('Wait for the current map operation to finish.',409);
+      healthLocks.add(c);
+      try{
+        await pool.query('INSERT INTO network_map_state(company_id,topology) VALUES($1,$2::jsonb) ON CONFLICT DO NOTHING',[c,JSON.stringify(emptyTopology())]);
+        const {topology}=await readState(c),revision=topology.manualRevision||0;
+        if(body.revision!==revision)throw fail('Manual map changed. Reload before saving.',409);
+        const nodes=topology.manualNodes||[],id='manual-node:'+(manualNodeRoute[1]||crypto.randomUUID()),existing=nodes.find(n=>n.id===id);
+        if(method!=='POST'&&!existing)throw fail('Manual device not found.',404);
+        let next;
+        if(method==='DELETE'){
+          if(Object.keys(body).some(k=>k!=='revision'))throw fail('Invalid manual device fields.');
+          next=nodes.filter(n=>n.id!==id);
+        }else{
+          if(method==='POST'&&nodes.length>=500)throw fail('Manual device limit is 500.');
+          const values=manualNodeInput(body),at=new Date().toISOString();
+          const node={id,...values,origin:'manual',platform:'manual',status:'unknown',ports:[],neighbors:[],macs:[],features:{},collectedAt:null,createdAt:existing?.createdAt||at,updatedAt:at};
+          next=existing?nodes.map(n=>n.id===id?node:n):[...nodes,node];
+        }
+        // Delete only the selected manual record and its explicitly recorded cables.
+        const links=(topology.manualLinks||[]).filter(l=>method!=='DELETE'||(l.source!==id&&l.target!==id));
+        const saved=await pool.query(`UPDATE network_map_state SET topology=topology || $2::jsonb
+          WHERE company_id=$1 AND COALESCE((topology->>'manualRevision')::bigint,0)=$3 RETURNING topology`,[c,JSON.stringify({manualNodes:next,manualLinks:links,manualRevision:revision+1}),revision]);
+        if(saved.rowCount!==1)throw fail('Map changed. Reload before saving.',409);
+        await audit(user,'network-map.manual-node.'+({POST:'create',PUT:'update',DELETE:'delete'})[method],'network_map',id,{companyId:c});
+        return json(res,200,{ok:true,id,topology:withBundleEvidence(saved.rows[0].topology)});
+      }finally{healthLocks.delete(c);}
+    }
     const manualRoute=route.match(/^\/manual-links(?:\/([0-9a-f]{8}-[0-9a-f-]{27}))?$/i);
     if(manualRoute&&['POST','PUT','DELETE'].includes(method)){
       if((method==='POST')===!!manualRoute[1])throw fail('Invalid manual link operation.');
@@ -151,7 +183,7 @@ export function createModule(ctx) {
       healthLocks.add(c);
       try{
         const previous=(await readState(c)).topology;
-        const topology={...emptyTopology(),...(Number.isSafeInteger(previous.manualRevision)?{manualLinks:[],manualRevision:previous.manualRevision+1}:{})},layout={positions:{},background:''};
+        const topology={...emptyTopology(),...(Number.isSafeInteger(previous.manualRevision)?{manualLinks:[],manualNodes:[],manualRevision:previous.manualRevision+1}:{})},layout={positions:{},background:''};
         await pool.query(`INSERT INTO network_map_state(company_id,topology,layout) VALUES($1,$2::jsonb,$3::jsonb) ON CONFLICT(company_id) DO UPDATE SET topology=excluded.topology,layout=excluded.layout`,[c,JSON.stringify(topology),JSON.stringify(layout)]);
         jobs.delete(c);
         await audit(user,'network-map.reset','network_map',c,{companyId:c});
@@ -175,7 +207,7 @@ export function createModule(ctx) {
       try{
         const state=await readState(c),record=await readSettings(c);if(!record)return json(res,200,{ok:true,topology:state.topology});
         const allowed=new Set([...record.settings.devices.map(d=>d.address),...expandScopes(record.settings.scopes)]);
-        const targets=state.topology.nodes.filter(n=>allowed.has(n.address)),ips=targets.map(n=>n.address);
+        const targets=state.topology.nodes.filter(n=>n.origin!=='manual'&&allowed.has(n.address)),ips=targets.map(n=>n.address);
         const pings=pingMany?await pingMany(ips,{concurrency:8,timeoutSeconds:1}):new Map();let cursor=0;
         await Promise.all(Array.from({length:8},async()=>{while(cursor<targets.length){const n=targets[cursor++];n.reachability=pings.get(n.address)||await probe(n.address,record.settings.port,1500)?'reachable':'unreachable';n.reachabilityAt=new Date().toISOString();}}));
         await saveTopology(c,state.topology);return json(res,200,{ok:true,topology:state.topology});

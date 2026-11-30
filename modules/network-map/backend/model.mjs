@@ -96,6 +96,9 @@ function linkEvidence(link,byId) {
 // Re-evaluate saved LAG evidence without writing, refreshing timestamps or collecting.
 // Old maps remain usable; no pairing is inferred from the order of bundle members.
 export function withBundleEvidence(topology) {
+  const discovered=topology.nodes.filter(n=>n.origin!=='manual');
+  const manual=Array.isArray(topology.manualNodes)?topology.manualNodes:[];
+  topology={...topology,nodes:[...discovered,...manual]};
   const byId=new Map(topology.nodes.map(n=>[n.id,n]));
   const hasBundle=n=>n?.bundles?.length||n?.ports?.some(p=>['bond','bonding'].includes(p.media));
   return withManualLinks({...topology,links:topology.links.filter(l=>l.origin!=='manual').map(l=>l.sourceBundle||l.targetBundle||hasBundle(byId.get(l.source))||hasBundle(byId.get(l.target))?linkEvidence(l,byId):l)});
@@ -139,6 +142,18 @@ export function withManualLinks(topology) {
   const visible=topology.manualLinks.filter(l=>ids.has(l.source)&&ids.has(l.target)&&!discovered.some(d=>samePortPair(d,l)));
   return {...topology,links:[...discovered,...visible.map(l=>({...l,
     origin:'manual',protocol:'MANUAL',confidence:'manual',state:'unknown',observedAt:null}))]};
+}
+export function manualNodeInput(body) {
+  if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['revision','name','address','deviceKind','model','notes'].includes(k)))throw fail('Invalid manual device fields.');
+  const value=(key,max,required=false)=>{
+    const v=body[key]??'';
+    if(typeof v!=='string'||v.length>max||/[\x00-\x1f\x7f]/.test(v)||required&&!v.trim())throw fail('Invalid manual device '+key+'.');
+    return v.trim();
+  };
+  const name=value('name',160,true),ip=value('address',64),deviceKind=value('deviceKind',40,true);
+  if(ip&&net.isIP(ip)===0)throw fail('Enter a valid IP address or leave it empty.');
+  if(!['router','firewall','switch','unmanaged-switch','ap','radio','server','pc','camera','printer','other'].includes(deviceKind))throw fail('Invalid device type.');
+  return {name,address:ip,deviceKind,model:value('model',160),notes:value('notes',500)};
 }
 export function manualLinkInput(body,topology,id='') {
   if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['revision','source','target','sourcePort','targetPort','label'].includes(k)))throw fail('Invalid manual link fields.');
