@@ -1,0 +1,23 @@
+name: Standalone LearnType account health
+on:
+  push:
+    branches: ['lab-bridge/ems-learntype']
+    paths: ['.github/workflows/standalone-learntype-auth-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 3
+    steps:
+      - name: Read-only LearnType account health
+        shell: bash
+        run: |
+          set -eu
+          APP=ems-learntype-learntype-1
+          docker inspect --format '{{.State.Status}} {{range .Mounts}}{{if eq .Destination "/data"}}{{.Type}} {{.Name}}{{end}}{{end}}' "$APP"
+          docker exec "$APP" python -c 'import sqlite3,os; c=sqlite3.connect("file:/data/typing.db?mode=ro",uri=True); print("DB integrity:",c.execute("PRAGMA quick_check").fetchone()[0]); print("Accounts exist:",bool(c.execute("SELECT 1 FROM users LIMIT 1").fetchone())); print("Progress exists:",bool(c.execute("SELECT 1 FROM progress LIMIT 1").fetchone())); print("Session key exists:",os.path.isfile("/data/session.key")); print("Secure cookie required:",os.getenv("HTTPS")=="1")'
+          curl -fsS http://127.0.0.1:8095/ >/dev/null
+          code=$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:8095/api/me)
+          test "$code" = 401
+          echo "Unauthenticated endpoint response correct"
