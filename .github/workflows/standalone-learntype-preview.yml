@@ -26,7 +26,7 @@ jobs:
           cd source
           test "$(git remote get-url origin)" = "https://github.com/emsebi/EMS-LearnType.git"
           git fetch origin main
-          git checkout --detach 42b062bbe1bf948083873ab795828e18fc2db699
+          git checkout --detach 5d5aed577860e94121a9bd1f88cc8844e7d55630
           docker compose -p ems-learntype up -d --build
           for n in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8095/ | grep -q EMS-LearnType; then
