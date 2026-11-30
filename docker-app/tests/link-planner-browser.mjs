@@ -2,6 +2,7 @@
 // Tests real module routing and UI; only SRTM upstream HTTP is replaced by a labeled fixture.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
+import {readFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
 
 const port=String(process.env.EMS_TEST_PORT||'18884'),base='http://127.0.0.1:'+port;
@@ -114,6 +115,20 @@ try{
  assert.ok((await page.locator('.lp-terrain-probe').innerText()).includes('Ground 100.0 m'));
  await page.frameLocator('#lpMap').locator('[data-profile="terrain-ribbon"]').waitFor({state:'attached'});
  assert.equal(await page.frameLocator('#lpMap').locator('[data-profile="terrain-fill"]').count(),1);
+ const downloadReport=async(name)=>{
+   const promise=page.waitForEvent('download');
+   await page.getByRole('button',{name}).click();
+   const downloaded=await promise;
+   return {filename:downloaded.suggestedFilename(),body:await readFile(await downloaded.path(),'utf8')};
+ };
+ const printable=await downloadReport(/Printable report|گزارش چاپی/);
+ assert.equal(printable.filename,'ems-link-plan.html');
+ assert.match(printable.body,/<svg /);
+ assert.match(printable.body,/srtm90m/);
+ assert.match(printable.body,/Not calculated|محاسبه نشده/);
+ const json=await downloadReport(/Download calculation report|دریافت گزارش محاسبات/);
+ assert.equal(json.filename,'ems-link-plan.json');
+ assert.equal(JSON.parse(json.body).terrain.dataset,'srtm90m');
  await page.locator('input[data-path="b.longitude"]').fill('51.351');
  await page.waitForFunction(()=>document.getElementById('lpMap')?.contentDocument?.querySelector('[data-profile="terrain-ribbon"]')===null);
  await page.locator('input[data-path="b.longitude"]').fill('51.350000');
