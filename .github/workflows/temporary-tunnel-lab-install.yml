@@ -49,7 +49,9 @@ jobs:
           git clone --depth=1 https://github.com/emsebi/EMS-Tunnel-Manager.git "$stage"
           test -f "$stage/proxy_profiles.py"
           test -f "$stage/proxy_web.py"
-          python3 -m compileall -q "$stage/webapp.py" "$stage/proxy_web.py" "$stage/proxy_profiles.py"
+          test -f "$stage/ingress_web.py"
+          test -f "$stage/ingress_routes.py"
+          python3 -m compileall -q "$stage/webapp.py" "$stage/proxy_web.py" "$stage/proxy_profiles.py" "$stage/ingress_routes.py" "$stage/ingress_web.py"
           docker build --tag ems-tunnel-manager:0.3.0-lab "$stage"
           printf 'STAGE=%s\n' "$stage" >> "$GITHUB_ENV"
           echo "New image built separately. Installed repo files untouched."
@@ -66,10 +68,11 @@ jobs:
           done
           curl -fsS --max-time 5 http://10.1.1.5:8096/healthz
           test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://10.1.1.5:8096/admin/profiles)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://10.1.1.5:8096/admin/inputs)" = 401
           docker exec ems-tunnel-manager python3 /app/webapp.py status
-          docker exec ems-tunnel-manager python3 -c 'import proxy_web,proxy_profiles; print("Proxy admin UI modules OK")'
+          docker exec ems-tunnel-manager python3 -c 'import webapp,ingress_web,ingress_routes; assert "/admin/inputs" in {x.rule for x in webapp.app.url_map.iter_rules()}; print("Ingress route admin UI registered")'
           docker inspect ems-tunnel-manager --format 'DEPLOYED image={{.Config.Image}} status={{.State.Status}}'
-          echo 'EMS Tunnel UI reachable on 10.1.1.5:8096, state and password preserved.'
+          echo 'EMS Tunnel UI and new input mapping routes reachable on 10.1.1.5:8096; state preserved.'
       - name: Restore old tunnel service if new deployment fails
         if: failure() && env.BEFORE_IMAGE != ''
         shell: bash
