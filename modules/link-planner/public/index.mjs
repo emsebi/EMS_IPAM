@@ -1,6 +1,8 @@
 import {normalizeInput,radioBudget,assessTerrain,profileBounds,terrainElevationSummary,requiredOppositeTower} from './model.mjs?v=0.2.2-lab.2';
 import {RADIO_PROFILES,RADIO_BRANDS,radioById,protocolOverlap,modulationOptions,estimateRadioCapacity} from './radio-profiles.mjs?v=0.2.2-lab.2';
 
+import {buildPrintableReport} from './print-report.mjs?v=0.2.2-lab.2';
+
 const INITIAL=()=>({
  a:{latitude:'',longitude:''},b:{latitude:'',longitude:''},
  siteA:{building:0,tower:12,mount:0},siteB:{building:0,tower:12,mount:0},
@@ -344,7 +346,7 @@ export function createUi(ctx){
    const id=doc().getElementById('lpScenarioSelect')?.value;if(!id)return;
    try{await request('/api/link-planner/scenarios/'+encodeURIComponent(id),{method:'DELETE'});await refreshScenarios();toast(L('Scenario deleted.','سناریو حذف شد.'));}catch(e){toast(e.message);}
  }
- function exportReport(){
+ function exportReport(printable=false){
    const v=validPlan();if(!v.value)return toast(v.error);
    const budget=radioBudget(v.value);
    const complete=profile&&profileKey===coordKey(v.value);
@@ -352,10 +354,10 @@ export function createUi(ctx){
    const capacity=estimateRadioCapacity(v.value,budget);
    const oppositeTower=complete?{bWithAFixed:requiredOppositeTower(v.value,profile.elevations,'a'),aWithBFixed:requiredOppositeTower(v.value,profile.elevations,'b')}:null;
    const report={format:'EMS-IPAM-Link-Planner-Report/2',generatedAt:new Date().toISOString(),
-     name:scenarioName||'Untitled',config:v.value,budget,capacityReference:capacity,oppositeTower,terrain:complete?{source:profile.source,dataset:profile.dataset,retrievedAt:profile.retrievedAt,samples:profile.elevations,clearance}:null,
+     name:doc().getElementById('lpScenarioName')?.value.trim()||scenarioName||'Untitled',config:v.value,budget,capacityReference:capacity,oppositeTower,terrain:complete?{source:profile.source,dataset:profile.dataset,retrievedAt:profile.retrievedAt,samples:profile.elevations,clearance}:null,
      limitations:['Approximate terrain; buildings/trees absent','No verified throughput, rain availability or regulatory EIRP check','No real radio or network measurements']};
-   const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
-   const address=URL.createObjectURL(blob),link=E('a',{href:address,download:'ems-link-plan.json'});
+   const blob=printable?new Blob([buildPrintableReport(report,state.language)],{type:'text/html;charset=utf-8'}):new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
+   const address=URL.createObjectURL(blob),link=E('a',{href:address,download:printable?'ems-link-plan.html':'ems-link-plan.json'});
    doc().body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(address),1000);
  }
  function fieldset(title,fields){
@@ -430,7 +432,8 @@ export function createUi(ctx){
    const storage=card(L('Saved plans and reports','سناریوهای ذخیره‌شده و گزارش'),
      row(E('input',{id:'lpScenarioName',type:'text',maxlength:80,placeholder:L('Scenario name','نام سناریو'),value:scenarioName}),button(L('Save','ذخیره'),save,'primary')),
      row(E('select',{id:'lpScenarioSelect'}),button(L('Load','بازکردن'),load),button(L('Delete','حذف'),remove)),
-     row(button(L('Download calculation report (JSON)','دریافت گزارش محاسبات (JSON)'),exportReport)));
+     row(button(L('Download calculation report (JSON)','دریافت گزارش محاسبات (JSON)'),()=>exportReport()),
+       button(L('Printable report / Save as PDF','گزارش چاپی / ذخیره PDF'),()=>exportReport(true))));
    main.append(left,side);
    shell.append(main,details,storage);
    page.append(shell);
