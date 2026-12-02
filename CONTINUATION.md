@@ -1,3 +1,13 @@
+# Manual cable endpoint safety — 2026-12-02
+
+Continue #93 from 7bec73c31d605be6ad948504a02f0311cb774826, whose manual port catalogue/location increment passed four-gate CI 46887396461. Fresh main remains 78848c9; #99 c16fb00 has green full CI 46878728742 and planner browser 46878728804. Those unchanged gates and #97 rehearsal were not rerun. All #89 rows remain active.
+
+Fix the cable dialog's second-node default: its initial target must differ from the selected source. When an endpoint changes, clear only that side's stale port and update suggestions; keep the opposite endpoint/port and the label. Re-selecting the same device retains typing. Native form validity blocks a self-link before any API submission while allowing a two-device swap in the draft. Existing cable edits preserve both saved endpoints and ports. Browser regression adds these cases plus clicking a free documented port, source/target suggestions, cancellation with exact state equality, and persisted port/location details. Version 0.2.0-lab.6. Local JavaScript syntax/whitespace checks pass; actual browser/CI results and evidence must be verified for the published SHA and recorded in #89/#93, not inferred from syntax.
+
+No backend/schema/permissions or RADIUS change, VM contact/install, real network/device operation or new real RADIUS test. Dark Mode and existing data remain unchanged. The operational app-only adapter, durable installed mount/config lifecycle and frozen-module compatibility still gate isolated VM installation; direct usable VM access is not established. Current deployed SHA is unverified; historical mixed source 613c217 excludes this change. lab-deploy/updater remains prohibited; no ready-for-test/stable/DONE. Next independent work: mixed manual/discovered reconciliation and scoped View/Edit, with all other #89 rows retained. Work executes, Chat handles decisions/feedback, GitHub/#89 owns status.
+
+---
+
 # Manual-device cable details and conflict recovery — 2026-12-02
 
 Continue existing #93 head d6eccd57f5eaffb8debd206ed28cca620bf696e4, which already adds manual-first devices and an isolated example map. Its CI 46530791480 passed test/PostgreSQL/Docker but browser still expected Settings on initial entry. Keep the intentional Map default and select Settings explicitly in that test.

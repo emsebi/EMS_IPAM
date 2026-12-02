@@ -898,12 +898,37 @@ try {
   const manualBefore=await api('/api/network-map/state?companyId=test-co'),manualRequests=[];
   const onManualRequest=req=>{if(req.url().includes('/api/network-map/')&&req.method()!=='GET')manualRequests.push(new URL(req.url()).pathname);};
   page.on('request',onManualRequest);
+  // The second node used to become both default endpoints, producing a self-link error.
+  const secondMapNode=manualBefore.topology.nodes[1].id;
+  await page.locator(`[data-id="${secondMapNode}"]`).focus();
+  await page.locator(`[data-id="${secondMapNode}"]`).press('Enter');
   await page.locator('#nmManualLinks').click();
+  assert.equal(await page.locator('#nmManualSource').inputValue(),secondMapNode);
+  assert.notEqual(await page.locator('#nmManualTarget').inputValue(),secondMapNode);
   await page.locator('#nmManualSource').selectOption('198.51.100.20');
   await page.locator('#nmManualTarget').selectOption('198.51.100.21');
   await page.locator('#nmManualSourcePort').fill('Ethernet1/20');
   await page.locator('#nmManualTargetPort').fill('GigabitEthernet1/0/20');
   await page.locator('#nmManualLabel').fill('<img src=x onerror=alert(1)> Synthetic cable');
+  // Re-selecting the same device preserves typing; changing it invalidates only its own port.
+  await page.locator('#nmManualSource').selectOption('198.51.100.20');
+  assert.equal(await page.locator('#nmManualSourcePort').inputValue(),'Ethernet1/20');
+  await page.locator('#nmManualSource').selectOption('198.51.100.21');
+  assert.equal(await page.locator('#nmManualSourcePort').inputValue(),'');
+  assert.equal(await page.locator('#nmManualTargetPort').inputValue(),'GigabitEthernet1/0/20');
+  await page.locator('#nmManualSourcePort').fill('Gi1/0/30');
+  assert.equal(await page.locator('#nmManualTarget').evaluate(el=>el.validity.customError),true);
+  await page.locator('#nmManualSave').click();
+  assert.deepEqual(manualRequests,[],'Self-link validation must not submit or mutate the saved map');
+  await page.locator('#nmManualTarget').selectOption('198.51.100.20');
+  assert.equal(await page.locator('#nmManualTargetPort').inputValue(),'');
+  assert.equal(await page.locator('#nmManualSourcePort').inputValue(),'Gi1/0/30');
+  assert.equal(await page.locator('#nmManualTarget').evaluate(el=>el.validity.customError),false);
+  assert.equal(await page.locator('#nmManualLabel').inputValue(),'<img src=x onerror=alert(1)> Synthetic cable');
+  await page.locator('#nmManualSource').selectOption('198.51.100.20');
+  await page.locator('#nmManualTarget').selectOption('198.51.100.21');
+  await page.locator('#nmManualSourcePort').fill('Ethernet1/20');
+  await page.locator('#nmManualTargetPort').fill('GigabitEthernet1/0/20');
   await page.locator('#nmManualSave').click();
   await page.locator('#nmManualDialog').waitFor({state:'hidden'});
   let manualState=await api('/api/network-map/state?companyId=test-co');
@@ -918,6 +943,10 @@ try {
   assert.equal(manualState.topology.updatedAt,manualBefore.topology.updatedAt);
   await page.screenshot({path:path.join(outputDir,'network-map-manual-link.png'),fullPage:true});
   await page.locator('#nmManualEditSelected').click();
+  assert.equal(await page.locator('#nmManualSource').inputValue(),'198.51.100.20');
+  assert.equal(await page.locator('#nmManualTarget').inputValue(),'198.51.100.21');
+  assert.equal(await page.locator('#nmManualSourcePort').inputValue(),'Eth1/20');
+  assert.equal(await page.locator('#nmManualTargetPort').inputValue(),'Gi1/0/20');
   const manualValues={source:'198.51.100.20',target:'198.51.100.21',sourcePort:'Eth1/20',targetPort:'Gi1/0/20'};
   await api(manualRoute,'PUT',{...manualValues,revision:1,label:'Concurrent saved label'});
   await page.locator('#nmManualLabel').fill('Stale edit must not win');
@@ -964,8 +993,9 @@ try {
   assert.deepEqual(await api('/api/network-map/state?companyId=test-co'),nodesBefore);
   assert.deepEqual(nodeWrites,[],'example must not change company data or collect');
   await page.locator('#nmDemoManual').click();
-  for(const [name,kind] of [['Synthetic unmanaged','unmanaged-switch'],['Synthetic PC','pc']]){
+  for(const [name,kind,ports] of [['Synthetic unmanaged','unmanaged-switch','Port 1\nPort 2'],['Synthetic PC','pc','eth0']]){
     await page.locator('#nmNodeName').fill(name);await page.locator('#nmNodeKind').selectOption(kind);
+    await page.locator('#nmNodePorts').fill(ports);await page.locator('#nmNodeLocation').fill('Synthetic rack');
     await page.locator('#nmNodeForm [type=submit]').click();
     await page.waitForFunction(()=>document.querySelector('#nmNodeName')?.value==='');
   }
@@ -974,6 +1004,21 @@ try {
   const switchId=nodeState.topology.manualNodes.find(n=>n.name==='Synthetic unmanaged').id;
   const pcId=nodeState.topology.manualNodes.find(n=>n.name==='Synthetic PC').id;
   const chooseManualSwitch=async()=>{const el=page.locator(`[data-id="${switchId}"]`);await el.focus();await el.press('Enter');};
+  // A free documented port opens a cable draft with the selected device and port intact.
+  await page.locator(`[data-id="${pcId}"]`).focus();await page.locator(`[data-id="${pcId}"]`).press('Enter');
+  const writesBeforeDraft=nodeWrites.length;
+  await page.locator('[data-recorded-port="eth0"]').click();
+  assert.equal(await page.locator('#nmManualSource').inputValue(),pcId);
+  assert.notEqual(await page.locator('#nmManualTarget').inputValue(),pcId);
+  assert.equal(await page.locator('#nmManualSourcePort').inputValue(),'eth0');
+  assert.deepEqual(await page.locator('#nmSourcePorts option').evaluateAll(options=>options.map(o=>o.value)),['eth0']);
+  await page.locator('#nmManualTarget').selectOption(switchId);
+  assert.deepEqual(await page.locator('#nmTargetPorts option').evaluateAll(options=>options.map(o=>o.value)),['Port 1','Port 2']);
+  await page.locator('#nmManualTargetPort').fill('Port 1');
+  await page.screenshot({path:path.join(outputDir,'network-map-cable-endpoints.png'),fullPage:true});
+  await page.locator('#nmManualClose').click();
+  assert.equal(nodeWrites.length,writesBeforeDraft,'Opening or cancelling a port draft must not write or collect');
+  assert.deepEqual(await api('/api/network-map/state?companyId=test-co'),nodeState);
   await chooseManualSwitch();
   assert.match(await page.locator('#nmDetail').textContent(),/کابلی برای این تجهیز ثبت نشده/);
   await page.locator('#nmManualNodeAddLink').click();
@@ -989,7 +1034,7 @@ try {
   await page.locator('#nmLinkDevice0').click();await page.locator('#nmEditManualNode').click();
   nodeState=await api('/api/network-map/state?companyId=test-co');
   await api('/api/network-map/manual-nodes/'+switchId.slice(12)+'?companyId=test-co','PUT',{
-    revision:nodeState.topology.manualRevision,name:'Concurrent device name',deviceKind:'unmanaged-switch',address:'',model:'',notes:''});
+    revision:nodeState.topology.manualRevision,name:'Concurrent device name',deviceKind:'unmanaged-switch',address:'',model:'',notes:'',location:'Synthetic rack',portNames:['Port 1','Port 2']});
   await page.locator('#nmNodeName').fill('Stale device name');
   const staleNodeResponse=page.waitForResponse(r=>r.url().includes('/manual-nodes/')&&r.request().method()==='PUT');
   await page.locator('#nmNodeForm [type=submit]').click();assert.equal((await staleNodeResponse).status(),409);
@@ -1003,6 +1048,8 @@ try {
   await page.locator('#nmCompany').selectOption('test-co');await page.locator(`[data-id="${switchId}"]`).waitFor();
   await chooseManualSwitch();
   assert.match(await page.locator('#nmDetail').textContent(),/Verified unmanaged/);
+  assert.match(await page.locator('#nmDetail').textContent(),/Synthetic rack/);
+  assert.equal(await page.locator('[data-recorded-port]').count(),2);
   assert.equal(await page.locator('[data-manual-cable]').count(),1);
   await page.screenshot({path:path.join(outputDir,'network-map-manual-device-ports.png'),fullPage:true});
   await page.locator('#nmEditManualNode').click();
@@ -1020,6 +1067,7 @@ try {
   page.off('request',onNodeWrite);assert.ok(nodeWrites.length>=6);
   assert.ok(nodeWrites.every(p=>/^\/api\/network-map\/manual-(nodes|links)/.test(p)),'manual device flow must not scan, probe or change settings');
   check('Manual device cables show both ports and peer, highlight on selection, recover stale edits and persist without discovery; example is isolated');
+  check('Cable drafts choose distinct endpoints, clear only changed-device ports, preserve saved edits and cancel without writes; documented-port suggestions persist');
 
   const traceMutations=[];
   const traceRequest=req=>{if(req.url().includes('/api/network-map/')&&req.method()!=='GET')traceMutations.push(req.url());};

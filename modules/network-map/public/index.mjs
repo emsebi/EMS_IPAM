@@ -167,14 +167,16 @@ export function createUi(ctx) {
   }
   function manualLinkDialog(editId=''){
     const dialog=page.querySelector('#nmManualDialog'),items=topology.manualLinks||[],link=items.find(l=>l.id===editId),revision=topology.manualRevision||0;
+    const sourceId=link?.source||(topology.nodes.some(n=>n.id===selected)?selected:topology.nodes[0]?.id);
+    const targetId=link?.target||topology.nodes.find(n=>n.id!==sourceId)?.id;
     const endpoint=id=>topology.nodes.find(n=>n.id===id)?.name||L('Absent endpoint','تجهیز غایب')+' · '+id;
     const options=value=>`${value&&!topology.nodes.some(n=>n.id===value)?`<option value="${esc(value)}">${esc(endpoint(value))}</option>`:''}${topology.nodes.map(n=>`<option value="${esc(n.id)}" ${n.id===value?'selected':''}>${esc(n.name||n.id)} · ${esc(n.address||'')}</option>`).join('')}`;
     const presence=l=>!topology.nodes.some(n=>n.id===l.source)||!topology.nodes.some(n=>n.id===l.target)?L('Endpoint absent; record retained','تجهیز غایب؛ رکورد حفظ شده')
       :topology.links.some(d=>d.manualRecordIds?.includes(l.id))?L('Also present in discovery; manual record retained separately','در دادهٔ کشف‌شده هم موجود است؛ رکورد دستی جدا حفظ شده'):L('Manual · unverified','دستی · تأییدنشده');
     dialog.innerHTML=`<form id="nmManualForm"><h3>${L(link?'Edit manual link':'Record a manual link',link?'ویرایش لینک دستی':'ثبت لینک دستی')}</h3><p class="nm-muted">${L('Record a cable between existing map devices. This does not contact devices or confirm a live connection.','کابل بین تجهیزات موجود در نقشه را ثبت کنید. این کار با تجهیزات تماس نمی‌گیرد و اتصال زنده را تأیید نمی‌کند.')}</p><div class="nm-form-grid">
-      ${field(L('Source device','تجهیز مبدأ'),`<select id="nmManualSource" required>${options(link?.source||selected||topology.nodes[0]?.id)}</select>`)}
+      ${field(L('Source device','تجهیز مبدأ'),`<select id="nmManualSource" required>${options(sourceId)}</select>`)}
       ${field(L('Source port','پورت مبدأ'),input('nmManualSourcePort',link?.sourcePort||'','text','required maxlength="80" list="nmSourcePorts"')+'<datalist id="nmSourcePorts"></datalist>')}
-      ${field(L('Target device','تجهیز مقصد'),`<select id="nmManualTarget" required>${options(link?.target||topology.nodes[1]?.id)}</select>`)}
+      ${field(L('Target device','تجهیز مقصد'),`<select id="nmManualTarget" required>${options(targetId)}</select>`)}
       ${field(L('Target port','پورت مقصد'),input('nmManualTargetPort',link?.targetPort||'','text','required maxlength="80" list="nmTargetPorts"')+'<datalist id="nmTargetPorts"></datalist>')}
       ${field(L('Label — optional','عنوان — اختیاری'),input('nmManualLabel',link?.label||'','text','maxlength="160"'))}</div>
       <div class="nm-actions"><button class="btn primary" id="nmManualSave" type="submit" ${topology.nodes.length<2?'disabled':''}>${L('Save manual link','ذخیره لینک دستی')}</button><button class="btn" id="nmManualReload" type="button">${L('Reload saved links','بارگذاری مجدد لینک‌ها')}</button><button class="btn" id="nmManualClose" type="button">${L('Close','بستن')}</button>${link?`<button class="btn" id="nmManualNew" type="button">${L('New link','لینک جدید')}</button>`:''}</div>
@@ -190,7 +192,19 @@ export function createUi(ctx) {
       const ports=[...new Set([...(node?.portNames||[]),...(node?.ports||[]).map(p=>p.name),...connected].filter(Boolean))];
       dialog.querySelector('#nm'+side+'Ports').innerHTML=ports.map(p=>`<option value="${esc(p)}"></option>`).join('');
     };
-    for(const side of ['Source','Target']){suggestPorts(side);listen('#nmManual'+side,'change',()=>suggestPorts(side));}
+    const validateEndpoints=()=>{
+      const source=dialog.querySelector('#nmManualSource'),target=dialog.querySelector('#nmManualTarget');
+      target.setCustomValidity(source.value&&source.value===target.value?L('Select two different devices.','دو تجهیز متفاوت انتخاب کنید.'): '');
+    };
+    for(const side of ['Source','Target']){
+      const select=dialog.querySelector('#nmManual'+side);let previous=select.value;
+      suggestPorts(side);
+      listen('#nmManual'+side,'change',()=>{
+        if(select.value!==previous){dialog.querySelector('#nmManual'+side+'Port').value='';previous=select.value;}
+        suggestPorts(side);validateEndpoints();
+      });
+    }
+    validateEndpoints();
     listen('#nmManualClose','click',()=>dialog.close());listen('#nmManualNew','click',()=>manualLinkDialog());
     listen('#nmManualForm','submit',async e=>{e.preventDefault();const val=id=>page.querySelector(id).value;
       const body={revision,source:val('#nmManualSource'),target:val('#nmManualTarget'),sourcePort:val('#nmManualSourcePort'),targetPort:val('#nmManualTargetPort'),label:val('#nmManualLabel')};
