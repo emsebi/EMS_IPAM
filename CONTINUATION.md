@@ -1,3 +1,13 @@
+# Link Planner asymmetric RF budgets — 2026-12-02
+
+Continue #99 head 3851c1ddc069d72832cc25c199a1a80534bedd24, whose report implementation and CI/browser gates are already green. Fresh main remains 78848c9 (screenshot-only child of green 53a696d); #93 head 5c1d931 has green four-gate CI 46815552048 and is not rerun or edited here. #97 remains green but the protected operational VM adapter is still incomplete. #66 and the separate Radio row remain open in #89.
+
+The planner previously exposed only A→B RF budget. Add independent optional B transmit power and A receive sensitivity, B→A EIRP/received power/margin, and the lower of the two margins with its direction. Preserve the old fields and calculations as A→B; omitted reverse inputs in legacy JSON remain unknown. Both UI and HTML/JSON reports state the reciprocal-path/same-frequency assumption; no invented MCS/throughput/rain availability. Scenario JSON holds the new inputs without a schema migration. Twelve targeted local planner tests pass, including asymmetric/reciprocal numeric cases, missing/partial/invalid values, persistence and report output. Browser coverage adds unknown-to-complete/cleared inputs, negative reverse margin, save/load, offline HTML/JSON and actual Chromium PDF generation; exact published SHA/CI/artifact results belong in #99/#89.
+
+No VM access/install or real network/device operation. RADIUS is completely frozen with no related change/restart/redeploy or new real test; Radio, Core, existing data and Dark Mode remain unchanged. Current deployed SHA is unverified; historical mixed source 613c217 is not this candidate. No ready-for-test/stable/DONE. Next independent work: model/datasheet-backed MCS/throughput, climate-based rain availability, broader map reconciliation/scope and other #89 rows; guarded operational VM install remains a separate blocked gate. Work executes, Chat handles decisions/feedback, GitHub/#89 owns status.
+
+---
+
 # App-only durable transition fence — 2026-11-28
 
 Fresh main 7ce2f9fa42bd303c791e76dfaa697229ccc6a3ce is the screenshot-only child of #95 merge 030dddd; no CI run exists for that skip-ci screenshot SHA itself. Merge CI 46153415241 and isolated rehearsal 46153415236 are green. Open draft #93 remains 840efd50def005cd1a2ff6a1859c9ca3c31c31bb with all four gates green in 46153578048; #12 is inactive draft. Read current #89 and both acceptance contracts. Merged Import/color/scope/recovery increments are preserved, and all open requests remain active.

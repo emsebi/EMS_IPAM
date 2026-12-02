@@ -2,7 +2,7 @@
 // Tests real module routing and UI; only SRTM upstream HTTP is replaced by a labeled fixture.
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {readFile} from 'node:fs/promises';
+import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
 
 const port=String(process.env.EMS_TEST_PORT||'18884'),base='http://127.0.0.1:'+port;
@@ -52,6 +52,9 @@ try{
  await page.waitForFunction(()=>document.querySelector('#lpResults')?.innerText.includes('FSPL'));
  assert.ok((await page.locator('#lpResults').innerText()).includes('FSPL'));
  assert.ok((await page.locator('#lpResults').innerText()).includes('EIRP'));
+ assert.match(await page.locator('#lpBidirectionalMargin').innerText(),/Reverse margin unknown/);
+ assert.equal(await page.locator('input[data-path="txBDbm"]').inputValue(),'');
+ assert.equal(await page.locator('input[data-path="sensitivityADbm"]').inputValue(),'');
  // Center-click on a known eastern longitude must remain east, never jump 180° west.
  await page.getByRole('button',{name:/Go to site A|برو به سایت A/}).click();
  await page.locator('.lp-pick[data-site="a"]').click();
@@ -129,6 +132,36 @@ try{
  const json=await downloadReport(/Download calculation report|دریافت گزارش محاسبات/);
  assert.equal(json.filename,'ems-link-plan.json');
  assert.equal(JSON.parse(json.body).terrain.dataset,'srtm90m');
+ assert.deepEqual(JSON.parse(json.body).budget.reverse,{eirpDbm:null,rxDbm:null,marginDb:null});
+ assert.match(printable.body,/Unknown — reverse TX\/sensitivity not supplied/);
+ // A strong forward budget must not hide an underpowered return path.
+ await page.locator('input[data-path="txBDbm"]').fill('-20');
+ assert.match(await page.locator('#lpBidirectionalMargin').innerText(),/Reverse margin unknown/);
+ await page.locator('input[data-path="sensitivityADbm"]').fill('-65');
+ assert.match(await page.locator('#lpBidirectionalMargin').innerText(),/Limiting direction: B → A/);
+ assert.match(await page.locator('#lpReverseBudget').innerText(),/EIRP B/);
+ const bothJson=JSON.parse((await downloadReport(/Download calculation report|دریافت گزارش محاسبات/)).body);
+ assert.equal(bothJson.config.txBDbm,-20);assert.equal(bothJson.config.sensitivityADbm,-65);
+ assert.ok(bothJson.budget.marginDb>0);assert.ok(bothJson.budget.reverse.marginDb<0);
+ assert.equal(bothJson.budget.minimumMarginDb,bothJson.budget.reverse.marginDb);
+ assert.ok((await page.locator('#lpBidirectionalMargin').innerText()).includes(bothJson.budget.minimumMarginDb.toFixed(1)));
+ const bothHtml=(await downloadReport(/Printable report|گزارش چاپی/)).body;
+ assert.match(bothHtml,/Limiting direction<\/th><td>B → A/);
+ assert.ok(bothHtml.includes(bothJson.budget.reverse.marginDb.toFixed(2)));
+ await mkdir('../docs/test-results',{recursive:true});
+ await page.locator('.lp-rf-directions').screenshot({path:'../docs/test-results/link-planner-directional-budget.png'});
+ const reportPage=await context.newPage();
+ await reportPage.route('**/*',route=>route.abort());
+ await reportPage.setContent(bothHtml);
+ await reportPage.emulateMedia({media:'print'});
+ const pdf=await reportPage.pdf({format:'A4',printBackground:true});
+ assert.equal(pdf.subarray(0,5).toString(),'%PDF-');assert.ok(pdf.length>10000);
+ await writeFile('../docs/test-results/link-planner-directional-report.pdf',pdf);
+ await reportPage.close();
+ await page.locator('input[data-path="sensitivityADbm"]').fill('');
+ assert.match(await page.locator('#lpBidirectionalMargin').innerText(),/Reverse margin unknown/);
+ assert.equal(JSON.parse((await downloadReport(/Download calculation report|دریافت گزارش محاسبات/)).body).budget.minimumMarginDb,null);
+ await page.locator('input[data-path="sensitivityADbm"]').fill('-65');
  await page.locator('input[data-path="b.longitude"]').fill('51.351');
  await page.waitForFunction(()=>document.getElementById('lpMap')?.contentDocument?.querySelector('[data-profile="terrain-ribbon"]')===null);
  await page.locator('input[data-path="b.longitude"]').fill('51.350000');
@@ -164,12 +197,18 @@ try{
  assert.ok(options.some(x=>x.includes('Fixture hill path')));
  const select=page.locator('#lpScenarioSelect');
  await select.selectOption({label:'Fixture hill path'});
+ await page.locator('input[data-path="txBDbm"]').fill('12');
+ await page.locator('input[data-path="sensitivityADbm"]').fill('-90');
  await page.locator('.lp-card').last().getByRole('button',{name:/Load|بازکردن/}).click();
  await page.locator('input[data-path="a.latitude"]').waitFor({state:'visible'});
  assert.ok(Math.abs(Number(await page.locator('input[data-path="a.latitude"]').inputValue())-savedALatitude)<1e-6,'Saved site A latitude must survive round-trip');
+ await page.waitForFunction(()=>document.querySelector('input[data-path="txBDbm"]')?.value==='-20');
+ assert.equal(await page.locator('input[data-path="sensitivityADbm"]').inputValue(),'-65');
+ assert.match(await page.locator('#lpBidirectionalMargin').innerText(),/Limiting direction: B → A/);
  const state=await context.request.get('/api/link-planner/scenarios',{headers:{'X-EMS-CSRF':'1'}});
  assert.equal(state.status(),200);
  const result=await state.json();assert.equal(result.items.length,1);
+ assert.equal(result.items[0].config.txBDbm,-20);assert.equal(result.items[0].config.sensitivityADbm,-65);
  await page.setViewportSize({width:390,height:940});
  await page.waitForTimeout(400);
  const overflow=await page.evaluate(()=>({document:document.documentElement.scrollWidth,view:innerWidth}));
@@ -192,7 +231,8 @@ try{
  await page.evaluate(()=>document.documentElement.dataset.theme='light');
  assert.deepEqual(await themeColors(),lightColors,'Theme round-trip must preserve light colors');
  assert.deepEqual(errors,[]);
- console.log('PASS Link Planner visible; A/B map picker, FSPL, terrain chart, scenario PostgreSQL save/reload, mobile width');
+ await writeFile('../docs/test-results/link-planner-browser-result.json',JSON.stringify({status:'passed',checks:['Two-direction RF and limiting margin','Unknown reverse values never inferred','HTML/JSON export matches UI','Offline Chromium PDF generated','Independent values survive scenario save/reload','Existing map/terrain/PHY, mobile and theme regression'],errors},null,2));
+ console.log('PASS Link Planner visible; A/B map picker, two-direction RF/unknown values, HTML/JSON/PDF reports, terrain chart, scenario PostgreSQL save/reload, mobile width');
 }finally{
  if(browser)await browser.close();
  runner.kill('SIGTERM');

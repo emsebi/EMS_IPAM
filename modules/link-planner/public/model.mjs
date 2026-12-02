@@ -53,15 +53,22 @@ export function normalizeInput(raw){
     tower:bounded(site?.tower,name+' tower height',0,1000,0),
     mount:bounded(site?.mount,name+' antenna mount height',0,100,0)
   });
+  const optional=(value,label,min,max)=>{
+    if(value===undefined||value===null||typeof value==='string'&&!value.trim())return null;
+    if(!['number','string'].includes(typeof value))throw problem(label+' must be numeric.');
+    return bounded(value,label,min,max);
+  };
   return {a,b,siteA:height(raw.siteA,'A'),siteB:height(raw.siteB,'B'),
     frequencyGHz:bounded(raw.frequencyGHz,'Frequency GHz',0.1,100,5.8),
     txDbm:bounded(raw.txDbm,'TX power dBm',-50,60,20),
+    txBDbm:optional(raw.txBDbm,'Site B TX power dBm',-50,60),
     gainA:bounded(raw.gainA,'TX antenna gain dBi',-10,65,27),
     gainB:bounded(raw.gainB,'RX antenna gain dBi',-10,65,27),
     lossA:bounded(raw.lossA,'TX cable loss dB',0,40,1),
     lossB:bounded(raw.lossB,'RX cable loss dB',0,40,1),
     otherLoss:bounded(raw.otherLoss,'Additional losses dB',0,100,0),
     sensitivityDbm:bounded(raw.sensitivityDbm,'Receiver sensitivity dBm',-150,-20,-80),
+    sensitivityADbm:optional(raw.sensitivityADbm,'Site A receiver sensitivity dBm',-150,-20),
     kFactor:bounded(raw.kFactor,'Effective Earth k-factor',0.5,3,4/3),
     fresnelClearance:bounded(raw.fresnelClearance,'First-zone clearance fraction',0,1,0.6),
     deviceA:String(raw.deviceA||'').slice(0,90).trim(),
@@ -81,7 +88,16 @@ export function radioBudget(input) {
   const fspl=32.44+20*Math.log10(km)+20*Math.log10(fMHz);
   const eirp=input.txDbm+input.gainA-input.lossA;
   const received=eirp+input.gainB-input.lossB-input.otherLoss-fspl;
-  return {distanceKm:km,fsplDb:fspl,eirpDbm:eirp,rxDbm:received,marginDb:received-input.sensitivityDbm};
+  // Legacy fields still describe A -> B. Never infer reverse TX/sensitivity
+  // from that direction: older scenario JSON did not contain those values.
+  const margin=received-input.sensitivityDbm;
+  const reverseEirp=finite(input.txBDbm)?input.txBDbm+input.gainB-input.lossB:null;
+  const reverseRx=reverseEirp===null?null:reverseEirp+input.gainA-input.lossA-input.otherLoss-fspl;
+  const reverseMargin=reverseRx!==null&&finite(input.sensitivityADbm)?reverseRx-input.sensitivityADbm:null;
+  return {distanceKm:km,fsplDb:fspl,eirpDbm:eirp,rxDbm:received,marginDb:margin,
+    reverse:{eirpDbm:reverseEirp,rxDbm:reverseRx,marginDb:reverseMargin},
+    minimumMarginDb:reverseMargin===null?null:Math.min(margin,reverseMargin),
+    limitingDirection:reverseMargin===null?null:Math.abs(margin-reverseMargin)<1e-9?'equal':margin<reverseMargin?'a-to-b':'b-to-a'};
 }
 export function assessTerrain(input, elevations) {
   if(!Array.isArray(elevations)||elevations.length<3||elevations.length>100)return {status:'unavailable',message:'Terrain elevation samples are missing.'};

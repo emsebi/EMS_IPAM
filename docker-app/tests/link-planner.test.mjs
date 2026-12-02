@@ -68,6 +68,38 @@ test('budget formula FSPL, EIRP, RX and margin are mathematical estimates not th
   assert.ok(Math.abs(result.marginDb-24.28)<.2);
   assert.equal('throughput' in result,false);
 });
+test('independent RF directions expose a weak return path and swap sites consistently',()=>{
+ const p=normalizeInput({a:{latitude:0,longitude:0},b:{latitude:0,longitude:0.089932},frequencyGHz:5.8,
+   txDbm:22,txBDbm:0,gainA:24,gainB:30,lossA:2,lossB:4,otherLoss:3,sensitivityDbm:-80,sensitivityADbm:-70});
+ const b=radioBudget(p);
+ assert.equal(b.eirpDbm,44);assert.equal(b.reverse.eirpDbm,26);
+ assert.ok(Math.abs(b.rxDbm+60.72)<.2);assert.ok(Math.abs(b.reverse.rxDbm+82.72)<.2);
+ assert.ok(b.marginDb>19&&b.reverse.marginDb< -12);
+ assert.equal(b.minimumMarginDb,b.reverse.marginDb);assert.equal(b.limitingDirection,'b-to-a');
+ const swapped=radioBudget(normalizeInput({...p,a:p.b,b:p.a,txDbm:p.txBDbm,txBDbm:p.txDbm,
+   gainA:p.gainB,gainB:p.gainA,lossA:p.lossB,lossB:p.lossA,sensitivityDbm:p.sensitivityADbm,sensitivityADbm:p.sensitivityDbm}));
+ assert.equal(swapped.rxDbm,b.reverse.rxDbm);assert.equal(swapped.marginDb,b.reverse.marginDb);
+ assert.equal(swapped.reverse.marginDb,b.marginDb);assert.equal(swapped.minimumMarginDb,b.minimumMarginDb);
+ assert.equal(swapped.limitingDirection,'a-to-b');
+ const symmetric=radioBudget({...p,txBDbm:p.txDbm,sensitivityADbm:p.sensitivityDbm});
+ assert.equal(symmetric.reverse.rxDbm,symmetric.rxDbm);assert.equal(symmetric.limitingDirection,'equal');
+});
+test('missing reverse parameters remain unknown in legacy scenarios and partially supplied budgets',()=>{
+ for(const missing of [undefined,null,'','  ']){
+  const p=normalizeInput({...valid(),txBDbm:missing,sensitivityADbm:missing}),b=radioBudget(p);
+  assert.equal(p.txBDbm,null);assert.equal(p.sensitivityADbm,null);
+  assert.deepEqual(b.reverse,{eirpDbm:null,rxDbm:null,marginDb:null});
+  assert.equal(b.minimumMarginDb,null);assert.equal(b.limitingDirection,null);assert.ok(Number.isFinite(b.marginDb));
+ }
+ const txOnly=radioBudget(normalizeInput({...valid(),txBDbm:'0'}));
+ assert.ok(Number.isFinite(txOnly.reverse.rxDbm));assert.equal(txOnly.reverse.marginDb,null);assert.equal(txOnly.minimumMarginDb,null);
+ const rxOnly=radioBudget(normalizeInput({...valid(),sensitivityADbm:-75}));
+ assert.deepEqual(rxOnly.reverse,{eirpDbm:null,rxDbm:null,marginDb:null});
+ for(const [key,invalid] of [['txBDbm',61],['txBDbm',-51],['sensitivityADbm',-151],['sensitivityADbm',-19]])
+  assert.throws(()=>normalizeInput({...valid(),[key]:invalid}),{status:400});
+ for(const key of ['txBDbm','sensitivityADbm'])for(const invalid of [true,[],{},Infinity,'bad'])
+  assert.throws(()=>normalizeInput({...valid(),[key]:invalid}),{status:400});
+});
 test('terrain clearance requires every sample; Earth bulge and 60% Fresnel may block long spans',()=>{
   const near=normalizeInput({a:{latitude:0,longitude:0},b:{latitude:0,longitude:0.09},siteA:{tower:12},siteB:{tower:12},frequencyGHz:5.8});
   const clear=assessTerrain(near,Array(81).fill(100));
@@ -154,12 +186,16 @@ test('module-only DB migration, validation, user scoping, scenario CRUD and terr
    await assert.rejects(invoke('GET','/api/link-planner/scenarios',undefined,viewer),{status:403});
    await assert.rejects(invoke('POST','/api/link-planner/scenarios',{name:'',config:valid()}),{status:400});
    await assert.rejects(invoke('POST','/api/link-planner/scenarios',{name:'Bad',config:{a:{latitude:0},b:{latitude:2}}}),{status:400});
-   const created=await invoke('POST','/api/link-planner/scenarios',{name:'Roof to tower',config:valid()});
+   await assert.rejects(invoke('POST','/api/link-planner/scenarios',{name:'Invalid reverse RF',config:{...valid(),txBDbm:61}}),{status:400});
+   const created=await invoke('POST','/api/link-planner/scenarios',{name:'Roof to tower',config:{...valid(),txBDbm:0,sensitivityADbm:-70}});
    assert.equal(created.httpCode,201);
    const id=created.item.id;
    assert.ok(id);
    assert.equal((await invoke('GET','/api/link-planner/scenarios')).items.length,1);
    assert.equal((await invoke('GET','/api/link-planner/scenarios/'+id)).item.name,'Roof to tower');
+   const loaded=(await invoke('GET','/api/link-planner/scenarios/'+id)).item.config;
+   assert.equal(loaded.txBDbm,0);assert.equal(loaded.sensitivityADbm,-70);
+   assert.equal(radioBudget(loaded).limitingDirection,'b-to-a');
    const qs=new URLSearchParams({latA:'35.6',lonA:'51.3',latB:'35.65',lonB:'51.35'});
    const one=await invoke('GET','/api/link-planner/terrain?'+qs);
    assert.equal(one.elevations.length,81);assert.equal(one.dataset,'srtm90m');
@@ -195,6 +231,14 @@ test('Printable report is offline, escaped, bilingual and only charts verified t
  const complete=buildPrintableReport({...report,terrain},'en');
  assert.match(complete,/<svg /);assert.match(complete,/Terrain samples/);
  assert.match(complete,/Not calculated/);assert.match(complete,/Save as PDF/);
+ assert.match(complete,/Unknown — reverse TX\/sensitivity not supplied/);
+ assert.match(complete,/<h2>B → A<\/h2>/);
+ const directional=normalizeInput({...config,txBDbm:-10,sensitivityADbm:-65});
+ const both=buildPrintableReport({...report,config:directional,budget:radioBudget(directional)},'en');
+ assert.match(both,/Limiting direction<\/th><td>B → A/);
+ assert.match(both,/TX power \(dBm\)<\/th><td>-10.00/);
+ assert.ok(both.includes(radioBudget(directional).minimumMarginDb.toFixed(2)));
+ assert.doesNotMatch(both,/Unknown — reverse TX/);
  const missing=buildPrintableReport({...report,terrain:{...terrain,clearance:assessTerrain(config,[100,null,100])}},'en');
  assert.doesNotMatch(missing,/<svg/);assert.match(missing,/terrain is not verified/);
 });

@@ -1,13 +1,13 @@
-import {normalizeInput,radioBudget,assessTerrain,profileBounds,terrainElevationSummary,requiredOppositeTower} from './model.mjs?v=0.2.2-lab.2';
+import {normalizeInput,radioBudget,assessTerrain,profileBounds,terrainElevationSummary,requiredOppositeTower} from './model.mjs?v=0.2.3-lab.1';
 import {RADIO_PROFILES,RADIO_BRANDS,radioById,protocolOverlap,modulationOptions,estimateRadioCapacity} from './radio-profiles.mjs?v=0.2.2-lab.2';
 
-import {buildPrintableReport} from './print-report.mjs?v=0.2.2-lab.2';
+import {buildPrintableReport} from './print-report.mjs?v=0.2.3-lab.1';
 
 const INITIAL=()=>({
  a:{latitude:'',longitude:''},b:{latitude:'',longitude:''},
  siteA:{building:0,tower:12,mount:0},siteB:{building:0,tower:12,mount:0},
  frequencyGHz:5.8,txDbm:20,gainA:27,gainB:27,lossA:1,lossB:1,otherLoss:0,
- sensitivityDbm:-80,kFactor:4/3,fresnelClearance:0.6,deviceA:'',deviceB:'',
+ sensitivityDbm:-80,txBDbm:null,sensitivityADbm:null,kFactor:4/3,fresnelClearance:0.6,deviceA:'',deviceB:'',
  radioA:'custom',radioB:'custom',protocol:'802.11ac',channelWidthMHz:40,spatialStreams:2,modulation:''
 });
 const DEM_NOTE='SRTM90m · approx. 90 m DEM, not a survey; no trees/buildings captured';
@@ -226,9 +226,6 @@ export function createUi(ctx){
    host.append(header,E('div',{class:'lp-metrics'},
      metric(L('Distance','فاصله'),number(b.distanceKm,2)+' km',L('Great-circle GPS','مستقیم جغرافیایی')),
      metric('FSPL',number(b.fsplDb)+' dB',L('Free-space estimate','مدل فضای آزاد')),
-     metric('EIRP',number(b.eirpDbm)+' dBm',L('Check legal limits','محدودیت قانونی بررسی شود')),
-     metric('RX',number(b.rxDbm)+' dBm',L('Theoretical received power','توان دریافتی نظری')),
-     metric(L('Link margin','حاشیه لینک'),number(b.marginDb)+' dB',L('Vs entered sensitivity','براساس حساسیت ورودی')),
      metric(L('Min Fresnel clearance','کمترین فاصله آزاد فرنل'),
        assessment?.worst?number(assessment.worst.clearanceM,1)+' m':'—',
        assessment?.worst?L('At ','در ')+number(assessment.worst.distanceKm,2)+' km':L('Requires terrain data','نیازمند پروفایل زمین')),
@@ -236,6 +233,20 @@ export function createUi(ctx){
        assessment?.status==='obstructed'?number(assessment.recommendedRaiseBothM,1)+' m':assessment?.status==='clear'?'0 m':'—',
        L('Uniform estimated increase','افزایش یکسان و تقریبی'))
    ));
+   const direction=(id,label,eirp,rx,margin,transmitter,receiver)=>E('section',{id},
+     E('h4',{dir:'ltr',text:label}),E('div',{class:'lp-metrics'},
+       metric('EIRP '+transmitter,number(eirp)+' dBm',L('Check legal limits','محدودیت قانونی بررسی شود')),
+       metric('RX '+receiver,number(rx)+' dBm',L('Theoretical received power','توان دریافتی نظری')),
+       metric(L('Margin at ','حاشیه در ')+receiver,number(margin)+' dB',L('Vs entered sensitivity','براساس حساسیت ورودی'))));
+   const limiting=b.limitingDirection==='equal'?L('Equal margins','حاشیه برابر'):b.limitingDirection==='a-to-b'?'A → B':'B → A';
+   host.append(E('section',{class:'lp-rf-directions'},
+     E('h3',{text:L('Two-direction RF budget','بودجه RF در دو جهت')}),
+     direction('lpForwardBudget','A → B',b.eirpDbm,b.rxDbm,b.marginDb,'A','B'),
+     direction('lpReverseBudget','B → A',b.reverse.eirpDbm,b.reverse.rxDbm,b.reverse.marginDb,'B','A'),
+     E('p',{id:'lpBidirectionalMargin',class:b.minimumMarginDb!==null&&b.minimumMarginDb<0?'lp-error':'lp-muted',
+       text:b.minimumMarginDb===null?L('Reverse margin unknown: enter Site B TX power and Site A RX sensitivity.','حاشیه برگشت نامشخص: توان TX سایت B و حساسیت RX سایت A را وارد کنید.'):
+       L('Limiting direction: ','جهت محدودکننده: ')+limiting+' · '+L('Minimum margin: ','کمترین حاشیه: ')+number(b.minimumMarginDb)+' dB'}),
+     text(L('Same frequency and reciprocal antenna/cable/path losses are assumed. Use mode-specific TX power and RX sensitivity at each site. Positive margins do not verify throughput or availability.','فرکانس و تلفات مسیر در دو جهت یکسان فرض شده‌اند؛ گین هر آنتن و تلفات هر کابل در ارسال و دریافت ثابت‌اند. توان TX و حساسیت RX متناسب با مدولاسیون هر سایت را وارد کنید. حاشیه مثبت، توان عملیاتی یا دسترس‌پذیری را تأیید نمی‌کند.'),'lp-muted')));
    // Each candidate fixes one site's current tower/building/offset and solves the opposite side.
    // Do not invent a tower height without complete SRTM samples.
    host.append(E('section',{class:'lp-height-solver'},
@@ -371,7 +382,7 @@ export function createUi(ctx){
      E('div',{},E('span',{class:'lp-eyebrow',text:'EMS_IPAM / NETWORK PLANNING'}),
        E('h1',{text:L('Link Planner','طراحی لینک رادیویی')}),
        text(L('Two-site path analysis · no connection to your radio devices','بررسی مسیر بین دو سایت · بدون اتصال به تجهیزات رادیویی'),'lp-muted')),
-     E('span',{class:'lp-version',text:'MVP 0.2.2'})));
+     E('span',{class:'lp-version',text:'MVP 0.2.3'})));
    const main=E('div',{class:'lp-main'});
    const left=E('section',{class:'lp-map-card'},
      row(E('h2',{text:L('Path location','موقعیت مسیر')}),
@@ -418,13 +429,15 @@ export function createUi(ctx){
          siteRow(L('Channel width (MHz)','پهنای کانال (MHz)'),'channelWidthMHz',3.5,112,'.5'),
          siteRow(L('Spatial streams','تعداد استریم فضایی'),'spatialStreams',1,8,'1'),
          siteRow('Frequency (GHz)','frequencyGHz',.1,100,'.1'),
-         siteRow('TX power (dBm)','txDbm',-50,60,'.1'),
+         siteRow(L('Site A TX power (dBm)','توان TX سایت A (dBm)'),'txDbm',-50,60,'.1'),
+         siteRow(L('Site B TX power (dBm) — optional','توان TX سایت B (dBm) — اختیاری'),'txBDbm',-50,60,'.1'),
          siteRow('A gain (dBi)','gainA',-10,65,'.1'),
          siteRow('B gain (dBi)','gainB',-10,65,'.1'),
          siteRow('A loss (dB)','lossA',0,40,'.1'),
          siteRow('B loss (dB)','lossB',0,40,'.1'),
          siteRow(L('Other loss (dB)','تلفات دیگر (dB)'),'otherLoss',0,100,'.1'),
-         siteRow('RX sensitivity (dBm)','sensitivityDbm',-150,-20,'.1'),
+         siteRow(L('Site B RX sensitivity (dBm)','حساسیت RX سایت B (dBm)'),'sensitivityDbm',-150,-20,'.1'),
+         siteRow(L('Site A RX sensitivity (dBm) — optional','حساسیت RX سایت A (dBm) — اختیاری'),'sensitivityADbm',-150,-20,'.1'),
          siteRow(L('Earth k-factor','ضریب زمین k'),'kFactor',.5,3,'.01'),
          siteRow(L('Fresnel clear fraction','درصد آزادبودن فرنل'),'fresnelClearance',0,1,'.05')]),
        text(L('Actual equipment throughput requires firmware/licence-specific MCS sensitivity, interference and channel conditions.','توان عملیاتی واقعی به حساسیت MCS، نسخه نرم‌افزار، لایسنس، تداخل و شرایط کانال وابسته است.'),'lp-muted')));

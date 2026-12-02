@@ -1,5 +1,11 @@
 # Link Planner — MVP 0.1.0-lab.1
 
+## 0.2.3-lab.1 — Independent RF budgets in both directions
+
+Enter **Site A TX power / Site B RX sensitivity** for A→B, and the optional **Site B TX power / Site A RX sensitivity** for B→A. The result shows EIRP, received power and margin separately, plus the lower margin and its direction. A positive forward margin no longer hides a negative return margin. The calculation assumes the same frequency and reciprocal path losses; each site's gain and cable loss apply in both transmit and receive roles.
+
+Existing scenario fields keep their A→B meaning. Missing reverse values remain unknown; they are never copied from A→B or a manufacturer family. Entering only B TX power enables reverse received power but not its margin. Saving and loading preserves both new inputs in the existing scenario JSON without a schema migration. JSON and offline printable HTML/PDF reports carry both directions and the missing-data limitation. These mathematical margins are not measured throughput, MCS selection, regulatory approval or rain availability. VM/user acceptance remains open; RADIUS and Radio are unchanged and no live equipment is contacted.
+
 **Status:** isolated implementation under `modules/link-planner/`, not merged to main and not an RF field certification. Tracked by [Issue #66](https://github.com/emsebi/EMS_IPAM/issues/66).
 
 ## Purpose
