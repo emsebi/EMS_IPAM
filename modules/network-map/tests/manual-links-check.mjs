@@ -94,6 +94,15 @@ export async function assertManualLinks({pool,call}) {
  assert.equal(edited.topology.manualRevision,2);assert.equal(edited.topology.manualLinks[0].createdAt,manual.createdAt);
  assert.equal(edited.topology.manualLinks[0].label,'Renamed');
  const saved=await dbstate(company);
+ // Contradictory saved discovery is shown for review without mutating either record.
+ const conflicting={...saved.topology,links:[{...topology.links[0],sourcePort:'Gi1/0/7'}]};
+ await pool.query('UPDATE network_map_state SET topology=$2::jsonb WHERE company_id=$1',[company,JSON.stringify(conflicting)]);
+ const comparison=(await request('GET','/state')).body.topology.manualLinkChecks;
+ assert.deepEqual(comparison,[{manualId:id,matchingLinkIds:[],conflictingLinkIds:['discovered'],missingNodeIds:[]}]);
+ assert.deepEqual((await dbstate(company)).topology,conflicting,'comparison must be read-only');
+ assert.deepEqual((await call('GET','/state?companyId='+other)).body.topology.manualLinkChecks||[],[]);
+ for(const role of ['viewer','operator'])await assert.rejects(request('GET','/state',null,{role}),e=>e.status===403);
+ await pool.query('UPDATE network_map_state SET topology=$2::jsonb WHERE company_id=$1',[company,JSON.stringify(saved.topology)]);
  // An endpoint absent from a new collection does not erase the manual record.
  const absent=buildTopology([nodes[0]],saved.topology);
  assert.equal(absent.manualLinks[0].id,id);assert.ok(!absent.links.some(l=>l.id===id));

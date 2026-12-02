@@ -1,4 +1,10 @@
-# Smart Network Map — 0.2.0-lab.6
+# Smart Network Map — 0.2.0-lab.7
+
+## Review differing cable records
+
+When a documented cable shares a device/port with a different recorded peer, **Review differing cable records** opens the retained manual records and their saved comparisons. Exact pairs, missing endpoints and different peer/port records remain distinct. The list includes both endpoint names/ports and discovery source/date; old observations remain labeled old. Highlight these records selects the visible cables without querying devices or writing data. Use the existing Edit/Delete actions only after reviewing the records.
+
+Comparison uses stable device IDs and normalized port names, never an IP/name match or inferred bundle-member pairing. An unknown remote port alone cannot establish a mismatch. Matching saved discovery is not new verification; differing records are not proof of a live wiring fault. No records are auto-merged/deleted and no observation time, cable state, layout or revision is changed. Per-module View/Edit and Branch/Space acceptance remain open; current access stays administrator-only.
 
 ## Manual cable endpoint selection
 

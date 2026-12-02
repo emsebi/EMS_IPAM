@@ -139,8 +139,27 @@ export function withManualLinks(topology) {
     const matches=topology.manualLinks.filter(m=>samePortPair(l,m)).map(m=>m.id);
     return matches.length?{...l,manualRecordIds:matches}:l;
   });
+  // Compare saved endpoint identities, never IP/name aliases or inferred LAG members.
+  // A mismatch is a documentation review item, not proof of a wiring fault.
+  const knownPort=raw=>{const port=normalizePort(raw);return port&&!['?','unknown','—','-'].includes(port.toLowerCase())?port:null;};
+  const ends=l=>[[l.source,l.sourcePort,l.target,l.targetPort],[l.target,l.targetPort,l.source,l.sourcePort]];
+  const endpoints=l=>ends(l).flatMap(([node,port])=>knownPort(port)?[JSON.stringify([node,knownPort(port)])]:[]);
+  const disagrees=(a,b)=>ends(a).some(([node,port,peer,peerPort])=>ends(b).some(([other,otherPort,otherPeer,otherPeerPort])=>
+    node===other&&knownPort(port)&&knownPort(port)===knownPort(otherPort)
+    &&(peer!==otherPeer||(knownPort(peerPort)&&knownPort(otherPeerPort)&&knownPort(peerPort)!==knownPort(otherPeerPort)))));
+  const byEndpoint=new Map();
+  for(const l of [...discovered,...topology.manualLinks])for(const key of endpoints(l)){
+    if(!byEndpoint.has(key))byEndpoint.set(key,new Set());byEndpoint.get(key).add(l);
+  }
+  const manualLinkChecks=topology.manualLinks.map(m=>({
+    manualId:m.id,
+    matchingLinkIds:discovered.filter(l=>l.manualRecordIds?.includes(m.id)).map(l=>l.id),
+    conflictingLinkIds:[...new Set(endpoints(m).flatMap(key=>[...(byEndpoint.get(key)||[])]))]
+      .filter(l=>l.id!==m.id&&!samePortPair(l,m)&&disagrees(l,m)).map(l=>l.id),
+    missingNodeIds:[m.source,m.target].filter(id=>!ids.has(id)),
+  }));
   const visible=topology.manualLinks.filter(l=>ids.has(l.source)&&ids.has(l.target)&&!discovered.some(d=>samePortPair(d,l)));
-  return {...topology,links:[...discovered,...visible.map(l=>({...l,
+  return {...topology,manualLinkChecks,links:[...discovered,...visible.map(l=>({...l,
     origin:'manual',protocol:'MANUAL',confidence:'manual',state:'unknown',observedAt:null}))]};
 }
 export function manualNodeInput(body) {

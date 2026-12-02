@@ -984,6 +984,68 @@ try {
   assert.ok(manualRequests.length>=4);assert.ok(manualRequests.every(p=>p.startsWith('/api/network-map/manual-links')),'manual edit must not scan, probe or save connection settings');
   check('Manual link UI creates unverified cable, escapes labels, rejects stale edits, reloads and deletes without device contact');
 
+  // A contradictory manual endpoint is a review item, not a live fault or automatic repair.
+  const reconcileBefore=await api('/api/network-map/state?companyId=test-co');
+  const observedCable=reconcileBefore.topology.links.find(l=>l.sourcePort&&l.targetPort);
+  assert.ok(observedCable);
+  const reconcileWrites=[],onReconcileWrite=req=>{if(req.url().includes('/api/network-map/')&&req.method()!=='GET')reconcileWrites.push(new URL(req.url()).pathname);};
+  page.on('request',onReconcileWrite);
+  await page.locator('#nmManualLinks').click();
+  await page.locator('#nmManualSource').selectOption(observedCable.source);
+  await page.locator('#nmManualTarget').selectOption(observedCable.target);
+  await page.locator('#nmManualSourcePort').fill(observedCable.sourcePort);
+  await page.locator('#nmManualTargetPort').fill('documented-other-port');
+  await page.locator('#nmManualLabel').fill('Review synthetic endpoint mismatch');
+  await page.locator('#nmManualSave').click();await page.locator('#nmManualDialog').waitFor({state:'hidden'});
+  const reconcileSaved=await api('/api/network-map/state?companyId=test-co'),reviewId=reconcileSaved.topology.manualLinks[0].id;
+  assert.ok(reconcileSaved.topology.manualLinkChecks[0].conflictingLinkIds.includes(observedCable.id));
+  assert.equal(reconcileSaved.topology.links.find(l=>l.id===reviewId).state,'unknown');
+  const writesBeforeReview=reconcileWrites.length;
+  for(const language of ['fa','en']){
+    if(await page.locator('#languageSelect').inputValue()!==language){
+      await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption(language)]);
+      await page.locator('button.module-nav-link[data-module-id="network-map"]').click();
+      await page.locator('#nmCompany').selectOption('test-co');
+    }
+    await page.locator('#nmReviewConflicts').click();
+    const review=page.locator(`[data-reconcile-id="${reviewId}"]`);
+    assert.match(await review.textContent(),language==='fa'?/مقصد ثبت‌شدهٔ متفاوت/:/Different recorded peer/);
+    assert.match(await review.textContent(),new RegExp(observedCable.protocol));
+    assert.ok((await review.textContent()).includes(observedCable.sourcePort));
+    assert.ok((await review.textContent()).includes(observedCable.targetPort));
+    assert.match(await review.textContent(),language==='fa'?/خرابی زنده را ثابت نمی‌کند/:/does not establish a live fault/);
+    for(const width of [390,1440]){
+      await page.setViewportSize({width,height:980});
+      const size=await page.locator('#nmManualDialog').evaluate(el=>({content:el.scrollWidth,view:el.clientWidth}));
+      assert.ok(size.content<=size.view+1,'Reconciliation list must fit at '+width);
+    }
+    await page.screenshot({path:path.join(outputDir,`network-map-cable-reconciliation-${language}.png`),fullPage:true});
+    await page.locator(`[data-manual-review="${reviewId}"]`).click();
+    await page.locator('#nmManualDialog').waitFor({state:'hidden'});
+    assert.equal(await page.locator(`[data-link="${reviewId}"] .nm-highlight`).count(),1);
+    assert.equal(await page.locator(`[data-link="${observedCable.id}"] .nm-highlight`).count(),1);
+    await page.locator(`#nmDetail [data-reconcile-id="${reviewId}"]`).waitFor();
+  }
+  assert.equal(reconcileWrites.length,writesBeforeReview,'Review/highlight/language change must not mutate or collect');
+  assert.deepEqual(await api('/api/network-map/state?companyId=test-co'),reconcileSaved);
+  await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('fa')]);
+  await page.locator('button.module-nav-link[data-module-id="network-map"]').click();await page.locator('#nmCompany').selectOption('test-co');
+  await page.locator('#nmReviewConflicts').click();
+  await page.locator(`[data-manual-delete="${reviewId}"]`).click();
+  await page.locator(`[data-manual-id="${reviewId}"]`).waitFor({state:'detached'});
+  await page.locator('#nmManualClose').click();
+  await page.locator('#nmReviewConflicts').waitFor({state:'detached'});
+  const reconcileAfter=await api('/api/network-map/state?companyId=test-co');
+  assert.deepEqual(reconcileAfter.topology.links,reconcileBefore.topology.links);
+  assert.deepEqual(reconcileAfter.topology.nodes,reconcileBefore.topology.nodes);
+  assert.deepEqual(reconcileAfter.layout,reconcileBefore.layout);
+  assert.deepEqual(reconcileAfter.topology.manualLinkChecks,[]);
+  assert.deepEqual(await api('/api/network-map/settings?companyId=test-co'),mapSettings);
+  assert.equal((await api('/api/network-map/snapshots?companyId=test-co')).items.length,0);
+  page.off('request',onReconcileWrite);
+  assert.ok(reconcileWrites.every(p=>p.startsWith('/api/network-map/manual-links')));
+  check('Saved/manual cable endpoint mismatches show bilingual evidence, highlight both records, preserve data and clear after explicit deletion without discovery');
+
   const nodesBefore=await api('/api/network-map/state?companyId=test-co'),nodeWrites=[];
   const onNodeWrite=req=>{if(req.url().includes('/api/network-map/')&&req.method()!=='GET')nodeWrites.push(new URL(req.url()).pathname);};
   page.on('request',onNodeWrite);

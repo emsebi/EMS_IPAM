@@ -1,3 +1,15 @@
+# Review manual/discovered cable endpoint mismatches — 2026-12-03
+
+Continue #93 from ccb8df8896d89e554b2e3350b57e08a232ad55e6 (green CI 46932181572/46932984097). Fresh main is 78848c96ab11b686310658d7af03d129556daf74; #99 c16fb00 and #97 496d722 retain green CI without reruns. Read #89, #66 and both acceptance contracts; all rows remain active.
+
+Network Map 0.2.0-lab.7 compares manual cables with saved discovery and other manual records by device ID and normalized endpoint port. The UI lists exact matches, different recorded peers and missing endpoints, with saved discovery source/time, and highlights the relevant visible cables for review. Incomplete remote-port evidence is not a mismatch by itself. Equal IP/name never joins distinct IDs; LAG membership is not guessed. Records, timestamps, state, layout and manual revision are not changed by comparison. Existing explicit edit/delete and revision checks remain the only correction actions; manual assertions still cannot certify live faults or forwarding paths.
+
+Five focused model tests and the embedded PostgreSQL manual-cable contract passed locally. The shared native PostgreSQL contract also checks read-only comparison and company/role isolation. Added actual bilingual browser checks for creating a differing record, reviewing source/ports, narrow layout, highlighting both cables without writes/collection, preserving saved state and explicitly removing the manual record. Local Chromium and Docker are unavailable; exact published SHA/CI/browser artifacts must be verified and recorded in #89/#93. This is not VM acceptance.
+
+No RADIUS/Core runtime/schema/permissions changes or new real RADIUS test, VM operation, scan or Config Push. No deployment: direct usable VM access remains unestablished; operational app-only adapter, durable installed-config/mount/Compose lifecycle and retained frozen-module compatibility still gate installation. Current deployed SHA is unverified; historical mixed source 613c217 excludes this change. lab-deploy/updater remains prohibited. Keep draft/PARTIAL, not ready-for-test/stable/DONE. Next independent work includes explicit manual/discovered device association and scoped View/Edit, alongside all remaining #89 modules. Work executes; Chat handles decisions/feedback; GitHub/#89 owns status.
+
+---
+
 # Manual cable endpoint safety — 2026-12-02
 
 Continue #93 from 7bec73c31d605be6ad948504a02f0311cb774826, whose manual port catalogue/location increment passed four-gate CI 46887396461. Fresh main remains 78848c9; #99 c16fb00 has green full CI 46878728742 and planner browser 46878728804. Those unchanged gates and #97 rehearsal were not rerun. All #89 rows remain active.

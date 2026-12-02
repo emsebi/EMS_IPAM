@@ -79,8 +79,10 @@ export function createUi(ctx) {
   async function refreshHealth(){const token=generation,data=await api('/health','POST',{});if(token!==generation||!active())return;topology=data.topology;if(tab==='map'){drawGraph();renderDetail();}}
   function scheduleMonitor(){clearTimeout(timer);if(!monitor||!active())return;timer=setTimeout(async()=>{if(!active()){monitor=false;return;}try{if(job?.status!=='running')await refreshHealth();}catch(e){toast(e.message);}scheduleMonitor();},30000);}
   function renderMap(){
+    const conflicts=(topology.manualLinkChecks||[]).filter(c=>c.conflictingLinkIds.length).length;
     page.querySelector('#nmBody').innerHTML=`<div class="nm-toolbar"><button id="nmScan" class="btn primary" ${hasPassword?'':'disabled'}>${L('Create / refresh map','ایجاد / به‌روزرسانی نقشه')}</button><button id="nmReset" class="btn" ${!topology.nodes.length||job?.status==='running'?'disabled':''}>${L('Delete current map','حذف نقشه فعلی')}</button><button id="nmManualNodes" class="btn">＋ ${L('Manual devices','تجهیزات دستی')}</button><button id="nmManualLinks" class="btn">${L('Manual links','لینک‌های دستی')}</button><button id="nmHealth" class="btn">${L('Check reachability','بررسی اتصال تجهیزات')}</button><label class="nm-check"><input id="nmMonitor" type="checkbox" ${monitor?'checked':''}>${L('Reachability every 30s','بررسی اتصال هر ۳۰ ثانیه')}</label></div>
       <p class="nm-muted">${L('Port and MAC tables update only when you explicitly refresh the map or device. Reachability checks use ICMP / TCP only.','اطلاعات پورت و MAC فقط با رفرش دستی نقشه یا دستگاه به‌روزرسانی می‌شود. پایش اتصال فقط ICMP / TCP را بررسی می‌کند.')}</p>
+      ${conflicts?`<button id="nmReviewConflicts" class="btn nm-notice">${L('Review differing cable records','بررسی ثبت‌های متفاوت کابل')} (${conflicts})</button>`:''}
       <form id="nmTraceForm" class="nm-search"><span>⌕</span><select id="nmTraceKind" aria-label="${L('Search type','نوع جست‌وجو')}"><option value="mac">MAC</option><option value="ip">IPv4</option></select><input id="nmMac" class="ltr mono" list="nmSuggestions" autocomplete="off" placeholder="${L('Enter a MAC or IPv4 address','MAC یا آدرس IPv4 را وارد کنید')}"><datalist id="nmSuggestions"></datalist><button class="btn primary" type="submit">${L('Trace saved data','ردیابی اطلاعات ذخیره‌شده')}</button><button id="nmAddMac" class="btn" type="button">＋ ${L('Register MAC','ثبت MAC')}</button><button id="nmClearTrace" class="btn" type="button">${L('Clear','پاک کردن')}</button></form>
       <div id="nmTraceResult"></div><div class="nm-map-grid"><section class="panel nm-map-panel"><div class="nm-map-tools"><input id="nmFindDevice" placeholder="${L('Find a device…','یافتن تجهیز…')}" aria-label="${L('Find a device','یافتن تجهیز')}"><label class="btn nm-file">${L('Floor plan image','تصویر پس‌زمینه')}<input type="file" id="nmBackground" accept="image/png,image/jpeg,image/webp"></label><button id="nmRemoveBackground" class="btn sm">${L('Remove image','حذف تصویر')}</button><button id="nmSaveLayout" class="btn sm">${L('Save positions','ذخیره چیدمان')}</button><button id="nmZoomOut" class="btn sm" aria-label="Zoom out">−</button><button id="nmZoomIn" class="btn sm" aria-label="Zoom in">＋</button><button id="nmFit" class="btn sm">${L('Fit','نمای کامل')}</button></div>
       <div class="nm-canvas"><svg id="nmGraph" viewBox="0 0 2000 1200" role="img" aria-label="${L('Network topology','نقشه اتصالات شبکه')}"></svg>${topology.nodes.length?'':`<div class="nm-empty-overlay"><b>${L('Your network starts here','نقشه شبکه از اینجا شروع می‌شود')}</b><p>${L('Add manual devices and cables, or configure automatic discovery.','تجهیزات و لینک‌های دستی اضافه کنید یا تنظیمات کشف خودکار را انجام دهید.')}</p></div>`}</div>
@@ -89,6 +91,7 @@ export function createUi(ctx) {
       <dialog id="nmNodeDialog" class="nm-dialog nm-manual-dialog"></dialog><dialog id="nmMacDialog" class="nm-dialog"></dialog><dialog id="nmManualDialog" class="nm-dialog nm-manual-dialog"></dialog>`;
     listen('#nmManualNodes','click',()=>manualNodeDialog());
     listen('#nmManualLinks','click',()=>manualLinkDialog());
+    listen('#nmReviewConflicts','click',()=>manualLinkDialog());
     listen('#nmScan','click',()=>startScan());listen('#nmHealth','click',refreshHealth);
     listen('#nmReset','click',async e=>{
       if(!window.confirm(L('Delete the current map and its layout? Saved files, MAC registry and connection settings are kept. No devices will be contacted.','نقشه فعلی و چیدمان آن حذف شود؟ فایل‌های قبلی، ثبت MAC و تنظیمات اتصال حفظ می‌شوند. هیچ ارتباطی با تجهیزات برقرار نمی‌شود.')))return;
@@ -165,14 +168,40 @@ export function createUi(ctx) {
     page.querySelectorAll('[data-demo-node]').forEach(el=>{el.addEventListener('click',()=>show(el.dataset.demoNode));el.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();show(el.dataset.demoNode);}});});
     listen('#nmDemoManual','click',()=>{tab='map';render();manualNodeDialog();});
   }
+  const endpointName=id=>topology.nodes.find(n=>n.id===id)?.name||L('Absent endpoint','تجهیز غایب')+' · '+id;
+  function manualCheckHtml(id){
+    const check=topology.manualLinkChecks?.find(c=>c.manualId===id);
+    if(!check)return '';
+    const candidates=[...topology.links,...(topology.manualLinks||[])];
+    const describe=key=>{
+      const l=candidates.find(l=>l.id===key);if(!l)return '';
+      const origin=l.origin==='manual'?L('Manual record · unverified','ثبت دستی · تأییدنشده'):L('Saved discovery','Discovery ذخیره‌شده')+' · '+l.protocol+' · '+when(l.observedAt)+(l.confidence==='stale'?' · '+L('Old observation','مشاهدهٔ قدیمی'):'');
+      return `<li><span>${esc(endpointName(l.source))} (${esc(l.sourcePort||'?')}) ↔ ${esc(endpointName(l.target))} (${esc(l.targetPort||'?')})</span><small>${esc(origin)}</small></li>`;
+    };
+    return `<section class="nm-reconcile" data-reconcile-id="${esc(id)}">${check.missingNodeIds.length?`<p>${L('Endpoint absent; record retained','تجهیز غایب؛ رکورد حفظ شده')}</p>`:''}
+      ${check.matchingLinkIds.length?`<p>${L('Same pair in saved discovery; not a new verification.','همان دو سر در Discovery ذخیره‌شده؛ تأیید جدید نیست.')}</p><ul>${check.matchingLinkIds.map(describe).join('')}</ul>`:''}
+      ${check.conflictingLinkIds.length?`<p class="nm-notice"><b>${L('Different recorded peer on the same port','مقصد ثبت‌شدهٔ متفاوت برای همان پورت')}</b></p><ul>${check.conflictingLinkIds.map(describe).join('')}</ul><p>${L('Review the records and their dates. Nothing is merged or deleted automatically; this does not establish a live fault.','ثبت‌ها و تاریخ آن‌ها را بررسی کنید. ادغام یا حذف خودکار انجام نمی‌شود؛ این اختلاف، خرابی زنده را ثابت نمی‌کند.')}</p><button class="btn sm" data-manual-review="${esc(id)}">${L('Highlight these records','برجسته کردن این ثبت‌ها')}</button>`:''}
+    </section>`;
+  }
+  function wireManualReview(container,dialog){
+    container.querySelectorAll('[data-manual-review]').forEach(button=>button.addEventListener('click',()=>{
+      const id=button.dataset.manualReview,check=topology.manualLinkChecks?.find(c=>c.manualId===id);if(!check)return;
+      const keys=new Set([id,...check.matchingLinkIds,...check.conflictingLinkIds]);
+      // A matched manual record is represented by its discovered cable on the drawing.
+      for(const l of topology.links)if(l.manualRecordIds?.some(key=>keys.has(key)))keys.add(l.id);
+      const visible=topology.links.filter(l=>keys.has(l.id));
+      selectedLink=visible.find(l=>l.id===id||check.matchingLinkIds.includes(l.id))?.id||visible[0]?.id||'';
+      selected='';selectedPort='';impactResult=null;trace=null;ipTrace=null;traceSequence++;
+      highlightLinks=new Set(visible.map(l=>l.id));highlightNodes=new Set(visible.flatMap(l=>[l.source,l.target]));
+      if(dialog?.open)dialog.close();renderTrace();renderDetail();drawGraph();
+    }));
+  }
   function manualLinkDialog(editId=''){
     const dialog=page.querySelector('#nmManualDialog'),items=topology.manualLinks||[],link=items.find(l=>l.id===editId),revision=topology.manualRevision||0;
     const sourceId=link?.source||(topology.nodes.some(n=>n.id===selected)?selected:topology.nodes[0]?.id);
     const targetId=link?.target||topology.nodes.find(n=>n.id!==sourceId)?.id;
     const endpoint=id=>topology.nodes.find(n=>n.id===id)?.name||L('Absent endpoint','تجهیز غایب')+' · '+id;
     const options=value=>`${value&&!topology.nodes.some(n=>n.id===value)?`<option value="${esc(value)}">${esc(endpoint(value))}</option>`:''}${topology.nodes.map(n=>`<option value="${esc(n.id)}" ${n.id===value?'selected':''}>${esc(n.name||n.id)} · ${esc(n.address||'')}</option>`).join('')}`;
-    const presence=l=>!topology.nodes.some(n=>n.id===l.source)||!topology.nodes.some(n=>n.id===l.target)?L('Endpoint absent; record retained','تجهیز غایب؛ رکورد حفظ شده')
-      :topology.links.some(d=>d.manualRecordIds?.includes(l.id))?L('Also present in discovery; manual record retained separately','در دادهٔ کشف‌شده هم موجود است؛ رکورد دستی جدا حفظ شده'):L('Manual · unverified','دستی · تأییدنشده');
     dialog.innerHTML=`<form id="nmManualForm"><h3>${L(link?'Edit manual link':'Record a manual link',link?'ویرایش لینک دستی':'ثبت لینک دستی')}</h3><p class="nm-muted">${L('Record a cable between existing map devices. This does not contact devices or confirm a live connection.','کابل بین تجهیزات موجود در نقشه را ثبت کنید. این کار با تجهیزات تماس نمی‌گیرد و اتصال زنده را تأیید نمی‌کند.')}</p><div class="nm-form-grid">
       ${field(L('Source device','تجهیز مبدأ'),`<select id="nmManualSource" required>${options(sourceId)}</select>`)}
       ${field(L('Source port','پورت مبدأ'),input('nmManualSourcePort',link?.sourcePort||'','text','required maxlength="80" list="nmSourcePorts"')+'<datalist id="nmSourcePorts"></datalist>')}
@@ -181,7 +210,7 @@ export function createUi(ctx) {
       ${field(L('Label — optional','عنوان — اختیاری'),input('nmManualLabel',link?.label||'','text','maxlength="160"'))}</div>
       <div class="nm-actions"><button class="btn primary" id="nmManualSave" type="submit" ${topology.nodes.length<2?'disabled':''}>${L('Save manual link','ذخیره لینک دستی')}</button><button class="btn" id="nmManualReload" type="button">${L('Reload saved links','بارگذاری مجدد لینک‌ها')}</button><button class="btn" id="nmManualClose" type="button">${L('Close','بستن')}</button>${link?`<button class="btn" id="nmManualNew" type="button">${L('New link','لینک جدید')}</button>`:''}</div>
       <p class="nm-muted">${L('Records survive refresh and missing endpoints. Delete current map clears manual links too; saved snapshots remain unchanged.','رکوردها پس از رفرش و غیبت تجهیز حفظ می‌شوند. حذف نقشهٔ فعلی، لینک‌های دستی را هم پاک می‌کند؛ فایل‌های ذخیره‌شده تغییر نمی‌کنند.')}</p></form>
-      <p id="nmManualError" role="alert"></p><div class="nm-manual-list">${items.map(l=>`<article class="panel" data-manual-id="${esc(l.id)}"><b>${esc(l.label||L('Manual cable','کابل دستی'))}</b><p>${esc(endpoint(l.source))} (${esc(l.sourcePort)}) ↔ ${esc(endpoint(l.target))} (${esc(l.targetPort)})</p><small>${esc(presence(l))}</small><div class="nm-actions"><button class="btn sm" data-manual-edit="${esc(l.id)}">${L('Edit','ویرایش')}</button><button class="btn sm" data-manual-delete="${esc(l.id)}">${L('Delete','حذف')}</button></div></article>`).join('')}</div>`;
+      <p id="nmManualError" role="alert"></p><div class="nm-manual-list">${items.map(l=>`<article class="panel" data-manual-id="${esc(l.id)}"><b>${esc(l.label||L('Manual cable','کابل دستی'))}</b><p>${esc(endpoint(l.source))} (${esc(l.sourcePort)}) ↔ ${esc(endpoint(l.target))} (${esc(l.targetPort)})</p><small>${L('Manual · unverified','دستی · تأییدنشده')}</small>${manualCheckHtml(l.id)}<div class="nm-actions"><button class="btn sm" data-manual-edit="${esc(l.id)}">${L('Edit','ویرایش')}</button><button class="btn sm" data-manual-delete="${esc(l.id)}">${L('Delete','حذف')}</button></div></article>`).join('')}</div>`;
     const token=generation,companyAtOpen=company;
     const accept=data=>{if(token!==generation||company!==companyAtOpen||!active())return false;
       topology=data.topology;trace=null;ipTrace=null;traceSequence++;impactResult=null;selectedLink='';highlightLinks.clear();highlightNodes.clear();return true;};
@@ -217,6 +246,7 @@ export function createUi(ctx) {
       const data=await api('/manual-links/'+b.dataset.manualDelete.slice(7),'DELETE',{revision});
       if(accept(data)){dialog.close();render();manualLinkDialog();}
     }catch(error){toast(error.message);}}));
+    wireManualReview(dialog,dialog);
     if(!dialog.open)dialog.showModal();
   }
   function updateSuggestions(){const el=page.querySelector('#nmSuggestions');if(!el)return;const q=(page.querySelector('#nmMac').value||'').replace(/[.:-]/g,'').toLowerCase();const saved=new Map(records.map(r=>[r.mac,r]));for(const n of topology.nodes)for(const m of n.macs||[])if(!saved.has(m.mac))saved.set(m.mac,{mac:m.mac,name:n.name});el.innerHTML=[...saved.values()].filter(r=>r.mac.replaceAll(':','').includes(q)||String(r.name).toLowerCase().includes(q)).slice(0,40).map(r=>`<option value="${esc(r.mac)}">${esc(r.name||r.mac)}</option>`).join('');}
@@ -252,6 +282,8 @@ export function createUi(ctx) {
       el.innerHTML='<h3>'+L('Connection details','جزئیات ارتباط')+'</h3>'+[[a,link.sourcePort,link.sourceBundle,link.sourceEvidence],[b,link.targetPort,link.targetBundle,link.targetEvidence]].map(([n,p,bundle,evidence],i)=>`<section class="panel nm-link-endpoint" data-endpoint="${i===0?'source':'target'}"><b>${esc(n?.name||'—')}</b><div class="ltr">${esc(n?.address||'')} · ${esc(p||'?')}</div>
         <p>${L('Interface carrier','اتصال فیزیکی پورت')}: ${esc(evidence?.physicalState||'unknown')} · ${L('Path','مسیر')}: ${esc(pathState(evidence?.state))}</p>
         ${bundleHtml(bundle)}<button class="btn sm" id="nmLinkDevice${i}">${L('Open device','نمایش تجهیز')}</button></section>`).join('')+`<p class="nm-link-state" data-state="${esc(link.state)}">${esc(pathState(link.state))} · ${esc(link.protocol)} · ${esc(when(link.observedAt))}</p>${link.origin==='manual'?`<p class="nm-notice">${L('Manually recorded cable · connection not verified','کابل ثبت‌شدهٔ دستی · اتصال تأیید نشده')} · ${esc(link.label||'')}</p><button class="btn sm" id="nmManualEditSelected">${L('Edit manual link','ویرایش لینک دستی')}</button>`:link.manualRecordIds?.length?`<p>${L('A separate manual record also exists.','رکورد دستی جداگانه نیز وجود دارد.')}</p>`:''}<small>${L('Saved observations, not a live forwarding test. Bundle members are independent at each end; unknown remote cable pairs are not inferred.','شواهد ذخیره‌شده‌اند، نه تست زندهٔ عبور ترافیک. اعضای تجمیع در هر سمت مستقل‌اند؛ جفت کابل‌های نامشخص حدس زده نمی‌شود.')}</small><button id="nmLinkImpact" class="btn sm">${L('Outage impact','اثر قطعی')}</button>`;
+      el.insertAdjacentHTML('beforeend',(link.origin==='manual'?[link.id]:(link.manualRecordIds||[])).map(manualCheckHtml).join(''));
+      wireManualReview(el);
       [a,b].forEach((n,i)=>listen('#nmLinkDevice'+i,'click',()=>{selected=n?.id||'';selectedLink='';highlightLinks.clear();renderDetail();drawGraph();}));
       listen('#nmManualEditSelected','click',()=>manualLinkDialog(link.id));
       listen('#nmLinkImpact','click',async()=>{impactResult=await api('/impact?linkId='+encodeURIComponent(link.id));highlightNodes=new Set(impactResult.affected);drawGraph();});
