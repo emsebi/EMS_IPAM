@@ -144,7 +144,7 @@ export function withManualLinks(topology) {
     origin:'manual',protocol:'MANUAL',confidence:'manual',state:'unknown',observedAt:null}))]};
 }
 export function manualNodeInput(body) {
-  if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['revision','name','address','deviceKind','model','notes'].includes(k)))throw fail('Invalid manual device fields.');
+  if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['revision','name','address','deviceKind','model','notes','portNames','location'].includes(k)))throw fail('Invalid manual device fields.');
   const value=(key,max,required=false)=>{
     const v=body[key]??'';
     if(typeof v!=='string'||v.length>max||/[\x00-\x1f\x7f]/.test(v)||required&&!v.trim())throw fail('Invalid manual device '+key+'.');
@@ -153,7 +153,16 @@ export function manualNodeInput(body) {
   const name=value('name',160,true),ip=value('address',64),deviceKind=value('deviceKind',40,true);
   if(ip&&net.isIP(ip)===0)throw fail('Enter a valid IP address or leave it empty.');
   if(!['router','firewall','switch','unmanaged-switch','ap','radio','server','pc','camera','printer','other'].includes(deviceKind))throw fail('Invalid device type.');
-  return {name,address:ip,deviceKind,model:value('model',160),notes:value('notes',500)};
+  const rawPorts=body.portNames??[];
+  if(!Array.isArray(rawPorts)||rawPorts.length>256)throw fail('At most 256 manual ports are allowed.');
+  const portNames=[],seen=new Set();
+  for(const raw of rawPorts){
+    if(typeof raw!=='string'||raw.length>80||/[\x00-\x1f\x7f]/.test(raw)||!raw.trim())throw fail('Invalid manual port name.');
+    const port=normalizePort(raw.trim());
+    if(!port||seen.has(port.toLowerCase()))throw fail('Duplicate or invalid manual port name.');
+    seen.add(port.toLowerCase());portNames.push(port);
+  }
+  return {name,address:ip,deviceKind,model:value('model',160),notes:value('notes',500),location:value('location',160),portNames};
 }
 export function manualLinkInput(body,topology,id='') {
   if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['revision','source','target','sourcePort','targetPort','label'].includes(k)))throw fail('Invalid manual link fields.');

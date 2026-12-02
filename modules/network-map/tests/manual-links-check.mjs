@@ -6,11 +6,14 @@ export async function assertManualNodes({pool,call}) {
  const company='manual-node-co',other='manual-node-other';
  await pool.query("INSERT INTO companies(id,name) VALUES('manual-node-co','Manual devices'),('manual-node-other','Other devices')");
  const request=(method,route,body,user)=>call(method,route+'?companyId='+company,body,user);
- const first={revision:0,name:'Unmanaged switch',deviceKind:'unmanaged-switch'};
+ const first={revision:0,name:'Unmanaged switch',deviceKind:'unmanaged-switch',location:'Rack A',portNames:['Port 1','Port 2','SFP1']};
+ await assert.rejects(request('POST','/manual-nodes',{...first,portNames:['Port 1','Port 1']}),e=>e.status===400);
+ await assert.rejects(request('POST','/manual-nodes',{...first,portNames:['bad\nport']}),e=>e.status===400);
  for(const role of ['viewer','operator'])await assert.rejects(request('POST','/manual-nodes',first,{role}),e=>e.status===403);
  const created=(await request('POST','/manual-nodes',first)).body,id=created.id,route='/manual-nodes/'+id.slice(12);
  assert.match(id,/^manual-node:[0-9a-f-]{36}$/);
  const node=created.topology.nodes.find(n=>n.id===id);
+ assert.equal(node.location,'Rack A');assert.equal(node.portNames.length,3);
  assert.equal(node.address,'');assert.equal(node.status,'unknown');assert.equal(node.collectedAt,null);
  assert.equal(created.topology.updatedAt,null);assert.equal(created.topology.manualRevision,1);
  const second=(await request('POST','/manual-nodes',{revision:1,name:'PC',deviceKind:'pc'})).body;
@@ -24,9 +27,11 @@ export async function assertManualNodes({pool,call}) {
  await assert.rejects(request('DELETE',route,{revision:1}),e=>e.status===409);
  await assert.rejects(call('PUT',route+'?companyId='+other,{...first,revision:0}),e=>e.status===404);
  assert.deepEqual((await request('GET','/state')).body,preserved);
- const edited=(await request('PUT',route,{...first,revision:3,name:'Renamed unmanaged'})).body;
+ const edited=(await request('PUT',route,{...first,revision:3,name:'Renamed unmanaged',location:'Rack B',portNames:['Port 1','SFP1']})).body;
  assert.equal(edited.id,id);assert.equal(edited.topology.manualNodes[0].createdAt,node.createdAt);
  assert.deepEqual(edited.topology.links,cable.topology.links);
+ assert.equal(edited.topology.manualNodes[0].location,'Rack B');assert.equal(edited.topology.manualNodes[0].portNames.length,2);
+ assert.equal(edited.topology.links.length,1,'editing the port catalog must not remove recorded cables');
  assert.equal((await request('GET','/state')).body.topology.nodes.find(n=>n.id===id).name,'Renamed unmanaged');
  const deleted=(await request('DELETE',route,{revision:4})).body;
  assert.deepEqual(deleted.topology.nodes.map(n=>n.id),[second.id]);assert.deepEqual(deleted.topology.manualLinks,[]);
