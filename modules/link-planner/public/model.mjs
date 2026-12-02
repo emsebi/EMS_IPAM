@@ -78,7 +78,9 @@ export function normalizeInput(raw){
     protocol:String(raw.protocol||'802.11ac').slice(0,60),
     channelWidthMHz:bounded(raw.channelWidthMHz,'Channel width MHz',3.5,112,40),
     spatialStreams:bounded(raw.spatialStreams,'Spatial streams',1,8,2),
-    modulation:String(raw.modulation||'').slice(0,25)
+    modulation:String(raw.modulation||'').slice(0,25),
+    rfReferenceMode:String(raw.rfReferenceMode||'').slice(0,20),
+    rfReferenceRevision:String(raw.rfReferenceRevision||'').slice(0,20)
   };
 }
 export function radioBudget(input) {

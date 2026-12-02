@@ -8,6 +8,7 @@ import {createModule} from '../../modules/link-planner/backend/index.mjs';
 import {coordinate,greatCircleMeters,normalizeInput,radioBudget,assessTerrain,interpolateGreatCircle,fitGeoPoints,requiredOppositeTower,terrainElevationSummary,geoProject,geoUnproject} from '../../modules/link-planner/public/model.mjs';
 
 import {RADIO_BRANDS,RADIO_PROFILES,radioById,protocolOverlap,estimateRadioCapacity} from '../../modules/link-planner/public/radio-profiles.mjs';
+import {RF_REFERENCE_REVISION,rfReferenceChoices,applyRfReference,appliedRfReference} from '../../modules/link-planner/public/rf-reference.mjs';
 
 const coords={a:{latitude:35.6,longitude:51.3},b:{latitude:35.65,longitude:51.35}};
 const valid=()=>normalizeInput({...coords,siteA:{building:0,tower:15,mount:2},siteB:{building:5,tower:12,mount:1},frequencyGHz:5.8,txDbm:22,gainA:27,gainB:27,lossA:1,lossB:1,sensitivityDbm:-80});
@@ -161,6 +162,40 @@ test('curated equipment types, common IEEE PHY and honest non-prediction of meas
   assert.equal(mixed.idealRawUpperMbps,undefined);
 });
 
+test('manufacturer reference copies a common published mode to both sites without predicting throughput',()=>{
+ const input=normalizeInput({...valid(),radioA:'mt-lhg5ac',radioB:'mt-lhgxl5ac',protocol:'802.11ac'}),before=structuredClone(input);
+ const changed=applyRfReference(input,'mcs9'),ref=appliedRfReference(changed);
+ assert.deepEqual(input,before,'Preview/apply helper must not mutate current manual values');
+ assert.equal(changed.txDbm,18);assert.equal(changed.txBDbm,18);
+ assert.equal(changed.sensitivityDbm,-70);assert.equal(changed.sensitivityADbm,-70);
+ assert.equal(changed.gainA,input.gainA);assert.equal(changed.gainB,input.gainB);assert.deepEqual(changed.a,input.a);
+ assert.equal(ref.mode,'mcs9');assert.equal(ref.revision,RF_REFERENCE_REVISION);
+ assert.equal(ref.a.productCode,'RBLHGG-5acD');assert.equal(ref.b.productCode,'RBLHGG-5acD-XL');
+ assert.equal(ref.a.source,'https://mikrotik.com/product/lhg_5_ac');
+ assert.equal(ref.b.source,'https://mikrotik.com/product/lhg_xl_5_ac');
+ assert.equal(ref.status,'conditional-reference');
+ assert.deepEqual(ref.conditions,{channelWidthMHz:null,spatialStreams:null,ber:null});
+ assert.equal(estimateRadioCapacity(changed,radioBudget(changed)).actualThroughputMbps,null);
+ for(const [mode,protocol,tx,rx] of [['ofdm6','802.11a',25,-96],['ofdm54','802.11a',21,-80],['mcs0','802.11n',25,-96],['mcs7','802.11ac',20,-75]]){
+  const p=applyRfReference({...input,protocol},mode);
+  assert.equal(p.txDbm,tx);assert.equal(p.txBDbm,tx);assert.equal(p.sensitivityDbm,rx);assert.equal(p.sensitivityADbm,rx);
+ }
+});
+test('RF references reject unsupported combinations and stop attribution after manual edits or stale revisions',()=>{
+ const input=normalizeInput({...valid(),radioA:'mt-lhg5ac',radioB:'mt-lhgxl5ac',protocol:'802.11ac'});
+ for(const overrides of [{radioA:'custom'},{radioB:'mt-lhg5'},{radioA:'constructor'},{radioB:'__proto__'},
+   {protocol:'RouterOS NV2'},{frequencyGHz:2.4},{frequencyGHz:5.9},{frequencyGHz:''}]){
+  assert.deepEqual(rfReferenceChoices({...input,...overrides}),[]);
+  assert.throws(()=>applyRfReference({...input,...overrides},'mcs9'),/No common RF reference/);
+ }
+ assert.deepEqual(rfReferenceChoices({...input,protocol:'802.11n'}).map(r=>r.id),['mcs0','mcs7']);
+ const applied=applyRfReference(input,'mcs9');
+ assert.deepEqual(appliedRfReference(normalizeInput(JSON.parse(JSON.stringify(applied)))),appliedRfReference(applied));
+ for(const overrides of [{txDbm:19},{txBDbm:19},{sensitivityADbm:-71},{sensitivityDbm:-71},
+   {rfReferenceRevision:'old'},{rfReferenceMode:'unknown'},{radioB:'custom'},{protocol:'802.11n'}])
+  assert.equal(appliedRfReference({...applied,...overrides}),null);
+});
+
 test('module-only DB migration, validation, user scoping, scenario CRUD and terrain service bounded to fixed provider',async()=>{
  const db=new PGlite();
  const q=async(sql,params)=>{const r=params?.length?await db.query(sql,params):(await db.exec(sql)).at(-1);return {...r,rows:r?.rows||[],rowCount:r?.rowCount??r?.affectedRows??r?.rows?.length??0};};
@@ -196,6 +231,13 @@ test('module-only DB migration, validation, user scoping, scenario CRUD and terr
    const loaded=(await invoke('GET','/api/link-planner/scenarios/'+id)).item.config;
    assert.equal(loaded.txBDbm,0);assert.equal(loaded.sensitivityADbm,-70);
    assert.equal(radioBudget(loaded).limitingDirection,'b-to-a');
+   const referenceConfig=applyRfReference({...valid(),radioA:'mt-lhg5ac',radioB:'mt-lhgxl5ac',protocol:'802.11ac'},'mcs9');
+   const reference=await invoke('POST','/api/link-planner/scenarios',{name:'Published RF reference',config:referenceConfig});
+   const savedReference=(await invoke('GET','/api/link-planner/scenarios/'+reference.item.id)).item.config;
+   assert.equal(savedReference.rfReferenceMode,'mcs9');assert.equal(savedReference.rfReferenceRevision,RF_REFERENCE_REVISION);
+   assert.equal(savedReference.txBDbm,18);assert.equal(savedReference.sensitivityADbm,-70);
+   assert.deepEqual(appliedRfReference(savedReference),appliedRfReference(referenceConfig));
+   await invoke('DELETE','/api/link-planner/scenarios/'+reference.item.id);
    const qs=new URLSearchParams({latA:'35.6',lonA:'51.3',latB:'35.65',lonB:'51.35'});
    const one=await invoke('GET','/api/link-planner/terrain?'+qs);
    assert.equal(one.elevations.length,81);assert.equal(one.dataset,'srtm90m');
@@ -214,7 +256,7 @@ test('module-only DB migration, validation, user scoping, scenario CRUD and terr
    await assert.rejects(invoke('GET','/api/link-planner/map',undefined,viewer),{status:403});
    await invoke('DELETE','/api/link-planner/scenarios/'+id);
    assert.equal((await invoke('GET','/api/link-planner/scenarios')).items.length,0);
-   assert.equal(audit.length,2);
+   assert.equal(audit.length,4);
  }finally{await db.close();}
 });
 
@@ -239,6 +281,15 @@ test('Printable report is offline, escaped, bilingual and only charts verified t
  assert.match(both,/TX power \(dBm\)<\/th><td>-10.00/);
  assert.ok(both.includes(radioBudget(directional).minimumMarginDb.toFixed(2)));
  assert.doesNotMatch(both,/Unknown — reverse TX/);
+ const refConfig=applyRfReference({...config,radioA:'mt-lhg5ac',radioB:'mt-lhgxl5ac',protocol:'802.11ac'},'mcs9');
+ const refReport={...report,config:refConfig,budget:radioBudget(refConfig),rfReference:appliedRfReference(refConfig)};
+ const sourced=buildPrintableReport(refReport,'en');
+ assert.match(sourced,/Manufacturer RF reference — conditional inputs/);assert.match(sourced,/MCS9/);
+ assert.match(sourced,/https:\/\/mikrotik.com\/product\/lhg_5_ac/);assert.match(sourced,/RBLHGG-5acD-XL/);
+ assert.match(sourced,/Channel width, spatial streams and BER are not specified/);
+ assert.doesNotMatch(both,/Manufacturer RF reference — conditional inputs/);
+ refReport.rfReference.a.model='<img src=x onerror=alert(1)>';
+ assert.match(buildPrintableReport(refReport),/&lt;img src=x onerror=alert\(1\)&gt;/);
  const missing=buildPrintableReport({...report,terrain:{...terrain,clearance:assessTerrain(config,[100,null,100])}},'en');
  assert.doesNotMatch(missing,/<svg/);assert.match(missing,/terrain is not verified/);
 });
