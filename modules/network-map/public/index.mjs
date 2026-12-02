@@ -128,11 +128,12 @@ export function createUi(ctx) {
       ${field(L('IP — optional','IP — اختیاری'),input('nmNodeAddress',n?.address,'text','maxlength="64"'))}
       ${field(L('Model — optional','مدل — اختیاری'),input('nmNodeModel',n?.model,'text','maxlength="160"'))}
       ${field(L('Notes — optional','توضیحات — اختیاری'),input('nmNodeNotes',n?.notes,'text','maxlength="500"'))}</div>
-      <div class="nm-actions"><button class="btn primary" type="submit">${L('Save device','ذخیره تجهیز')}</button><button class="btn" type="button" id="nmNodeNew">${L('New device','تجهیز جدید')}</button><button class="btn" type="button" id="nmNodeClose">${L('Close','بستن')}</button></div></form>
+      <div class="nm-actions"><button class="btn primary" type="submit">${L('Save device','ذخیره تجهیز')}</button><button class="btn" type="button" id="nmNodeReload">${L('Reload saved devices','بارگذاری مجدد تجهیزات')}</button><button class="btn" type="button" id="nmNodeNew">${L('New device','تجهیز جدید')}</button><button class="btn" type="button" id="nmNodeClose">${L('Close','بستن')}</button></div></form>
       <p role="alert" id="nmNodeError"></p><div class="nm-manual-list">${items.map(x=>`<article class="panel"><b>${esc(x.name)}</b><p>${esc(kindLabel(x.deviceKind))} · ${esc(x.address||'—')}</p><div class="nm-actions"><button class="btn sm" data-node-edit="${esc(x.id)}">${L('Edit','ویرایش')}</button><button class="btn sm" data-node-delete="${esc(x.id)}">${L('Delete','حذف')}</button></div></article>`).join('')}</div>`;
     const token=generation,c=company;
     const accept=data=>{if(token!==generation||company!==c||!active())return false;topology=data.topology;trace=null;ipTrace=null;traceSequence++;impactResult=null;selected='';selectedLink='';highlightLinks.clear();highlightNodes.clear();d.close();render();return true;};
     listen('#nmNodeClose','click',()=>d.close());listen('#nmNodeNew','click',()=>manualNodeDialog());
+    listen('#nmNodeReload','click',async()=>{const data=await api('/state');if(accept(data))manualNodeDialog(editId);});
     listen('#nmNodeForm','submit',async e=>{e.preventDefault();const v=id=>d.querySelector('#'+id).value;try{
       const data=await api('/manual-nodes'+(n?'/'+n.id.slice(12):''),n?'PUT':'POST',{revision,name:v('nmNodeName'),deviceKind:v('nmNodeKind'),address:v('nmNodeAddress'),model:v('nmNodeModel'),notes:v('nmNodeNotes')});
       if(accept(data)){selected=data.id;renderDetail();drawGraph();manualNodeDialog();}
@@ -235,8 +236,15 @@ export function createUi(ctx) {
     const n=topology.nodes.find(n=>n.id===selected);
     if(!n){el.innerHTML=`<div class="nm-detail-placeholder"><div>◇</div><h3>${L('Device 360','نمای کامل تجهیز')}</h3><p>${L('Select a switch to see ports, capabilities and connection tools.','یک سوئیچ را انتخاب کنید تا پورت‌ها، قابلیت‌ها و ابزار اتصال نمایش داده شود.')}</p></div>`;return;}
     if(n.origin==='manual'){
-      el.innerHTML=`<div class="nm-detail-head"><div><h3>${esc(n.name)}</h3><code>${esc(n.address||'—')}</code></div></div><p class="nm-notice">${L('Manual record; not a live observation.','ثبت دستی؛ وضعیت زنده نیست.')}</p><dl class="nm-facts"><div><dt>${L('Type','نوع')}</dt><dd>${esc(kindLabel(n.deviceKind))}</dd></div><div><dt>${L('Model','مدل')}</dt><dd>${esc(n.model||'—')}</dd></div><div><dt>${L('Notes','توضیحات')}</dt><dd>${esc(n.notes||'—')}</dd></div></dl><button id="nmEditManualNode" class="btn">${L('Edit manual device','ویرایش تجهیز دستی')}</button>`;
-      listen('#nmEditManualNode','click',()=>manualNodeDialog(n.id));return;
+      const cables=topology.links.filter(l=>l.source===n.id||l.target===n.id);
+      el.innerHTML=`<div class="nm-detail-head"><div><h3>${esc(n.name)}</h3><code>${esc(n.address||'—')}</code></div></div><p class="nm-notice">${L('Manual record; not a live observation.','ثبت دستی؛ وضعیت زنده نیست.')}</p><dl class="nm-facts"><div><dt>${L('Type','نوع')}</dt><dd>${esc(kindLabel(n.deviceKind))}</dd></div><div><dt>${L('Model','مدل')}</dt><dd>${esc(n.model||'—')}</dd></div><div><dt>${L('Notes','توضیحات')}</dt><dd>${esc(n.notes||'—')}</dd></div></dl><button id="nmEditManualNode" class="btn">${L('Edit manual device','ویرایش تجهیز دستی')}</button><button id="nmManualNodeAddLink" class="btn" ${topology.nodes.length<2?'disabled':''}>${L('Add cable','افزودن کابل')}</button><h4>${L('Recorded cables','کابل‌های ثبت‌شده')} (${cables.length})</h4>
+      <div class="nm-manual-ports">${cables.map(l=>{const from=l.source===n.id,peer=topology.nodes.find(p=>p.id===(from?l.target:l.source));return `<button class="nm-observation" data-manual-cable="${esc(l.id)}"><b dir="ltr">${esc(from?l.sourcePort:l.targetPort)} ↔ ${esc(from?l.targetPort:l.sourcePort)}</b><span>${esc(peer?.name||L('Absent device','تجهیز غایب'))}</span><small>${L('Recorded connection · not live evidence','اتصال ثبت‌شده؛ شواهد زنده نیست')}</small></button>`;}).join('')||`<p class="nm-muted">${L('No cables recorded for this device.','کابلی برای این تجهیز ثبت نشده است.')}</p>`}</div>`;
+      listen('#nmEditManualNode','click',()=>manualNodeDialog(n.id));
+      listen('#nmManualNodeAddLink','click',()=>manualLinkDialog());
+      el.querySelectorAll('[data-manual-cable]').forEach(button=>button.addEventListener('click',()=>{
+        selectedLink=button.dataset.manualCable;selected='';selectedPort='';impactResult=null;
+        highlightNodes.clear();highlightLinks=new Set([selectedLink]);renderDetail();drawGraph();
+      }));return;
     }
     const features={MAB:{enabled:null},SNMP:{enabled:null},PoE:{enabled:null},AAA:{enabled:null},...n.features};
     el.innerHTML=`<div class="nm-detail-head"><div><h3>${esc(n.name)}</h3><code>${esc(n.address)}</code></div><span class="nm-pill ${esc(status(n))}">${esc(statusLabel(status(n)))}</span></div><div class="nm-actions"><button id="nmConnect" class="btn sm" ${n.address?'':'disabled'}>${L('Connect · SSH / MIK','اتصال · SSH / MIK')}</button><button id="nmDeviceRefresh" class="btn primary sm" ${n.id.startsWith('peer:')?'disabled':''}>${L('Refresh device','رفرش دستگاه')}</button><button id="nmDeviceImpact" class="btn sm">${L('Outage impact','اثر قطعی')}</button></div>

@@ -1,6 +1,47 @@
 import assert from 'node:assert/strict';
 import {buildTopology,withBundleEvidence,traceMac,impact} from '../backend/model.mjs';
 
+// A manual-only map starts without discovery, an IP address or connection settings.
+export async function assertManualNodes({pool,call}) {
+ const company='manual-node-co',other='manual-node-other';
+ await pool.query("INSERT INTO companies(id,name) VALUES('manual-node-co','Manual devices'),('manual-node-other','Other devices')");
+ const request=(method,route,body,user)=>call(method,route+'?companyId='+company,body,user);
+ const first={revision:0,name:'Unmanaged switch',deviceKind:'unmanaged-switch'};
+ for(const role of ['viewer','operator'])await assert.rejects(request('POST','/manual-nodes',first,{role}),e=>e.status===403);
+ const created=(await request('POST','/manual-nodes',first)).body,id=created.id,route='/manual-nodes/'+id.slice(12);
+ assert.match(id,/^manual-node:[0-9a-f-]{36}$/);
+ const node=created.topology.nodes.find(n=>n.id===id);
+ assert.equal(node.address,'');assert.equal(node.status,'unknown');assert.equal(node.collectedAt,null);
+ assert.equal(created.topology.updatedAt,null);assert.equal(created.topology.manualRevision,1);
+ const second=(await request('POST','/manual-nodes',{revision:1,name:'PC',deviceKind:'pc'})).body;
+ const cable=(await request('POST','/manual-links',{revision:2,source:id,target:second.id,sourcePort:'Port 2',targetPort:'eth0',label:'Recorded cable'})).body;
+ assert.equal(cable.topology.links[0].state,'unknown');assert.equal(cable.topology.links[0].observedAt,null);
+ const layout={positions:{[id]:{x:100,y:180},[second.id]:{x:300,y:180}},background:''};
+ await request('PUT','/layout',layout);
+ const preserved=(await request('GET','/state')).body;
+ for(const role of ['viewer','operator'])for(const method of ['PUT','DELETE'])await assert.rejects(request(method,route,{...first,revision:3},{role}),e=>e.status===403);
+ await assert.rejects(request('PUT',route,{...first,revision:1,name:'Stale'}),e=>e.status===409);
+ await assert.rejects(request('DELETE',route,{revision:1}),e=>e.status===409);
+ await assert.rejects(call('PUT',route+'?companyId='+other,{...first,revision:0}),e=>e.status===404);
+ assert.deepEqual((await request('GET','/state')).body,preserved);
+ const edited=(await request('PUT',route,{...first,revision:3,name:'Renamed unmanaged'})).body;
+ assert.equal(edited.id,id);assert.equal(edited.topology.manualNodes[0].createdAt,node.createdAt);
+ assert.deepEqual(edited.topology.links,cable.topology.links);
+ assert.equal((await request('GET','/state')).body.topology.nodes.find(n=>n.id===id).name,'Renamed unmanaged');
+ const deleted=(await request('DELETE',route,{revision:4})).body;
+ assert.deepEqual(deleted.topology.nodes.map(n=>n.id),[second.id]);assert.deepEqual(deleted.topology.manualLinks,[]);
+ assert.deepEqual((await request('GET','/state')).body.layout,layout);
+ assert.equal((await request('GET','/settings')).body.hasPassword,false);
+ assert.deepEqual((await call('GET','/state?companyId='+other)).body.topology.nodes,[]);
+ // Reset clears only the active drawing; recreating a manual map needs no connection setup.
+ const reset=(await request('POST','/reset',{confirm:true})).body;
+ assert.deepEqual(reset.topology.manualNodes,[]);assert.deepEqual(reset.topology.nodes,[]);
+ const recreated=(await request('POST','/manual-nodes',{...first,revision:reset.topology.manualRevision})).body;
+ assert.equal(recreated.topology.nodes.length,1);assert.notEqual(recreated.id,id);
+ assert.deepEqual((await request('GET','/snapshots')).body.items,[]);
+ assert.equal((await request('GET','/settings')).body.hasPassword,false);
+}
+
 // The same behavioral contract runs on embedded PostgreSQL and native PostgreSQL.
 export async function assertManualLinks({pool,call}) {
  const company='manual-co',other='manual-other';

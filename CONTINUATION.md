@@ -1,3 +1,13 @@
+# Manual-device cable details and conflict recovery — 2026-12-02
+
+Continue existing #93 head d6eccd57f5eaffb8debd206ed28cca620bf696e4, which already adds manual-first devices and an isolated example map. Its CI 46530791480 passed test/PostgreSQL/Docker but browser still expected Settings on initial entry. Keep the intentional Map default and select Settings explicitly in that test.
+
+Manual device details now list each recorded cable with local/remote ports and the peer; selecting a cable highlights it and opens its detail. Add cable preselects the device. Reload saved devices recovers a revision conflict explicitly while preserving stale input until reload. No device connection or network operation is involved. Browser coverage exercises example isolation, address-free manual creation, cable detail/highlight, stale edit/reload, persistence and deletion; a shared embedded/native PostgreSQL contract checks a blank-company manual map, conflict/role/company checks and reset/recreation without connection settings. The targeted local contract passed; exact published SHA, CI and screenshot review belong in #89/#93.
+
+Fresh main is 78848c96ab11b686310658d7af03d129556daf74 (screenshot-only child of green 53a696d). #99's offline engineering report has green CI and is not rerun here; #97's observed-mount rollout work also has green CI/rehearsal, with operational VM blockers still open. No VM access/install or real equipment contact in this increment. RADIUS remains completely frozen; existing data, Dark Mode and other projects remain preserved. Deployed SHA is not newly verified; historical mixed source 613c217 is not this candidate. No ready-for-test/stable/DONE claim. All #89 rows remain active; next map work includes hybrid reconciliation, device metadata and scoped View/Edit, alongside independent #66 and Radio requirements. Work executes; Chat handles decisions/feedback; #89/GitHub owns status.
+
+---
+
 # Manual map cable CRUD and reconciliation — 2026-11-29
 
 Fresh main d912e115095cd5d0fef8e084834b80160b414d37 is the screenshot-only child of #96 merge 57f34e9; no separate CI exists for that skip-ci SHA. Merge CI 46185009434 and isolated rehearsal 46185009389 passed. Existing draft #93 head 8976c796391de4ca483437a850a2d5567b50f36b passed all four gates in 46185148221 (53 browser/API scenarios); #12 remains inactive draft. Continue that exact #93 history, preserving the merged rollout foundation and all #89 requirements. This increment is independent module work while the operational VM adapter remains blocked.

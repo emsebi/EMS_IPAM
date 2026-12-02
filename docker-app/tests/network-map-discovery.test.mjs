@@ -9,7 +9,7 @@ import {migrateDatabase,migrateModuleSchemas} from '../server/migrations.mjs';
 import {createModule} from '../../modules/network-map/backend/index.mjs';
 import {redactConfig,parseCisco,parseCiscoBundles} from '../../modules/network-map/discovery/device-parsers.mjs';
 import {settingsInput,impact,traceMac,traceSavedIp} from '../../modules/network-map/backend/model.mjs';
-import {assertManualLinks} from '../../modules/network-map/tests/manual-links-check.mjs';
+import {assertManualLinks,assertManualNodes} from '../../modules/network-map/tests/manual-links-check.mjs';
 import {assertSavedBundleReads} from '../../modules/network-map/tests/saved-bundle-check.mjs';
 
 const moduleDir=fileURLToPath(new URL('../../modules/network-map/',import.meta.url));
@@ -181,6 +181,13 @@ test('saved bundle reads correct legacy states without discovery, writes or cros
   const state=await assertSavedBundleReads({pool:f.pool,call:f.call,companyId:'map-co'});
   assert.equal(JSON.stringify(state).includes('private-other-node'),false);
   await assert.rejects(f.call('GET','/state',null,{role:'viewer'}),/forbidden/);
+  assert.equal(f.getCollects(),0);assert.equal(f.getProbes(),0);
+ }finally{await f.close();}
+});
+
+test('manual-only devices and cables persist without addresses or discovery and reject stale edits',async()=>{
+ const f=await fixture();try{
+  await assertManualNodes({pool:f.pool,call:f.call});
   assert.equal(f.getCollects(),0);assert.equal(f.getProbes(),0);
  }finally{await f.close();}
 });

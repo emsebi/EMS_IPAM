@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 import pg from 'pg';
 import {migrateDatabase,migrateModuleSchemas} from '../server/migrations.mjs';
 import {createModule} from '../../modules/network-map/backend/index.mjs';
-import {assertManualLinks} from '../../modules/network-map/tests/manual-links-check.mjs';
+import {assertManualLinks,assertManualNodes} from '../../modules/network-map/tests/manual-links-check.mjs';
 import {assertSavedBundleReads} from '../../modules/network-map/tests/saved-bundle-check.mjs';
 
 const connectionString=process.env.EMS_TEST_POSTGRES_URL;
@@ -84,6 +84,7 @@ test('network-map migration and manual discovery persist on PostgreSQL 16',async
   state=await call(module,'GET','/state');
   assert.equal(state.body.topology.links.find(l=>l.sourcePort==='Eth1/2').state,'down','derived LAG state survives module restart');
   await assertManualLinks({pool,call:(...args)=>call(module,...args)});
+  await assertManualNodes({pool,call:(...args)=>call(module,...args)});
   assert.equal(collects,1,'manual link operations must not contact devices');
  }finally{
   await pool.end();
