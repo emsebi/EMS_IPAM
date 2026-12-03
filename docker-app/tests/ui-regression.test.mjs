@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
-import { DETAIL_PREFIXES, detailGroups, rootVerticalLevels, tableBlockCount, treeDepth, visibleTableCount, usageSegments } from "../public/subnet-model.mjs";
+import { DETAIL_PREFIXES, detailGroups, rootVerticalLevels, tableBlockCount, treeDepth, visibleTableCount, visibleTableIndexes, usageSegments } from "../public/subnet-model.mjs";
 
 test("every root size uses the same vertical subnet model", () => {
   assert.deepEqual(rootVerticalLevels(16), [23, 22, 21, 20, 19, 18, 17, 16]);
@@ -130,4 +130,16 @@ test("CSV rejects malformed, outside-space and repeated IP without losing valid 
   assert.equal(result.total,5);
   assert.equal(result.invalid,3);
   assert.deepEqual(result.items.map((item)=>item.ip),["10.1.1.25","10.1.1.30"]);
+});
+
+
+test("exact-IP table targets preserve lazy bounds and do not duplicate loaded blocks", () => {
+  assert.deepEqual(visibleTableIndexes(256,8,255),[0,1,2,3,4,5,6,7,255]);
+  assert.deepEqual(visibleTableIndexes(256,8,250),[0,1,2,3,4,5,6,7,250]);
+  assert.deepEqual(visibleTableIndexes(256,8,7),[0,1,2,3,4,5,6,7]);
+  assert.equal(visibleTableIndexes(256,16,15).length,16);
+  assert.equal(visibleTableIndexes(256,16,250).length,17);
+  for(const target of [null,-1,256,1.5,NaN])assert.equal(visibleTableIndexes(256,8,target).length,8);
+  assert.deepEqual(visibleTableIndexes(1,8,0),[0]);
+  assert.deepEqual(visibleTableIndexes(256,8),[0,1,2,3,4,5,6,7]);
 });

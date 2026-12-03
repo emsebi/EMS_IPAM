@@ -1,3 +1,15 @@
+# Exact-IP jump in large IPAM tables — 2026-12-03
+
+Continue the unfinished local table-search fix from fresh main 78848c96ab11b686310658d7af03d129556daf74; no restart of merged Import/color work. #93 remains 12ab047 with green CI 46981872645/46981829428. #97 and #99 remain separate; all #89 and #66 acceptance items are active. Existing acceptance documents are unchanged.
+
+Fix the double-escaped full-IP detector and row hiding in sheet search. A complete IPv4 query now highlights only its exact IP row, preserving all 256 rows and /24 through /30 rowspans. An address outside the initial lazy window adds only its own /24, not every intervening table; clearing/changing the query removes the extra table. Normal Load more still advances the contiguous window, retains the query and never duplicates a target already loaded. Search context includes Space ID and selected CIDR, so equal CIDRs in different branches do not reuse the query/window. Invalid and out-of-range addresses never load another Space; classic/tree modes explain that table search requires the vertical view. Non-IP text search is explicitly limited to displayed tables. No search request writes or probes anything.
+
+Local focused UI-model/static checks passed (11 tests). A new isolated browser helper exercises distant /16 destinations, the final address, unregistered IPs, exact .1 rather than .10/.100 matching, live query/focus, row visibility and actual rowspan geometry, lazy loading, clear, both languages, same-CIDR branch isolation and unchanged API data. Published SHA, exact CI and screenshots must be checked and recorded in #89/PR; local Chromium/Docker are unavailable. Asset cache keys are updated for the changed frontend/helper, without a backend or schema change.
+
+No VM installation or current deployed SHA verification. Direct usable VM access is not established; operational app-only adapter, durable installed-config/mount/Compose lifecycle and retained frozen-module compatibility remain blockers. Historical mixed source 613c217 is not this candidate. lab-deploy/updater remains prohibited. No RADIUS code/config/database/schema/users/NAS/secrets/credentials/container/image/migration/restart/redeploy changes or new real test; no real-device contact, scan or Config Push. Dark Mode CSS/data/other projects remain unchanged. PARTIAL, not ready-for-test/stable/DONE. Next: verify this candidate, then continue remaining #89 items including protected rollout and #93 association/scope work. Work executes; Chat handles decisions/feedback; GitHub/#89 owns status.
+
+---
+
 # App-only durable transition fence — 2026-11-28
 
 Fresh main 7ce2f9fa42bd303c791e76dfaa697229ccc6a3ce is the screenshot-only child of #95 merge 030dddd; no CI run exists for that skip-ci screenshot SHA itself. Merge CI 46153415241 and isolated rehearsal 46153415236 are green. Open draft #93 remains 840efd50def005cd1a2ff6a1859c9ca3c31c31bb with all four gates green in 46153578048; #12 is inactive draft. Read current #89 and both acceptance contracts. Merged Import/color/scope/recovery increments are preserved, and all open requests remain active.
