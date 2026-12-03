@@ -3,15 +3,18 @@ import path from 'node:path';
 
 // Real API setup and browser navigation in a disposable, isolated test database.
 export async function assertIpamTableSearch({browser,context,baseURL,api,outputDir,errors}) {
-  const sites=[];
+  const sites=[],companyIds=[];
+  let ui;
+  try {
   for(const name of ['Table search first branch','Table search second branch']){
     const company=await api('/api/companies','POST',{name,kind:'branch'},201);
+    companyIds.push(company.id);
     const space=await api('/api/spaces','POST',{companyId:company.id,name:'Large table fixture',cidr:'198.18.0.0/16'},201);
     await api('/api/hosts','PUT',{spaceId:space.id,ip:'198.18.0.42',name:'First saved host'});
     await api('/api/hosts','PUT',{spaceId:space.id,ip:'198.18.250.42',name:name+' late host'});
     sites.push({id:space.id,before:await api(`/api/spaces/${space.id}/data`)});
   }
-  const ui=await browser.newContext({baseURL,viewport:{width:1440,height:980},
+  ui=await browser.newContext({baseURL,viewport:{width:1440,height:980},
     storageState:{cookies:(await context.storageState()).cookies,origins:[]}});
   await ui.addInitScript(()=>{if(!localStorage.getItem('ems-language'))localStorage.setItem('ems-language','fa');});
   const page=await ui.newPage();page.setDefaultTimeout(20000);
@@ -42,7 +45,6 @@ export async function assertIpamTableSearch({browser,context,baseURL,api,outputD
     for(const group of metrics.groups){assert.equal(group.count,256/group.size);assert.equal(group.contains,true);}
     assert.equal(metrics.visible,true,'Exact destination row must be scrolled into the visible viewport');
   }
-  try {
     await page.goto(url(sites[0].id));await page.locator('#sheetSelect').waitFor();
     for(const language of ['fa','en']){
       if(await page.locator('#languageSelect').inputValue()!==language){
@@ -94,5 +96,11 @@ export async function assertIpamTableSearch({browser,context,baseURL,api,outputD
     assert.equal(await page.locator('.sheet-search-hit').count(),1);
     assert.deepEqual(writes,[],'Sheet searching must not write, ping or run discovery');
     for(const site of sites)assert.deepEqual(await api(`/api/spaces/${site.id}/data`),site.before);
-  } finally {await ui.close();}
+  } finally {
+    await ui?.close();
+    // Keep these /16 fixtures out of subsequent modules' shared company selectors.
+    // Preservation assertions above run before removing only our own test data.
+    for(const site of sites)await api(`/api/spaces/${site.id}`,'DELETE');
+    for(const id of companyIds)await api(`/api/companies/${id}`,'DELETE');
+  }
 }
