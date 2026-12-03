@@ -163,3 +163,36 @@ The new inventory has no deployment CLI or Compose installer. Durable Compose
 selection, complete installed runtime configuration, host-side file identity,
 frozen-module startup/migration compatibility and isolated VM install/UI remain
 blocking gates. The old updater and lab-deploy remain prohibited.
+
+
+## Retained source identity before app replacement
+
+`scripts/app_only_sources.py` now reads the declared bind sources on the local
+Linux Docker host. It checks read-only trees by source/ancestor device and inode,
+mode/owner, file size/mtime and SHA256 content. ctime is checked for races during
+a capture but is not a persisted identity component. A same-path replacement,
+content change with preserved size/mtime, missing source, symlink (including
+ancestors), hard-linked regular file, special file, cross-device subtree or
+unreadable source is refused. Traversal has entry, byte and depth bounds. File
+and directory reads use O_NOATIME and never fall back to a timestamp-changing
+open; insufficient ownership is a refusal. Errors do not expose paths/content.
+Writable backup binds pin only the root identity, permitting acknowledged files
+to be created/updated without traversing those contents.
+
+The observed source digest participates in the isolated adapter's baseline.
+It is checked before candidate replacement and again before rollback removes
+or recreates the app, and during candidate validation. The adapter never repairs,
+copies, chmods or relinks retained files. New Docker cases substitute a synthetic
+source pathname before preflight and before rollback. Preflight must leave the
+app untouched; unsafe rollback must fail before removing the current app, fence
+retries and require explicit fixture repair plus recovery verification. The
+original synthetic directory object is retained throughout. These two cases
+add fresh backup restores to the existing test cases; no old green SHA is rerun.
+
+This is not a VM deployment CLI. Call it only on the daemon host, with reviewed
+source authorization and a lock excluding competing host writers. Bounded
+point-in-time checks are not a snapshot or a guarantee against a hostile writer
+after verification. Complete installed runtime configuration, durable Compose
+selection, host ownership/locking policy, frozen-module startup compatibility
+and actual isolated VM/UI acceptance still gate rollout. No real RADIUS service,
+file, database, credential or device is used or modified by these tests.

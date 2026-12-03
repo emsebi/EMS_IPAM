@@ -19,6 +19,7 @@ import time
 import uuid
 from app_only_transition import AppBaseline, TransitionFailure, canonical_environment
 from app_only_mounts import AppMounts, BindMount, capture_app_mounts
+from app_only_sources import capture_mount_sources
 
 from app_only_journal import (JournalBlocked, TransitionJournal, execute_journaled_transition,
                               verify_pending_recovery)
@@ -65,6 +66,7 @@ class Rehearsal:
         self.report['backups'] = []
         self.app_configurations = {}
         self.app_mount_inventory = {}
+        self.app_source_identity = {}
         self.report['baseline_identity_mismatches'] = []
 
     def check(self, name):
@@ -100,10 +102,19 @@ class Rehearsal:
         fields = {**{'config.' + k: v for k, v in config.items()}, **{'host.' + k: v for k, v in host.items()}}
         mounts = capture_app_mounts(obj, {'/empty-modules': True, '/backups': False}, {'/tmp'})
         fields['resolved.mounts'] = mounts.fingerprint()
+        sources = capture_mount_sources(mounts)
+        fields['retained.sources'] = sources.fingerprint
         digest = hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
         self.app_mount_inventory[digest] = mounts
+        self.app_source_identity[digest] = sources
         self.app_configurations[digest] = fields
         return AppBaseline(obj['Image'], digest)
+
+    def verify_mount_sources(self, baseline):
+        key = baseline.configuration_sha256
+        require(capture_mount_sources(self.app_mount_inventory[key]) == self.app_source_identity[key],
+                'Retained app source changed')
+        return True
 
     def preserved_data(self):
         return (all(p.read_bytes() == value for p, value in self.fixture_files.items())
@@ -312,6 +323,7 @@ class Rehearsal:
         require(self.identity(self.app)['image'] == self.owned('image', self.new_image)['Id'], 'Repeated rollback did not retain current fixture baseline')
         self.process_kill_case()
         self.missing_mount_source_case()
+        self.source_identity_cases()
         self.assert_protected()
         self.report['mount_capture'] = {'observed_sources_used': True, 'read_only_modules': True,
             'missing_bind_source_not_created': True, 'wrong_source_rollback_rejected': True,
@@ -449,6 +461,79 @@ class Rehearsal:
                 self.owned('container', failed_name)
                 command('docker', 'rm', '-f', '-v', failed_name)
 
+    def source_identity_cases(self):
+        # Substitute only a synthetic host pathname. Docker's existing bind
+        # continues to hold its original object; never modify a retained file.
+        self.report['source_identity'] = []
+        for phase in ('preflight', 'rollback'):
+            case = 'same-path-source-substitution-' + phase
+            self.prepare_backup(case)
+            baseline = self.app_baseline()
+            before_app = self.identity(self.app)
+            saved_source = self.temp / 'temporarily-retained-original'
+            after_candidate = []
+
+            def substitute():
+                self.module_path.rename(saved_source)
+                self.module_path.symlink_to(self.alternate_modules, target_is_directory=True)
+
+            class SourceDriftAdapter(RehearsalTransitionAdapter):
+                def verify_preconditions(inner, old):
+                    if phase == 'preflight':
+                        substitute()
+                    return super().verify_preconditions(old)
+
+                def verify_candidate(inner):
+                    result = super().verify_candidate()
+                    substitute()
+                    after_candidate.append(self.identity(self.app))
+                    return result
+
+                def baseline_healthy(inner):
+                    return self.wait_health(attempts=3) if after_candidate else super().baseline_healthy()
+
+            try:
+                try:
+                    execute_journaled_transition(SourceDriftAdapter(self, 'candidate-health-failure'), self.journal_directory)
+                    raise RuntimeError('Unsafe source substitution was accepted')
+                except TransitionFailure as error:
+                    result = error.report
+                expected = 'blocked' if phase == 'preflight' else 'rollback_failed'
+                require(result['status'] == expected, 'Unexpected source drift outcome')
+                require(self.identity(self.app) == (before_app if phase == 'preflight' else after_candidate[0]),
+                        'Source rejection removed or replaced the current app')
+                if phase == 'rollback':
+                    require('restore-baseline' in [item['phase'] for item in result['rollback']['errors']],
+                            'Unsafe restore was not explicitly rejected')
+                    try:
+                        execute_journaled_transition(RehearsalTransitionAdapter(self), self.journal_directory)
+                        raise RuntimeError('Unsafe source recovery allowed retry')
+                    except JournalBlocked:
+                        pass
+                self.assert_protected()
+            finally:
+                # Explicit test-harness repair after evidence; never a runtime
+                # repair of a protected file/source by the transition adapter.
+                if self.module_path.is_symlink():
+                    self.module_path.unlink()
+                if saved_source.exists():
+                    saved_source.rename(self.module_path)
+            self.verify_mount_sources(baseline)
+            recovery = RehearsalTransitionAdapter(self)
+            if phase == 'rollback':
+                require(recovery.restore_baseline(baseline), 'Fixture source recovery failed')
+                verification = verify_pending_recovery(recovery, self.journal_directory)
+                require(verification['status'] == 'recovered', 'Source recovery not verified')
+            else:
+                verification = {'status': 'not-required'}
+            require(self.preserved_data(), 'Source test changed acknowledged data')
+            self.assert_protected()
+            self.report['transitions'].append({'case': case, 'expected': expected, 'result': result})
+            self.report['source_identity'].append({'case': case, 'status': expected,
+                'app_unchanged_on_refusal': True, 'retry_blocked': phase == 'rollback',
+                'recovery_verification': verification})
+            self.check(case + ': refused before app mutation; original synthetic source recovered')
+
     def cleanup(self):
         failures = []
         for kind, names in [('container', [self.app, self.frozen, self.db]), ('network', [self.net]), ('image', [self.new_image, self.old_image])]:
@@ -484,6 +569,7 @@ class RehearsalTransitionAdapter:
         return {n: self.r.identity(n) for n in (self.r.db, self.r.frozen)}
 
     def verify_preconditions(self, baseline):
+        self.r.verify_mount_sources(baseline)
         self.r.assert_protected()
         self.r.owned('image', baseline.image_id)
         self.r.owned('image', self.r.new_image)
@@ -512,6 +598,7 @@ class RehearsalTransitionAdapter:
         return self.r.preserved_data()
 
     def install_candidate(self):
+        self.r.verify_mount_sources(self.baseline)
         self.mutated = True
         self.r.remove_app_if_present()
         if self.fault == 'candidate-creation-failure':
@@ -520,6 +607,7 @@ class RehearsalTransitionAdapter:
         return True
 
     def verify_candidate(self):
+        self.r.verify_mount_sources(self.baseline)
         require(self.r.wait_health(), 'Candidate health failed before injection')
         require(self.r.identity(self.r.app)['image'] == self.r.owned('image', self.r.new_image)['Id'], 'Wrong candidate image')
         self.r.verify_candidate_files()
@@ -532,6 +620,7 @@ class RehearsalTransitionAdapter:
         return True
 
     def restore_baseline(self, baseline):
+        self.r.verify_mount_sources(baseline)
         self.restoring = True
         if self.fault == 'rollback-command-failure':
             raise RuntimeError('Injected restore command failure')

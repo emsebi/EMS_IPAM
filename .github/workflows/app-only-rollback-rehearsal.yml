@@ -6,6 +6,8 @@ on:
       - scripts/app_only_transition.py
       - scripts/app_only_journal.py
       - scripts/app_only_mounts.py
+      - scripts/app_only_sources.py
+      - scripts/tests/test_app_only_sources.py
       - scripts/tests/test_app_only_mounts.py
       - scripts/tests/test_app_only_transition.py
       - scripts/tests/test_app_only_journal.py
@@ -21,6 +23,8 @@ on:
       - scripts/app_only_transition.py
       - scripts/app_only_journal.py
       - scripts/app_only_mounts.py
+      - scripts/app_only_sources.py
+      - scripts/tests/test_app_only_sources.py
       - scripts/tests/test_app_only_mounts.py
       - scripts/tests/test_app_only_transition.py
       - scripts/tests/test_app_only_journal.py
