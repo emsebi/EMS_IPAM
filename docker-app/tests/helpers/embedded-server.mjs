@@ -60,8 +60,9 @@ if (process.send) {
       process.send({type:'fixture-map-serial',ok:true});
     } catch(error) { process.send({type:'fixture-map-serial',ok:false,error:error.message}); }
   });
-  process.once('message', async message => {
+  const rehearseDomain = async message => {
     if (message !== 'rehearse-domain-cidr') return;
+    process.off('message', rehearseDomain);
     try {
       await db.exec(`ALTER TABLE address_spaces
         DROP CONSTRAINT address_spaces_company_id_cidr_key`);
@@ -69,6 +70,7 @@ if (process.send) {
     } catch (error) {
       process.send({ ok: false, error: error.message });
     }
-  });
+  };
+  process.on('message', rehearseDomain);
 }
 console.log('TEST_FIXTURES_READY');
