@@ -6,6 +6,7 @@ no live mounts, no RADIUS modules, and no external device connections. The froze
 component is an inert sentinel, not RADIUS. Its result cannot prove live safety.
 """
 import argparse
+from dataclasses import replace
 import hashlib
 import json
 import os
@@ -17,6 +18,8 @@ import tempfile
 import time
 import uuid
 from app_only_transition import AppBaseline, TransitionFailure, canonical_environment
+from app_only_mounts import AppMounts, BindMount, capture_app_mounts
+from app_only_sources import capture_mount_sources
 
 from app_only_journal import (JournalBlocked, TransitionJournal, execute_journaled_transition,
                               verify_pending_recovery)
@@ -62,6 +65,8 @@ class Rehearsal:
         self.report['transitions'] = []
         self.report['backups'] = []
         self.app_configurations = {}
+        self.app_mount_inventory = {}
+        self.app_source_identity = {}
         self.report['baseline_identity_mismatches'] = []
 
     def check(self, name):
@@ -95,12 +100,25 @@ class Rehearsal:
         host = {k: obj['HostConfig'].get(k) for k in ('Binds', 'Mounts', 'Tmpfs', 'ReadonlyRootfs', 'CapDrop',
                 'CapAdd', 'SecurityOpt', 'NetworkMode', 'PortBindings', 'RestartPolicy')}
         fields = {**{'config.' + k: v for k, v in config.items()}, **{'host.' + k: v for k, v in host.items()}}
+        mounts = capture_app_mounts(obj, {'/empty-modules': True, '/backups': False}, {'/tmp'})
+        fields['resolved.mounts'] = mounts.fingerprint()
+        sources = capture_mount_sources(mounts)
+        fields['retained.sources'] = sources.fingerprint
         digest = hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()
+        self.app_mount_inventory[digest] = mounts
+        self.app_source_identity[digest] = sources
         self.app_configurations[digest] = fields
         return AppBaseline(obj['Image'], digest)
 
+    def verify_mount_sources(self, baseline):
+        key = baseline.configuration_sha256
+        require(capture_mount_sources(self.app_mount_inventory[key]) == self.app_source_identity[key],
+                'Retained app source changed')
+        return True
+
     def preserved_data(self):
-        return (self.snapshot() == self.expected_rows and self.ledger() == self.expected_ledger
+        return (all(p.read_bytes() == value for p, value in self.fixture_files.items())
+                and self.snapshot() == self.expected_rows and self.ledger() == self.expected_ledger
                 and (not self.expect_colors_off
                      or self.sql('SELECT bool_and(NOT inherit_color_to_children) FROM prefixes;') == 't'))
 
@@ -174,11 +192,10 @@ class Rehearsal:
             time.sleep(1)
         return False
 
-    def start_app(self, image, broken=False, wrong_config=False):
+    def start_app(self, image, mounts, broken=False, wrong_config=False):
         args = ['docker', 'run', '-d', '--name', self.app, '--label', LABEL + '=' + self.owner,
                 '--network', self.net, '--read-only', '--cap-drop', 'ALL',
-                '--security-opt', 'no-new-privileges:true', '--tmpfs', '/tmp:size=64m,mode=1777',
-                '--tmpfs', '/backups:size=64m,mode=1777', '-e', 'PGHOST=' + self.db,
+                '--security-opt', 'no-new-privileges:true', *mounts.docker_arguments(), '-e', 'PGHOST=' + self.db,
                 '-e', 'PGUSER=rehearsal', '-e', 'PGPASSWORD=Synthetic-Database-Only', '-e', 'PGDATABASE=rehearsal',
                 '-e', 'EMS_ADMIN_USERNAME=rehearsal-admin', '-e', 'EMS_ADMIN_PASSWORD=Synthetic-Admin-Only',
                 '-e', 'EMS_MODULES_DIR=/empty-modules', '-e', 'BACKUP_DIR=/backups']
@@ -210,6 +227,21 @@ class Rehearsal:
 
     def run(self, temp):
         self.temp = temp
+        # Synthetic files only. Sources intentionally are not LIVE/modules or
+        # a candidate checkout. Replacements must use the observed inventory.
+        self.module_path = temp / 'installed elsewhere' / 'retained-modules'
+        self.backup_path = temp / 'persistent-backups'
+        self.alternate_modules = temp / 'wrong-but-identical-modules'
+        self.fixture_files = {}
+        for directory in (self.module_path, self.backup_path, self.alternate_modules):
+            directory.mkdir(parents=True)
+            directory.chmod(0o777 if directory == self.backup_path else 0o755)
+            marker = directory / 'synthetic-preserved.txt'
+            marker.write_bytes(b'Synthetic preserved mount data. No module or credential.\n')
+            self.fixture_files[marker] = marker.read_bytes()
+        self.initial_mounts = AppMounts((BindMount(str(self.module_path), '/empty-modules', True),
+                                        BindMount(str(self.backup_path), '/backups', False)),
+                                       (('/tmp', 'size=64m,mode=1777'),))
         self.journal_directory = temp / 'app-transition-state'
         self.report['journal_checks'] = []
         require(command('git', '-C', str(self.baseline), 'rev-parse', 'HEAD').decode().strip() == BASELINE_SHA,
@@ -230,7 +262,7 @@ class Rehearsal:
                 '--read-only', '--cap-drop', 'ALL', '--entrypoint', 'sh', 'postgres:16-alpine',
                 '-c', 'while :; do sleep 3600; done')
         self.phase = 'start baseline and seed synthetic rows'
-        self.start_app(self.old_image)
+        self.start_app(self.old_image, self.initial_mounts)
         require(self.wait_health(), 'Baseline health failed')
         self.sql("""UPDATE app_settings SET value='{"enabled":false}'::jsonb WHERE key='backup';
           INSERT INTO companies(id,name) VALUES('test-company','Synthetic rollback company');
@@ -264,6 +296,10 @@ class Rehearsal:
               VALUES('new-prefix','test-space','192.0.2.128/26','Created after upgrade','#ffffff');
               UPDATE prefixes SET inherit_color_to_children=false WHERE id='test-prefix';
               INSERT INTO hosts(id,space_id,ip,name) VALUES('new-host','test-space','192.0.2.8','Created after upgrade');""")
+            command('docker', 'exec', self.app, 'node', '-e',
+                    "require('fs').writeFileSync('/backups/acknowledged.txt','Created after upgrade\\n')")
+            acknowledged = self.backup_path / 'acknowledged.txt'
+            self.fixture_files[acknowledged] = b'Created after upgrade\n'
             self.expected_rows, self.expected_ledger = self.snapshot(), new_ledger
             self.expect_colors_off = True
             require(self.preserved_data(), 'New default or saved opt-out failed')
@@ -276,6 +312,7 @@ class Rehearsal:
             ('rollback-unhealthy', 'rollback-health'),
             ('rollback-wrong-image', 'rollback-identity'),
             ('rollback-wrong-config', 'rollback-identity'),
+            ('rollback-wrong-mount', 'rollback-identity'),
             ('protected-inspection-failure', 'protected-after-rollback'),
         ):
             self.transition_case(fault, 'rollback_failed', failed_check=failed_check)
@@ -285,7 +322,12 @@ class Rehearsal:
         self.transition_case('repeat-candidate-health-failure', 'rolled_back')
         require(self.identity(self.app)['image'] == self.owned('image', self.new_image)['Id'], 'Repeated rollback did not retain current fixture baseline')
         self.process_kill_case()
+        self.missing_mount_source_case()
+        self.source_identity_cases()
         self.assert_protected()
+        self.report['mount_capture'] = {'observed_sources_used': True, 'read_only_modules': True,
+            'missing_bind_source_not_created': True, 'wrong_source_rollback_rejected': True,
+            'preserved_fixture_files': len(self.fixture_files)}
         self.report['protected_identity_unchanged'] = True
         self.report['data_preserved'] = True
         self.check('all transition cases preserve acknowledged writes, color choices and protected identities without DB restore')
@@ -401,6 +443,97 @@ class Rehearsal:
             'before_repair_verification': unverified, 'recovery_verification': verification}
         self.check('real controller SIGKILL after app removal: retry blocked, explicit baseline recovery verified')
 
+    def missing_mount_source_case(self):
+        # Docker must refuse a missing source rather than create an empty
+        # modules directory. Use another owned app name, never the real app.
+        absent = self.temp / 'must-not-be-created'
+        failed_name = self.prefix + '-missing-bind'
+        args = ['docker', 'create', '--name', failed_name, '--label', LABEL + '=' + self.owner,
+                '--network', 'none', '--mount', 'type=bind,src=' + str(absent) + ',dst=/empty-modules,readonly',
+                self.new_image]
+        try:
+            result = subprocess.run(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
+            require(result.returncode != 0 and not absent.exists(), 'Missing bind source was silently created')
+            self.check('missing bind source refused without creating an empty module directory')
+        finally:
+            if subprocess.run(['docker', 'container', 'inspect', failed_name],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0:
+                self.owned('container', failed_name)
+                command('docker', 'rm', '-f', '-v', failed_name)
+
+    def source_identity_cases(self):
+        # Substitute only a synthetic host pathname. Docker's existing bind
+        # continues to hold its original object; never modify a retained file.
+        self.report['source_identity'] = []
+        for phase in ('preflight', 'rollback'):
+            case = 'same-path-source-substitution-' + phase
+            self.prepare_backup(case)
+            baseline = self.app_baseline()
+            before_app = self.identity(self.app)
+            saved_source = self.temp / 'temporarily-retained-original'
+            after_candidate = []
+
+            def substitute():
+                self.module_path.rename(saved_source)
+                self.module_path.symlink_to(self.alternate_modules, target_is_directory=True)
+
+            class SourceDriftAdapter(RehearsalTransitionAdapter):
+                def verify_preconditions(inner, old):
+                    if phase == 'preflight':
+                        substitute()
+                    return super().verify_preconditions(old)
+
+                def verify_candidate(inner):
+                    result = super().verify_candidate()
+                    substitute()
+                    after_candidate.append(self.identity(self.app))
+                    return result
+
+                def baseline_healthy(inner):
+                    return self.wait_health(attempts=3) if after_candidate else super().baseline_healthy()
+
+            try:
+                try:
+                    execute_journaled_transition(SourceDriftAdapter(self, 'candidate-health-failure'), self.journal_directory)
+                    raise RuntimeError('Unsafe source substitution was accepted')
+                except TransitionFailure as error:
+                    result = error.report
+                expected = 'blocked' if phase == 'preflight' else 'rollback_failed'
+                require(result['status'] == expected, 'Unexpected source drift outcome')
+                require(self.identity(self.app) == (before_app if phase == 'preflight' else after_candidate[0]),
+                        'Source rejection removed or replaced the current app')
+                if phase == 'rollback':
+                    require('restore-baseline' in [item['phase'] for item in result['rollback']['errors']],
+                            'Unsafe restore was not explicitly rejected')
+                    try:
+                        execute_journaled_transition(RehearsalTransitionAdapter(self), self.journal_directory)
+                        raise RuntimeError('Unsafe source recovery allowed retry')
+                    except JournalBlocked:
+                        pass
+                self.assert_protected()
+            finally:
+                # Explicit test-harness repair after evidence; never a runtime
+                # repair of a protected file/source by the transition adapter.
+                if self.module_path.is_symlink():
+                    self.module_path.unlink()
+                if saved_source.exists():
+                    saved_source.rename(self.module_path)
+            self.verify_mount_sources(baseline)
+            recovery = RehearsalTransitionAdapter(self)
+            if phase == 'rollback':
+                require(recovery.restore_baseline(baseline), 'Fixture source recovery failed')
+                verification = verify_pending_recovery(recovery, self.journal_directory)
+                require(verification['status'] == 'recovered', 'Source recovery not verified')
+            else:
+                verification = {'status': 'not-required'}
+            require(self.preserved_data(), 'Source test changed acknowledged data')
+            self.assert_protected()
+            self.report['transitions'].append({'case': case, 'expected': expected, 'result': result})
+            self.report['source_identity'].append({'case': case, 'status': expected,
+                'app_unchanged_on_refusal': True, 'retry_blocked': phase == 'rollback',
+                'recovery_verification': verification})
+            self.check(case + ': refused before app mutation; original synthetic source recovered')
+
     def cleanup(self):
         failures = []
         for kind, names in [('container', [self.app, self.frozen, self.db]), ('network', [self.net]), ('image', [self.new_image, self.old_image])]:
@@ -427,7 +560,8 @@ class RehearsalTransitionAdapter:
         self.mutated = self.restoring = False
 
     def capture_baseline(self):
-        return self.r.app_baseline()
+        self.baseline = self.r.app_baseline()
+        return self.baseline
 
     def protected_identity(self):
         if self.mutated and self.fault == 'protected-inspection-failure':
@@ -435,6 +569,7 @@ class RehearsalTransitionAdapter:
         return {n: self.r.identity(n) for n in (self.r.db, self.r.frozen)}
 
     def verify_preconditions(self, baseline):
+        self.r.verify_mount_sources(baseline)
         self.r.assert_protected()
         self.r.owned('image', baseline.image_id)
         self.r.owned('image', self.r.new_image)
@@ -463,14 +598,16 @@ class RehearsalTransitionAdapter:
         return self.r.preserved_data()
 
     def install_candidate(self):
+        self.r.verify_mount_sources(self.baseline)
         self.mutated = True
         self.r.remove_app_if_present()
         if self.fault == 'candidate-creation-failure':
             raise RuntimeError('Injected create failure after removing only the owned app')
-        self.r.start_app(self.r.new_image)
+        self.r.start_app(self.r.new_image, self.r.app_mount_inventory[self.baseline.configuration_sha256])
         return True
 
     def verify_candidate(self):
+        self.r.verify_mount_sources(self.baseline)
         require(self.r.wait_health(), 'Candidate health failed before injection')
         require(self.r.identity(self.r.app)['image'] == self.r.owned('image', self.r.new_image)['Id'], 'Wrong candidate image')
         self.r.verify_candidate_files()
@@ -478,17 +615,22 @@ class RehearsalTransitionAdapter:
             self.on_candidate()
         if self.fault != 'successful-apply':
             self.r.remove_app()
-            self.r.start_app(self.r.new_image, broken=True)
+            self.r.start_app(self.r.new_image, self.r.app_mount_inventory[self.baseline.configuration_sha256], broken=True)
             return self.r.wait_health(attempts=3)
         return True
 
     def restore_baseline(self, baseline):
+        self.r.verify_mount_sources(baseline)
         self.restoring = True
         if self.fault == 'rollback-command-failure':
             raise RuntimeError('Injected restore command failure')
         self.r.remove_app_if_present()
         image = self.r.new_image if self.fault == 'rollback-wrong-image' else baseline.image_id
-        self.r.start_app(image, broken=self.fault == 'rollback-unhealthy', wrong_config=self.fault == 'rollback-wrong-config')
+        mounts = self.r.app_mount_inventory[baseline.configuration_sha256]
+        if self.fault == 'rollback-wrong-mount':
+            mounts = replace(mounts, binds=tuple(replace(b, source=str(self.r.alternate_modules))
+                if b.target == '/empty-modules' else b for b in mounts.binds))
+        self.r.start_app(image, mounts, broken=self.fault == 'rollback-unhealthy', wrong_config=self.fault == 'rollback-wrong-config')
         return True
 
 
