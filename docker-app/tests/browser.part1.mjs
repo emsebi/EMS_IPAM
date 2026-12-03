@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { assertIpamTableSearch } from './helpers/ipam-table-search-browser.mjs';
 
 const appDir = path.resolve(import.meta.dirname, '..');
 const port = process.env.EMS_TEST_PORT || '18191';
@@ -325,6 +326,8 @@ try {
   await ipamPreview.locator('#bulkIpamDialog [data-close]').first().click();
   check('Unified IPAM Import detects Portable JSON and accepts Excel/CSV in the same dialog');
   await ipamPreview.close();
+  await assertIpamTableSearch({browser,context,baseURL,api,outputDir,errors});
+  check('Exact IP search reaches distant /16 rows with bounded tables, intact rowspans, persistent queries and branch isolation without writes');
   check('IPAM /24 table and graphical grid compactness with non-overlapping text');
   check('MIK link, IP-only default target, selectable fallback, client guide and ZIP download');
 

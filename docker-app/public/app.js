@@ -1,5 +1,5 @@
 import { detectIpamImportFormat, MAX_SHEET_IMPORT_BYTES, MAX_PORTABLE_IMPORT_BYTES } from "./ipam-import-format.mjs?v=1.7.2";
-import { DETAIL_PREFIXES, detailGroupSize, rootVerticalLevels, tableBlockCount, treeDepth, visibleTableCount, viewportMapHeight, usageSegments } from "./subnet-model.mjs?v=1.7.2";
+import { DETAIL_PREFIXES, detailGroupSize, rootVerticalLevels, tableBlockCount, treeDepth, visibleTableCount, visibleTableIndexes, viewportMapHeight, usageSegments } from "./subnet-model.mjs?v=1.7.2-sheet-jump1";
 import { createTranslator, createKeyTranslator } from "./i18n-core.mjs?v=1.7.2";
 
 const COLORS = ["#3157d5", "#2fa36f", "#d94b5b", "#e48a2d", "#805ad5", "#2b9ca8", "#c2418c", "#64748b"];
@@ -38,6 +38,9 @@ const state = {
   treeFocusCidr: null,
   tableScopeCidr: null,
   tableVisibleBlocks: 8,
+  sheetSearchScope: null,
+  sheetSearchQuery: "",
+  sheetSearchExtraBlock: null,
   companyData: null,
   importPackage: null,
   bulkIpamFile: null,
@@ -1104,32 +1107,44 @@ function renderTreeView(selected) {
   return `<div class="tree-toolbar"><div class="tree-current"><span>مسیر انتخاب</span><span class="tree-breadcrumbs">${trail.map((cidr, index) => `<button class="tree-jump" data-cidr="${escapeHtml(cidr)}">${index ? "← " : ""}${escapeHtml(cidr)}</button>`).join("")}</span><small>نمایش فعلی تا /${endPrefix}</small></div><div>${safeFocus.prefix > selected.prefix ? `<button class="btn sm tree-up" data-cidr="${escapeHtml(networkAt(safeFocus.start, safeFocus.prefix - 1).cidr)}">یک سطح بالاتر</button>` : ""}${canWrite() && safeFocus.prefix <= 31 ? `<button class="btn sm primary tree-edit-prefix" data-cidr="${escapeHtml(safeFocus.cidr)}">ثبت مشخصات این رنج</button>` : ""}</div></div><div class="tree-scroll" tabindex="0"><ul class="subnet-tree">${treeBranch(safeFocus, depth)}</ul></div><p class="mode-note tree-note">برای رسیدن به /30 و /32 روی شاخهٔ موردنظر کلیک کنید. کادر درخت در هر دو جهت اسکرول می‌شود و کلیک روی /32 فرم همان IP را باز می‌کند.</p>`;
 }
 
+function sheetSearchTarget(query, selected) {
+  const ip = ipv4ToInt(String(query || '').trim());
+  return ip !== null && selected && contains(selected, ip) ? Math.floor((ip - selected.start) / 256) : null;
+}
+
 function applySheetLiveSearch(query, jump=false) {
   const search=document.getElementById('sheetLiveSearch');
   const status=document.getElementById('sheetSearchCount');
   if(!search||!status)return;
-  const term=String(query||'').trim().toLocaleLowerCase();
-  const selected=parseCidr(state.sheetCidr);
-  const ip=/^(\\d{1,3}\\.){3}\\d{1,3}$/.test(term)?ipv4ToInt(term):null;
-  if(jump&&ip!==null&&selected&&contains(selected,ip)&&state.displayMode==='table') {
-    const required=Math.floor((ip-selected.start)/256)+1;
-    if(required>state.tableVisibleBlocks){
-      state.tableVisibleBlocks=required;
-      renderSheet();
-      const restored=document.getElementById('sheetLiveSearch');
-      if(restored){restored.value=query;applySheetLiveSearch(query,true);restored.focus();}
-      return;
-    }
+  const label=(fa,en)=>state.language==='fa'?fa:en;
+  state.sheetSearchQuery=String(query||'');
+  const term=state.sheetSearchQuery.trim().toLocaleLowerCase();
+  const selected=parseCidr(state.sheetCidr),ip=ipv4ToInt(term);
+  if(state.displayMode!=='table'){
+    status.textContent=label('برای جست‌وجو، جدول عمودی را انتخاب کنید','Select the vertical table to search');return;
+  }
+  const target=sheetSearchTarget(term,selected);
+  const extra=target!==null&&target>=state.tableVisibleBlocks?target:null;
+  if(extra!==state.sheetSearchExtraBlock){
+    renderSheet();
+    applySheetLiveSearch(query,jump);
+    document.getElementById('sheetLiveSearch')?.focus({preventScroll:true});
+    return;
   }
   const rows=[...page.querySelectorAll('.detail-block .vertical-subnet-table tbody tr')];
   let hits=0,first=null;
   for(const row of rows){
-    const match=!term||row.textContent.toLocaleLowerCase().includes(term);
-    row.hidden=Boolean(term)&&!match;
-    row.classList.toggle('sheet-search-hit',Boolean(term)&&match);
-    if(term&&match){hits++;first ||= row;}
+    // Never hide rows: /24 through /30 cells span them and must retain their geometry.
+    const match=Boolean(term)&&(ip!==null
+      ? row.querySelector('.map-ip-cell')?.dataset.ip===intToIpv4(ip)
+      : row.textContent.toLocaleLowerCase().includes(term));
+    row.classList.toggle('sheet-search-hit',match);
+    if(match){hits++;first ||= row;}
   }
-  status.textContent=!term?'برای جست‌وجو تایپ کنید':hits?`${hits} ردیف یافت شد`:'در جدول‌های نمایش‌داده‌شده نتیجه‌ای نیست';
+  status.textContent=!term?label('برای جست‌وجو تایپ کنید','Type to search')
+    :ip!==null&&target===null?label('IP خارج از رنج انتخاب‌شده است','IP is outside the selected range')
+    :hits?label(`${hits} ردیف در جدول‌های نمایش‌داده‌شده مشخص شد`,`${hits} matching rows in displayed tables`)
+    :label('در جدول‌های نمایش‌داده‌شده نتیجه‌ای نیست','No match in displayed tables');
   if(jump&&first)first.scrollIntoView({block:'center'});
 }
 
@@ -1147,12 +1162,20 @@ function renderSheet() {
   const relevant = prefixesIn(selected.start, selected.end);
   const hostCount = [...hosts.keys()].filter((ip) => contains(selected, ip)).length;
   const onlineCount = [...pings.values()].filter((item) => contains(selected, item.ip) && item.online).length;
-  if (state.tableScopeCidr !== selected.cidr) {
-    state.tableScopeCidr = selected.cidr;
+  const searchScope = JSON.stringify([space.id, selected.cidr]);
+  if (state.tableScopeCidr !== searchScope) {
+    state.tableScopeCidr = searchScope;
     state.tableVisibleBlocks = visibleTableCount(blockCount, 8);
   }
+  if (state.sheetSearchScope !== searchScope) {
+    state.sheetSearchScope = searchScope;
+    state.sheetSearchQuery = "";
+  }
   const visibleBlockCount = state.displayMode === "table" ? Math.min(blockCount, state.tableVisibleBlocks) : blockCount;
-  const detailTables = (mode, count = blockCount) => Array.from({ length: count }, (_, index) => {
+  const targetBlock = state.displayMode === "table" ? sheetSearchTarget(state.sheetSearchQuery, selected) : null;
+  state.sheetSearchExtraBlock = targetBlock !== null && targetBlock >= visibleBlockCount ? targetBlock : null;
+  const tableIndexes = visibleTableIndexes(blockCount, visibleBlockCount, state.sheetSearchExtraBlock);
+  const detailTables = (mode, count = blockCount) => (mode === "table" ? tableIndexes : visibleTableIndexes(blockCount, count)).map(index => {
     const sheet = parseCidr(`${intToIpv4(selected.start + index * 256)}/24`);
     const content = mode === "table" ? renderVerticalTable(sheet) : renderIpGrid(sheet);
     return `<section class="panel detail-block"><div class="section-title"><div><h3 class="ltr mono">${escapeHtml(sheet.cidr)}</h3><span class="subtitle">IP 0–255 — جدول ${formatNumber(index + 1)} از ${formatNumber(blockCount)}</span></div>${canWrite() ? `<button class="btn sm edit-exact-prefix" data-cidr="${escapeHtml(sheet.cidr)}">ثبت / ویرایش مشخصات /24</button>` : ""}</div><div class="ip-wrap">${content}</div></section>`;
@@ -1160,7 +1183,7 @@ function renderSheet() {
   const blocks = state.displayMode === "tree"
     ? `<section class="panel detail-block"><div class="ip-wrap">${renderTreeView(selected)}</div></section>`
     : state.displayMode === "table"
-      ? `${detailTables("table", visibleBlockCount)}${visibleBlockCount < blockCount ? `<section class="panel table-load-more"><div><b>${formatNumber(visibleBlockCount)} از ${formatNumber(blockCount)} جدول /24 نمایش داده شده</b><span>جدول‌های بعدی برای جلوگیری از کندشدن مرورگر مرحله‌ای اضافه می‌شوند.</span></div><button id="loadMoreTables" class="btn primary">نمایش ${formatNumber(Math.min(8, blockCount - visibleBlockCount))} جدول بعدی</button></section>` : ""}`
+      ? `${detailTables("table", visibleBlockCount)}${visibleBlockCount < blockCount ? `<section class="panel table-load-more"><div><b>${formatNumber(tableIndexes.length)} از ${formatNumber(blockCount)} جدول /24 نمایش داده شده</b><span>جدول‌های بعدی برای جلوگیری از کندشدن مرورگر مرحله‌ای اضافه می‌شوند.</span></div><button id="loadMoreTables" class="btn primary">نمایش ${formatNumber(Math.min(8, blockCount - visibleBlockCount))} جدول بعدی</button></section>` : ""}`
     : selected.prefix < 23
       ? `<section class="panel detail-block"><div class="section-title"><div><h3>زیرشبکه‌های /24</h3><span class="subtitle">برای مشاهده IPها یک شبکه را باز کنید.</span></div></div><div class="ip-wrap">${renderSubnetSelector(selected)}</div></section>`
       : detailTables("classic");
@@ -1185,7 +1208,7 @@ function renderSheet() {
   page.innerHTML = `<section class="sheet-banner" style="--sheet-color:${escapeHtml(sheetColor)}"><div class="sheet-color"></div><div class="sheet-main"><div class="sheet-title"><button id="overviewBack" class="back">← نمای رنج اصلی</button><div><div class="subtitle">رنج انتخاب‌شده</div><h2 class="ltr mono">${escapeHtml(selected.cidr)}</h2><p>${escapeHtml(space.companyName)} ← ${escapeHtml(space.name)} — ${formatNumber(blockCount)} جدول /24</p></div><div class="sheet-context"><i></i><div><span>${contextIsExact ? "مشخصات همین رنج" : `رنج ثبت‌شدهٔ والد /${contextInfo.prefix}`}</span><b>${escapeHtml(contextTitle)}</b><small class="mono ltr">${escapeHtml(contextInfo.cidr)}</small><em>${escapeHtml(contextDescription)}</em></div></div></div><div class="util"><div><b>${formatNumber(hostCount)}</b><div class="subtitle">IP ثبت‌شده</div></div><div class="ring" style="--p:${Math.round(hostCount / Math.max(1, usable) * 100)}" data-value="${formatNumber(Math.round(hostCount / Math.max(1, usable) * 100))}٪"></div></div><div class="sheet-nav"><button class="btn sm" id="prevSheet" ${selectionIndex <= 0 ? "disabled" : ""}>قبلی</button><select id="sheetSelect">${options}</select><button class="btn sm" id="nextSheet" ${selectionIndex >= selectionCount - 1 ? "disabled" : ""}>بعدی</button></div></div></section>
     <section class="panel view-controls"><div class="toolbar"><div class="toolgroup"><b>حالت نمایش</b><div class="segmented"><button class="display-mode ${state.displayMode === "classic" ? "active" : ""}" data-mode="classic">نمای تصویری</button><button class="display-mode ${state.displayMode === "table" ? "active" : ""}" data-mode="table">جدول عمودی</button><button class="display-mode ${state.displayMode === "tree" ? "active" : ""}" data-mode="tree">نمای درختی</button></div>${canWrite() && selected.prefix === 24 ? `<button class="btn" id="scanButton" ${state.scanning ? "disabled" : ""}>${state.scanning ? "در حال پینگ…" : "پینگ مجدد"}</button>` : ""}</div><span class="mode-note">در جدول عمودی، هر سطر یک IP است و گروه‌های /30 تا /24 در ستون‌های کنار آن قرار دارند.</span>${canWrite() ? `<button type="button" class="btn sm" id="sheetPortableImport">Import</button>` : ""}</div></section>
     <div class="ipam-inheritance-control">${inheritedColorToggleHtml()}<small>خاموش: فقط رنگ اختصاصی هر زیرSubnet نمایش داده می‌شود؛ رنگ‌های ذخیره‌شده حذف نمی‌شوند.</small></div>
-    <div class="sheet-search-bar"><label for="sheetLiveSearch">جست‌وجو در جدول</label><input type="search" id="sheetLiveSearch" autocomplete="off" placeholder="IP، Hostname، نام Subnet…" aria-describedby="sheetSearchCount"><small id="sheetSearchCount" aria-live="polite">برای جست‌وجو تایپ کنید</small></div>
+    <div class="sheet-search-bar"><label for="sheetLiveSearch">جست‌وجو در جدول</label><input type="search" id="sheetLiveSearch" value="${escapeHtml(state.sheetSearchQuery)}" ${state.displayMode === "table" ? "" : "disabled"} autocomplete="off" placeholder="IP، Hostname، نام Subnet…" aria-describedby="sheetSearchCount"><small id="sheetSearchCount" aria-live="polite">برای جست‌وجو تایپ کنید</small></div>
     <div class="detail-stack">${blocks}</div>
     <div class="lower-grid"><section class="panel"><div class="section-title"><h3>رنج‌های مرتبط</h3><span class="subtitle">${formatNumber(relevant.length)} رنج</span></div><div class="range-list">${rangeRows || `<div class="empty-state">برای این محدوده رنجی تعریف نشده است.</div>`}</div></section><section class="panel"><div class="section-title"><h3>خلاصه</h3></div><div class="summary-list"><div class="summary-item"><span>تعداد جدول /24</span><b>${formatNumber(blockCount)}</b></div><div class="summary-item"><span>IP ثبت‌شده</span><b>${formatNumber(hostCount)}</b></div><div class="summary-item"><span>پاسخ پینگ</span><b>${formatNumber(onlineCount)}</b></div><div class="summary-item"><span>رنج مرتبط</span><b>${formatNumber(relevant.length)}</b></div></div></section></div>`;
   attachInheritedColorToggle(renderSheet);
@@ -1230,6 +1253,7 @@ function renderSheet() {
   page.querySelectorAll(".ping-dot.connectable,.table-connect-button").forEach((node) => node.addEventListener("click", (event) => { event.stopPropagation(); openToolMenu(event, node.dataset.ip); }));
   attachPrefixEditHandlers();
   attachPrefixDeleteHandlers();
+  applySheetLiveSearch(state.sheetSearchQuery);
   scheduleIpamViewportSync();
 }
 

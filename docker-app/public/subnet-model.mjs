@@ -17,6 +17,15 @@ export function visibleTableCount(total, requested = 8) {
   return Math.min(count, Math.max(1, Number(requested) || 8));
 }
 
+// Preserve contiguous lazy-loaded tables and add at most one exact-IP destination.
+// A far /16 jump must not materialize every intervening /24.
+export function visibleTableIndexes(total, requested = 8, target = null) {
+  const count = visibleTableCount(total, requested);
+  const indexes = Array.from({ length: count }, (_, index) => index);
+  if (Number.isInteger(target) && target >= count && target < total) indexes.push(target);
+  return indexes;
+}
+
 export function viewportMapHeight(viewportHeight, elementTop, { minimum = 420, bottomGap = 24 } = {}) {
   const height = Number(viewportHeight) || 0;
   const top = Math.max(0, Number(elementTop) || 0);
