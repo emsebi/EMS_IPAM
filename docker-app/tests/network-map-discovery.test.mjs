@@ -10,6 +10,7 @@ import {createModule} from '../../modules/network-map/backend/index.mjs';
 import {redactConfig,parseCisco,parseCiscoBundles} from '../../modules/network-map/discovery/device-parsers.mjs';
 import {settingsInput,impact,traceMac,traceSavedIp} from '../../modules/network-map/backend/model.mjs';
 import {assertManualLinks,assertManualNodes} from '../../modules/network-map/tests/manual-links-check.mjs';
+import {assertManualAssociations} from '../../modules/network-map/tests/manual-association-check.mjs';
 import {assertSavedBundleReads} from '../../modules/network-map/tests/saved-bundle-check.mjs';
 
 const moduleDir=fileURLToPath(new URL('../../modules/network-map/',import.meta.url));
@@ -224,5 +225,12 @@ test('explicit synthetic refresh archives manual links and retains them while an
   const returned=await scan();assert.equal(returned.topology.links.find(l=>l.id===created.id).state,'unknown');
   assert.deepEqual(returned.layout,{positions:{'192.0.2.10':{x:150,y:180}},background:''});
   assert.equal(returned.topology.manualRevision,1);assert.equal(f.getCollects(),7);assert.equal(f.getProbes(),0);
+ }finally{await f.close();}
+});
+
+ test('explicit manual associations preserve discovery, layout, archives and company/role isolation',async()=>{
+ const f=await fixture();try{
+  await assertManualAssociations({pool:f.pool,call:f.call});
+  assert.equal(f.getCollects(),0);assert.equal(f.getProbes(),0);
  }finally{await f.close();}
 });

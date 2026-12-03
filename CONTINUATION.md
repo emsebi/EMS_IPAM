@@ -1,3 +1,15 @@
+# Explicit manual / saved-discovery device association — 2026-12-03
+
+Continue #93 from 12ab047880d33ba7d755a89a68831a4af9f551eb; its CI is green. Fresh main remains 78848c96ab11b686310658d7af03d129556daf74 (screenshot-only skip-ci child of green 53a696d). #100 1fbc40d, #99 c16fb00 and #97 496d722 are unchanged and green; do not repeat their CI/rehearsals. #89, #66 and both acceptance contracts remain binding; all open rows remain active.
+
+Network Map 0.2.0-lab.8 lets an administrator explicitly associate a manual record with one collected device ID in this Company. Preview is read-only and Save confirms the change. The association enables cable endpoint comparison without merging either record, changing the drawing/layout or inventing MAC/forwarding evidence. Missing/ambiguous targets suspend comparison, references survive absence, and clearing removes the association without deleting cables. Name/IP equality and uncollected peers never associate automatically. Existing old clients omitting the new field preserve it; revision, company, role and duplicate-target checks remain server-enforced. The UI shows saved source/time, both record directions and bilingual preview. These IDs identify saved device records, not verified physical hardware after replacement; graph consolidation remains open.
+
+Twenty-one focused local model/discovery/API tests passed, including the shared native PostgreSQL contract for association lifecycle, stale/forbidden/foreign/duplicate rejection and preservation of layout/discovery/cables/settings/archives. New actual browser coverage exercises Persian/English preview/cancel, narrow layout, confirmed save/reload/open associated device, comparison and unlink. Local Chromium/Docker are unavailable; verify exact published SHA, full CI and real screenshots in #89/#93 before claiming those gates.
+
+No deployment or current deployed SHA verification. Direct usable VM access is not established; operational app-only adapter, durable installed-config/mount/Compose lifecycle and retained frozen-module compatibility remain blockers. Historical mixed source 613c217 excludes this candidate. lab-deploy/updater remains prohibited. No RADIUS code/config/database/schema/users/NAS/secrets/credentials/container/image/migration/restart/redeploy changes or new real test; no real network/device contact or Config Push. Core runtime/permissions/schema, Dark Mode CSS and data remain unchanged. Keep draft/PARTIAL, not ready-for-test/stable/DONE. Next: protected app-only installation blocker and independent scoped View/Edit and remaining #89 features. Work executes; Chat handles decisions/feedback; GitHub/#89 owns status.
+
+---
+
 # Review manual/discovered cable endpoint mismatches — 2026-12-03
 
 Continue #93 from ccb8df8896d89e554b2e3350b57e08a232ad55e6 (green CI 46932181572/46932984097). Fresh main is 78848c96ab11b686310658d7af03d129556daf74; #99 c16fb00 and #97 496d722 retain green CI without reruns. Read #89, #66 and both acceptance contracts; all rows remain active.

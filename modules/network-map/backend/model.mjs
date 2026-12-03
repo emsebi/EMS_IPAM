@@ -132,6 +132,14 @@ function samePortPair(a,b) {
   return (a.source===b.source&&a.target===b.target&&normalizePort(a.sourcePort)===normalizePort(b.sourcePort)&&normalizePort(a.targetPort)===normalizePort(b.targetPort))
     ||(a.source===b.target&&a.target===b.source&&normalizePort(a.sourcePort)===normalizePort(b.targetPort)&&normalizePort(a.targetPort)===normalizePort(b.sourcePort));
 }
+export const collectedNode=n=>n&&n.origin!=='manual'&&!n.id.startsWith('peer:')&&Number.isFinite(Date.parse(n.collectedAt));
+export function manualAssociationInput(target,topology,id,previous='') {
+  if(!target)return '';
+  // Only an explicit saved identity in this company is eligible, never a name/IP guess.
+  if(target!==previous&&!topology.nodes.some(n=>n.id===target&&collectedNode(n)))throw fail('Collected device is absent from this company map.',404);
+  if((topology.manualNodes||[]).some(n=>n.id!==id&&n.discoveredNodeId===target))throw fail('Collected device already has a manual association.',409);
+  return target;
+}
 export function withManualLinks(topology) {
   if(!Array.isArray(topology.manualLinks))return topology;
   const ids=new Set(topology.nodes.map(n=>n.id));
@@ -139,6 +147,14 @@ export function withManualLinks(topology) {
     const matches=topology.manualLinks.filter(m=>samePortPair(l,m)).map(m=>m.id);
     return matches.length?{...l,manualRecordIds:matches}:l;
   });
+  // Associations affect comparison only. Keep both records, drawing endpoints,
+  // positions and forwarding evidence separate; no manual assertion creates a path.
+  const manualNodes=topology.manualNodes||[];
+  const association=id=>manualNodes.find(n=>n.id===id)?.discoveredNodeId;
+  const available=id=>topology.nodes.some(n=>n.id===id&&collectedNode(n))&&manualNodes.filter(n=>n.discoveredNodeId===id).length===1;
+  const missingAssociations=l=>[l.source,l.target].map(association).filter(id=>id&&!available(id));
+  const resolve=l=>({...l,source:association(l.source)||l.source,target:association(l.target)||l.target});
+  const comparable=l=>missingAssociations(l).length===0;
   // Compare saved endpoint identities, never IP/name aliases or inferred LAG members.
   // A mismatch is a documentation review item, not proof of a wiring fault.
   const knownPort=raw=>{const port=normalizePort(raw);return port&&!['?','unknown','—','-'].includes(port.toLowerCase())?port:null;};
@@ -148,22 +164,26 @@ export function withManualLinks(topology) {
     node===other&&knownPort(port)&&knownPort(port)===knownPort(otherPort)
     &&(peer!==otherPeer||(knownPort(peerPort)&&knownPort(otherPeerPort)&&knownPort(peerPort)!==knownPort(otherPeerPort)))));
   const byEndpoint=new Map();
-  for(const l of [...discovered,...topology.manualLinks])for(const key of endpoints(l)){
+  for(const l of [...discovered,...topology.manualLinks].filter(comparable))for(const key of endpoints(resolve(l))){
     if(!byEndpoint.has(key))byEndpoint.set(key,new Set());byEndpoint.get(key).add(l);
   }
   const manualLinkChecks=topology.manualLinks.map(m=>({
     manualId:m.id,
-    matchingLinkIds:discovered.filter(l=>l.manualRecordIds?.includes(m.id)).map(l=>l.id),
-    conflictingLinkIds:[...new Set(endpoints(m).flatMap(key=>[...(byEndpoint.get(key)||[])]))]
-      .filter(l=>l.id!==m.id&&!samePortPair(l,m)&&disagrees(l,m)).map(l=>l.id),
+    matchingLinkIds:comparable(m)?discovered.filter(l=>samePortPair(l,resolve(m))).map(l=>l.id):[],
+    conflictingLinkIds:comparable(m)?[...new Set(endpoints(resolve(m)).flatMap(key=>[...(byEndpoint.get(key)||[])]))]
+      .filter(l=>l.id!==m.id&&!samePortPair(resolve(l),resolve(m))&&disagrees(resolve(l),resolve(m))).map(l=>l.id):[],
     missingNodeIds:[m.source,m.target].filter(id=>!ids.has(id)),
+    ...([m.source,m.target].some(association)?{
+      associations:[m.source,m.target].filter(association).map(id=>({manualId:id,discoveredId:association(id)})),
+      unavailableAssociationIds:[...new Set(missingAssociations(m))],
+    }:{}),
   }));
   const visible=topology.manualLinks.filter(l=>ids.has(l.source)&&ids.has(l.target)&&!discovered.some(d=>samePortPair(d,l)));
   return {...topology,manualLinkChecks,links:[...discovered,...visible.map(l=>({...l,
     origin:'manual',protocol:'MANUAL',confidence:'manual',state:'unknown',observedAt:null}))]};
 }
 export function manualNodeInput(body) {
-  if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['revision','name','address','deviceKind','model','notes','portNames','location'].includes(k)))throw fail('Invalid manual device fields.');
+  if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['revision','name','address','deviceKind','model','notes','portNames','location','discoveredNodeId'].includes(k)))throw fail('Invalid manual device fields.');
   const value=(key,max,required=false)=>{
     const v=body[key]??'';
     if(typeof v!=='string'||v.length>max||/[\x00-\x1f\x7f]/.test(v)||required&&!v.trim())throw fail('Invalid manual device '+key+'.');
@@ -181,7 +201,8 @@ export function manualNodeInput(body) {
     if(!port||seen.has(port.toLowerCase()))throw fail('Duplicate or invalid manual port name.');
     seen.add(port.toLowerCase());portNames.push(port);
   }
-  return {name,address:ip,deviceKind,model:value('model',160),notes:value('notes',500),location:value('location',160),portNames};
+  return {name,address:ip,deviceKind,model:value('model',160),notes:value('notes',500),location:value('location',160),portNames,
+    ...(body.discoveredNodeId===undefined?{}:{discoveredNodeId:value('discoveredNodeId',100)})};
 }
 export function manualLinkInput(body,topology,id='') {
   if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['revision','source','target','sourcePort','targetPort','label'].includes(k)))throw fail('Invalid manual link fields.');

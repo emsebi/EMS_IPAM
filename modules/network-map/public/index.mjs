@@ -123,8 +123,15 @@ export function createUi(ctx) {
   }
   const manualKinds=['router','firewall','switch','unmanaged-switch','ap','radio','server','pc','camera','printer','other'];
   const kindLabel=k=>({router:L('Router','روتر'),firewall:L('Firewall','فایروال'),switch:L('Managed switch','سوئیچ مدیریتی'),'unmanaged-switch':L('Unmanaged switch','سوئیچ غیرمدیریتی'),ap:L('Access point','اکسس پوینت'),radio:L('Radio','رادیو'),server:L('Server','سرور'),pc:L('Computer','کامپیوتر'),camera:L('Camera','دوربین'),printer:L('Printer','پرینتر'),other:L('Other','سایر')})[k]||k;
+  const collectedNode=n=>n.origin!=='manual'&&!n.id.startsWith('peer:')&&Number.isFinite(Date.parse(n.collectedAt));
+  function associationHtml(id){
+    if(!id)return `<p>${L('No association. Name or IP equality never associates devices automatically.','بدون ارتباط؛ برابری نام یا IP تجهیزات را خودکار مرتبط نمی‌کند.')}</p>`;
+    const target=topology.nodes.find(n=>n.id===id&&collectedNode(n));
+    return `<div class="nm-reconcile"><b>${L('Explicit device association','ارتباط صریح هویت تجهیز')}</b><p>${esc(target?.name||L('Collected device absent','تجهیز کشف‌شده غایب است'))} · <span dir="ltr">${esc(target?.address||id)}</span></p><small>${L('Saved device ID','شناسه تجهیز ذخیره‌شده')}: ${esc(id)}</small>${target?`<small>${esc(statusLabel(status(target)))} · ${L('Collected','دریافت اطلاعات')}: ${esc(when(target.collectedAt))}${stale(target)?' · '+L('Old observation','مشاهدهٔ قدیمی'):''}</small>`:`<p>${L('Association retained; cable comparison is unavailable until this identity returns.','ارتباط حفظ شده؛ تا بازگشت این هویت، مقایسه کابل در دسترس نیست.')}</p>`}<p>${L('Used for cable comparison only. Both records and their layout remain separate; this is not live verification or a MAC path.','فقط برای مقایسه کابل؛ هر دو رکورد و چیدمان آن‌ها جدا حفظ می‌شوند. تأیید زنده یا مسیر MAC نیست.')}</p></div>`;
+  }
   function manualNodeDialog(editId=''){
     const d=page.querySelector('#nmNodeDialog'),items=topology.manualNodes||[],n=items.find(n=>n.id===editId),revision=topology.manualRevision||0;
+    const targets=topology.nodes.filter(collectedNode),association=n?.discoveredNodeId||'';
     d.innerHTML=`<form id="nmNodeForm"><h3>${L('Manual devices','تجهیزات دستی')}</h3><p class="nm-muted">${L('No credentials or management IP required. These devices are documented, not monitored.','بدون رمز یا IP مدیریتی؛ این تجهیزات فقط مستندسازی می‌شوند.')}</p><div class="nm-form-grid">
       ${field(L('Name','نام'),input('nmNodeName',n?.name,'text','required maxlength="160"'))}
       ${field(L('Type','نوع تجهیز'),`<select id="nmNodeKind">${manualKinds.map(k=>`<option value="${k}" ${k===(n?.deviceKind||'unmanaged-switch')?'selected':''}>${esc(kindLabel(k))}</option>`).join('')}</select>`)}
@@ -133,15 +140,20 @@ export function createUi(ctx) {
       ${field(L('Location / rack — optional','محل / رک — اختیاری'),input('nmNodeLocation',n?.location,'text','maxlength="160"'))}
       ${field(L('Notes — optional','توضیحات — اختیاری'),input('nmNodeNotes',n?.notes,'text','maxlength="500"'))}
       ${field(L('Port names — one per line (optional)','نام پورت‌ها — هر خط یک پورت (اختیاری)'),`<textarea id="nmNodePorts" rows="5" maxlength="21000" dir="ltr" placeholder="Port 1&#10;Port 2&#10;SFP1">${esc((n?.portNames||[]).join('\n'))}</textarea>`)}
-      <p class="nm-muted">${L('Documented ports only; cable records remain intact when port names change.','پورت‌های مستندشده؛ با تغییر نام پورت‌ها، کابل‌های ثبت‌شده حذف نمی‌شوند.')}</p></div>
+      <p class="nm-muted">${L('Documented ports only; cable records remain intact when port names change.','پورت‌های مستندشده؛ با تغییر نام پورت‌ها، کابل‌های ثبت‌شده حذف نمی‌شوند.')}</p>
+      ${field(L('Associate with saved discovery — optional','ارتباط با Discovery ذخیره‌شده — اختیاری'),`<select id="nmNodeAssociation"><option value="">${L('No association / remove association','بدون ارتباط / حذف ارتباط')}</option>${association&&!targets.some(t=>t.id===association)?`<option value="${esc(association)}" selected>${L('Absent','غایب')} · ${esc(association)}</option>`:''}${targets.map(t=>`<option value="${esc(t.id)}" ${t.id===association?'selected':''}>${esc(t.name)} · ${esc(t.address||t.id)}</option>`).join('')}</select>`)}</div>
+      <div id="nmAssociationPreview" aria-live="polite">${associationHtml(association)}</div>
       <div class="nm-actions"><button class="btn primary" type="submit">${L('Save device','ذخیره تجهیز')}</button><button class="btn" type="button" id="nmNodeReload">${L('Reload saved devices','بارگذاری مجدد تجهیزات')}</button><button class="btn" type="button" id="nmNodeNew">${L('New device','تجهیز جدید')}</button><button class="btn" type="button" id="nmNodeClose">${L('Close','بستن')}</button></div></form>
       <p role="alert" id="nmNodeError"></p><div class="nm-manual-list">${items.map(x=>`<article class="panel"><b>${esc(x.name)}</b><p>${esc(kindLabel(x.deviceKind))} · ${esc(x.address||'—')}</p><div class="nm-actions"><button class="btn sm" data-node-edit="${esc(x.id)}">${L('Edit','ویرایش')}</button><button class="btn sm" data-node-delete="${esc(x.id)}">${L('Delete','حذف')}</button></div></article>`).join('')}</div>`;
     const token=generation,c=company;
     const accept=data=>{if(token!==generation||company!==c||!active())return false;topology=data.topology;trace=null;ipTrace=null;traceSequence++;impactResult=null;selected='';selectedLink='';highlightLinks.clear();highlightNodes.clear();d.close();render();return true;};
     listen('#nmNodeClose','click',()=>d.close());listen('#nmNodeNew','click',()=>manualNodeDialog());
+    listen('#nmNodeAssociation','change',e=>{d.querySelector('#nmAssociationPreview').innerHTML=associationHtml(e.target.value);});
     listen('#nmNodeReload','click',async()=>{const data=await api('/state');if(accept(data))manualNodeDialog(editId);});
     listen('#nmNodeForm','submit',async e=>{e.preventDefault();const v=id=>d.querySelector('#'+id).value;try{
-      const data=await api('/manual-nodes'+(n?'/'+n.id.slice(12):''),n?'PUT':'POST',{revision,name:v('nmNodeName'),deviceKind:v('nmNodeKind'),address:v('nmNodeAddress'),model:v('nmNodeModel'),notes:v('nmNodeNotes'),location:v('nmNodeLocation'),portNames:v('nmNodePorts').split(/\r?\n/).map(s=>s.trim()).filter(Boolean)});
+      const discoveredNodeId=v('nmNodeAssociation');
+      if(discoveredNodeId!==association&&!window.confirm(L('Save this explicit association change? It changes cable comparisons, not discovery or forwarding evidence.','تغییر صریح این ارتباط ذخیره شود؟ فقط مقایسه کابل تغییر می‌کند، نه Discovery یا شواهد عبور ترافیک.')))return;
+      const data=await api('/manual-nodes'+(n?'/'+n.id.slice(12):''),n?'PUT':'POST',{revision,name:v('nmNodeName'),deviceKind:v('nmNodeKind'),address:v('nmNodeAddress'),model:v('nmNodeModel'),notes:v('nmNodeNotes'),location:v('nmNodeLocation'),discoveredNodeId,portNames:v('nmNodePorts').split(/\r?\n/).map(s=>s.trim()).filter(Boolean)});
       if(accept(data)){selected=data.id;renderDetail();drawGraph();manualNodeDialog();}
     }catch(error){if(token===generation&&active())d.querySelector('#nmNodeError').textContent=error.message;}});
     d.querySelectorAll('[data-node-edit]').forEach(b=>b.addEventListener('click',()=>manualNodeDialog(b.dataset.nodeEdit)));
@@ -179,6 +191,8 @@ export function createUi(ctx) {
       return `<li><span>${esc(endpointName(l.source))} (${esc(l.sourcePort||'?')}) ↔ ${esc(endpointName(l.target))} (${esc(l.targetPort||'?')})</span><small>${esc(origin)}</small></li>`;
     };
     return `<section class="nm-reconcile" data-reconcile-id="${esc(id)}">${check.missingNodeIds.length?`<p>${L('Endpoint absent; record retained','تجهیز غایب؛ رکورد حفظ شده')}</p>`:''}
+      ${check.associations?.length?`<p>${L('Comparison uses explicit device associations:','مقایسه بر اساس ارتباط صریح تجهیزات:')} ${check.associations.map(a=>esc(endpointName(a.manualId))+' → '+esc(endpointName(a.discoveredId))).join(' · ')}</p>`:''}
+      ${check.unavailableAssociationIds?.length?`<p>${L('Associated identity unavailable; no cable comparison.','هویت مرتبط در دسترس نیست؛ مقایسه کابل انجام نمی‌شود.')}</p>`:''}
       ${check.matchingLinkIds.length?`<p>${L('Same pair in saved discovery; not a new verification.','همان دو سر در Discovery ذخیره‌شده؛ تأیید جدید نیست.')}</p><ul>${check.matchingLinkIds.map(describe).join('')}</ul>`:''}
       ${check.conflictingLinkIds.length?`<p class="nm-notice"><b>${L('Different recorded peer on the same port','مقصد ثبت‌شدهٔ متفاوت برای همان پورت')}</b></p><ul>${check.conflictingLinkIds.map(describe).join('')}</ul><p>${L('Review the records and their dates. Nothing is merged or deleted automatically; this does not establish a live fault.','ثبت‌ها و تاریخ آن‌ها را بررسی کنید. ادغام یا حذف خودکار انجام نمی‌شود؛ این اختلاف، خرابی زنده را ثابت نمی‌کند.')}</p><button class="btn sm" data-manual-review="${esc(id)}">${L('Highlight these records','برجسته کردن این ثبت‌ها')}</button>`:''}
     </section>`;
@@ -299,6 +313,11 @@ export function createUi(ctx) {
       el.innerHTML=`<div class="nm-detail-head"><div><h3>${esc(n.name)}</h3><code>${esc(n.address||'—')}</code></div></div><p class="nm-notice">${L('Manual record; not a live observation.','ثبت دستی؛ وضعیت زنده نیست.')}</p><dl class="nm-facts"><div><dt>${L('Type','نوع')}</dt><dd>${esc(kindLabel(n.deviceKind))}</dd></div><div><dt>${L('Model','مدل')}</dt><dd>${esc(n.model||'—')}</dd></div><div><dt>${L('Location / rack','محل / رک')}</dt><dd>${esc(n.location||'—')}</dd></div><div><dt>${L('Notes','توضیحات')}</dt><dd>${esc(n.notes||'—')}</dd></div></dl><button id="nmEditManualNode" class="btn">${L('Edit manual device','ویرایش تجهیز دستی')}</button><button id="nmManualNodeAddLink" class="btn" ${topology.nodes.length<2?'disabled':''}>${L('Add cable','افزودن کابل')}</button><h4>${L('Documented ports','پورت‌های مستندشده')} (${ports.length})</h4><div class="nm-manual-ports">${portGrid||`<p class="nm-muted">${L('Add port names when editing the device.','هنگام ویرایش تجهیز، نام پورت‌ها را اضافه کنید.')}</p>`}</div><h4>${L('Recorded cables','کابل‌های ثبت‌شده')} (${cables.length})</h4>
       <div class="nm-manual-ports">${cables.map(l=>{const from=l.source===n.id,peer=topology.nodes.find(p=>p.id===(from?l.target:l.source));return `<button class="nm-observation" data-manual-cable="${esc(l.id)}"><b dir="ltr">${esc(from?l.sourcePort:l.targetPort)} ↔ ${esc(from?l.targetPort:l.sourcePort)}</b><span>${esc(peer?.name||L('Absent device','تجهیز غایب'))}</span><small>${L('Recorded connection · not live evidence','اتصال ثبت‌شده؛ شواهد زنده نیست')}</small></button>`;}).join('')||`<p class="nm-muted">${L('No cables recorded for this device.','کابلی برای این تجهیز ثبت نشده است.')}</p>`}</div>`;
       listen('#nmEditManualNode','click',()=>manualNodeDialog(n.id));
+      if(n.discoveredNodeId){
+        const target=topology.nodes.find(t=>t.id===n.discoveredNodeId&&collectedNode(t));
+        el.insertAdjacentHTML('beforeend',associationHtml(n.discoveredNodeId)+(target?`<button class="btn sm" id="nmOpenAssociated">${L('Open associated saved device','نمایش تجهیز ذخیره‌شدهٔ مرتبط')}</button>`:''));
+        listen('#nmOpenAssociated','click',()=>{selected=target.id;selectedPort='';selectedLink='';impactResult=null;highlightLinks.clear();highlightNodes=new Set([n.id,target.id]);renderDetail();drawGraph();});
+      }
       listen('#nmManualNodeAddLink','click',()=>manualLinkDialog());
       el.querySelectorAll('[data-recorded-port]').forEach(button=>button.addEventListener('click',()=>{
         const assigned=cables.filter(l=>localPort(l)===button.dataset.recordedPort);
@@ -320,6 +339,11 @@ export function createUi(ctx) {
       <div class="nm-capabilities">${Object.entries(features).map(([key,f])=>`<article class="${f.enabled===true?'enabled':f.enabled===false?'disabled':'unknown'}" title="${esc((f.source||'')+' · '+L('Supported: ','پشتیبانی: ')+(f.supported||'unknown'))}"><b>${esc(key)}</b><span>${f.enabled===true?L('Enabled','فعال'):f.enabled===false?L('Not configured','تنظیم نشده'):L('Unknown','نامشخص')}</span></article>`).join('')}</div>
       <div class="nm-port-head"><h4>${L('Switch ports','پورت‌های سوئیچ')}</h4><span>${(n.ports||[]).filter(p=>p.status==='up').length} / ${(n.ports||[]).length} ${L('up','متصل')}</span></div>
       <div class="nm-port-grid" dir="ltr">${(n.ports||[]).map(p=>`<button class="nm-port ${esc(p.status)} ${selectedPort===p.name?'chosen':''}" data-port="${esc(p.name)}" title="${esc(p.name+' · '+p.status+' · '+p.mode+' · VLAN '+(p.vlan||'?'))}"><span>${esc(p.name.replace(/^[A-Za-z-]+/,''))}</span><small>${p.mode==='trunk'?'T':p.mode==='access'?'A':'?'}</small></button>`).join('')||`<p>${L('No port data collected.','اطلاعات پورت دریافت نشده است.')}</p>`}</div><div id="nmPortDetail"></div>`;
+    const associated=(topology.manualNodes||[]).filter(m=>m.discoveredNodeId===n.id);
+    if(associated.length){
+      el.insertAdjacentHTML('beforeend',`<h4>${L('Associated manual records','رکوردهای دستی مرتبط')}</h4>${associated.map(m=>`<button class="btn sm" data-associated-manual="${esc(m.id)}">${esc(m.name)} · ${L('Review / edit association','بررسی / ویرایش ارتباط')}</button>`).join('')}`);
+      el.querySelectorAll('[data-associated-manual]').forEach(b=>b.addEventListener('click',()=>manualNodeDialog(b.dataset.associatedManual)));
+    }
     listen('#nmConnect','click',e=>openToolMenu(e,n.address,[{type:'SSH',port:settings.port},{type:'MIK',port:8291}],{}));
     listen('#nmDeviceRefresh','click',()=>startScan(n.id));
     listen('#nmDeviceImpact','click',async()=>{impactResult=await api('/impact?nodeId='+encodeURIComponent(n.id));highlightNodes=new Set(impactResult.affected);highlightLinks.clear();drawGraph();});

@@ -63,3 +63,37 @@ test('missing endpoints retain records and stale comparison IDs are recomputed a
   assert.deepEqual(withBundleEvidence(returned),returned);
   assert.deepEqual(withBundleEvidence({...returned,manualLinks:[]}).manualLinkChecks,[]);
 });
+
+test('explicit associations reconcile port evidence without merging records or creating forwarding paths',()=>{
+  const manualNodes=['a','b'].map(id=>({...node('manual-node:'+id),origin:'manual',discoveredNodeId:id}));
+  const topology={...map([cable('observed','a','Gi1','b','ether1',{state:'up',protocol:'LLDP',observedAt:'2020-01-01T00:00:00Z'})],
+    [cable('manual:1',manualNodes[0].id,'GigabitEthernet1',manualNodes[1].id,'ether1',{origin:'manual'})],
+    ['a','b'].map(id=>({...node(id),collectedAt:'2020-01-01T00:00:00Z'}))),manualNodes};
+  const before=structuredClone(topology),result=withBundleEvidence(topology);
+  assert.deepEqual(check(result,'manual:1').matchingLinkIds,['observed']);
+  assert.deepEqual(check(result,'manual:1').conflictingLinkIds,[]);
+  assert.equal(result.nodes.length,4);assert.equal(result.links.length,2,'association must not hide either documentation record');
+  assert.deepEqual(result.links[0],topology.links[0]);assert.equal(result.links[1].source,manualNodes[0].id);
+  assert.equal(result.links[1].state,'unknown');assert.equal(result.links[1].observedAt,null);
+  assert.deepEqual(result.manualNodes,manualNodes);assert.deepEqual(topology,before);
+  assert.deepEqual(withBundleEvidence(result),result);
+  const without={...result,manualNodes:manualNodes.map(({discoveredNodeId,...n})=>n)};
+  assert.deepEqual(impact(result,'a'),impact(without,'a'));
+  assert.deepEqual(traceMac(result,'02:00:00:00:00:01','a'),traceMac(without,'02:00:00:00:00:01','a'));
+  const mismatch=withBundleEvidence({...topology,links:[{...topology.links[0],targetPort:'ether2'}]});
+  assert.deepEqual(check(mismatch,'manual:1').conflictingLinkIds,['observed']);
+  assert.deepEqual(check(withBundleEvidence(without),'manual:1').matchingLinkIds,[]);
+});
+
+test('absent or ambiguous associated identities suspend comparison without guessing a same-address replacement',()=>{
+  const manualNodes=[{...node('manual-node:a'),origin:'manual',discoveredNodeId:'old'}];
+  const topology={...map([cable('new','new','Gi1','b','ether1')],
+    [cable('manual:1','manual-node:a','Gi1','b','ether1')],['new','b'].map(id=>({...node(id),collectedAt:'2020-01-01T00:00:00Z'}))),manualNodes};
+  const absent=withBundleEvidence(topology),review=check(absent,'manual:1');
+  assert.deepEqual(review.unavailableAssociationIds,['old']);assert.deepEqual(review.matchingLinkIds,[]);assert.deepEqual(review.conflictingLinkIds,[]);
+  assert.deepEqual(absent.manualNodes,manualNodes);
+  const returned=withBundleEvidence({...topology,nodes:[...topology.nodes,{...node('old'),collectedAt:'2020-01-01T00:00:00Z'}],links:[cable('old-cable','old','Gi1','b','ether1')]});
+  assert.deepEqual(check(returned,'manual:1').matchingLinkIds,['old-cable']);
+  const ambiguous=withBundleEvidence({...returned,manualNodes:[...manualNodes,{...manualNodes[0],id:'manual-node:duplicate'}]});
+  assert.deepEqual(check(ambiguous,'manual:1').unavailableAssociationIds,['old']);
+});

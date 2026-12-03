@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import {assertManualAssociationBrowser} from '../../modules/network-map/tests/manual-association-browser.mjs';
 
 const appDir = path.resolve(import.meta.dirname, '..');
 const port = process.env.EMS_TEST_PORT || '18191';
@@ -1130,6 +1131,9 @@ try {
   assert.ok(nodeWrites.every(p=>/^\/api\/network-map\/manual-(nodes|links)/.test(p)),'manual device flow must not scan, probe or change settings');
   check('Manual device cables show both ports and peer, highlight on selection, recover stale edits and persist without discovery; example is isolated');
   check('Cable drafts choose distinct endpoints, clear only changed-device ports, preserve saved edits and cancel without writes; documented-port suggestions persist');
+
+  await assertManualAssociationBrowser({page,api,outputDir});
+  check('Explicit device association previews in both languages, survives reload, compares saved cables and unlinks without merging records or discovery');
 
   const traceMutations=[];
   const traceRequest=req=>{if(req.url().includes('/api/network-map/')&&req.method()!=='GET')traceMutations.push(req.url());};
