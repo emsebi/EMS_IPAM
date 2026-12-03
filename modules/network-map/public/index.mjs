@@ -1,3 +1,5 @@
+import {savedSerial,associationReview} from './association.mjs';
+
 export function createUi(ctx) {
   const {state,page,request,escapeHtml:esc,toast,formatDateTime:date,openToolMenu}=ctx;
   const L=(en,fa)=>state.language==='fa'?fa:en;
@@ -124,10 +126,12 @@ export function createUi(ctx) {
   const manualKinds=['router','firewall','switch','unmanaged-switch','ap','radio','server','pc','camera','printer','other'];
   const kindLabel=k=>({router:L('Router','روتر'),firewall:L('Firewall','فایروال'),switch:L('Managed switch','سوئیچ مدیریتی'),'unmanaged-switch':L('Unmanaged switch','سوئیچ غیرمدیریتی'),ap:L('Access point','اکسس پوینت'),radio:L('Radio','رادیو'),server:L('Server','سرور'),pc:L('Computer','کامپیوتر'),camera:L('Camera','دوربین'),printer:L('Printer','پرینتر'),other:L('Other','سایر')})[k]||k;
   const collectedNode=n=>n.origin!=='manual'&&!n.id.startsWith('peer:')&&Number.isFinite(Date.parse(n.collectedAt));
-  function associationHtml(id){
+  const reviewLabel=status=>({reviewed:L('Saved serial matches the reviewed record','سریال ذخیره‌شده با رکورد بازبینی‌شده یکسان است'),'serial-changed':L('Serial changed — review required; cable comparison stopped','سریال تغییر کرده — بازبینی لازم است؛ مقایسه کابل متوقف شد'),unreviewed:L('Serial not reviewed — cable comparison stopped','سریال بازبینی نشده — مقایسه کابل متوقف شد'),'serial-unavailable':L('Saved serial unavailable — cable comparison stopped','سریال ذخیره‌شده ناموجود — مقایسه کابل متوقف شد'),absent:L('Associated device absent — cable comparison stopped','تجهیز مرتبط غایب — مقایسه کابل متوقف شد'),ambiguous:L('Ambiguous association — cable comparison stopped','ارتباط مبهم — مقایسه کابل متوقف شد')})[status]||status;
+  function associationHtml(id,manual={}){
     if(!id)return `<p>${L('No association. Name or IP equality never associates devices automatically.','بدون ارتباط؛ برابری نام یا IP تجهیزات را خودکار مرتبط نمی‌کند.')}</p>`;
     const target=topology.nodes.find(n=>n.id===id&&collectedNode(n));
-    return `<div class="nm-reconcile"><b>${L('Explicit device association','ارتباط صریح هویت تجهیز')}</b><p>${esc(target?.name||L('Collected device absent','تجهیز کشف‌شده غایب است'))} · <span dir="ltr">${esc(target?.address||id)}</span></p><small>${L('Saved device ID','شناسه تجهیز ذخیره‌شده')}: ${esc(id)}</small>${target?`<small>${esc(statusLabel(status(target)))} · ${L('Collected','دریافت اطلاعات')}: ${esc(when(target.collectedAt))}${stale(target)?' · '+L('Old observation','مشاهدهٔ قدیمی'):''}</small>`:`<p>${L('Association retained; cable comparison is unavailable until this identity returns.','ارتباط حفظ شده؛ تا بازگشت این هویت، مقایسه کابل در دسترس نیست.')}</p>`}<p>${L('Used for cable comparison only. Both records and their layout remain separate; this is not live verification or a MAC path.','فقط برای مقایسه کابل؛ هر دو رکورد و چیدمان آن‌ها جدا حفظ می‌شوند. تأیید زنده یا مسیر MAC نیست.')}</p></div>`;
+    const review=associationReview({...manual,discoveredNodeId:id,associationSerial:manual.discoveredNodeId===id?manual.associationSerial:''},topology);
+    return `<div class="nm-reconcile"><b>${L('Explicit device association','ارتباط صریح هویت تجهیز')}</b><p>${esc(target?.name||L('Collected device absent','تجهیز کشف‌شده غایب است'))} · <span dir="ltr">${esc(target?.address||id)}</span></p><small>${L('Saved device ID','شناسه تجهیز ذخیره‌شده')}: ${esc(id)}</small>${target?`<small>${esc(statusLabel(status(target)))} · ${L('Collected','دریافت اطلاعات')}: ${esc(when(target.collectedAt))}${stale(target)?' · '+L('Old observation','مشاهدهٔ قدیمی'):''}</small>`:`<p>${L('Association retained; cable comparison is unavailable until this identity returns.','ارتباط حفظ شده؛ تا بازگشت این هویت، مقایسه کابل در دسترس نیست.')}</p>`}<section data-association-state="${esc(review.status)}"><b>${esc(reviewLabel(review.status))}</b><p>${L('Previously reviewed serial','سریال بازبینی‌شدهٔ قبلی')}: <code>${esc(review.reviewedSerial||'—')}</code></p><p>${L('Current saved serial','سریال فعلی ذخیره‌شده')}: <code>${esc(review.observedSerial||'—')}</code></p><small>${L('Serials are saved observations, not live verification. Missing or unchanged serials cannot prove physical hardware identity.','سریال‌ها مشاهدات ذخیره‌شده‌اند، نه تأیید زنده. سریال ناموجود یا یکسان، هویت فیزیکی سخت‌افزار را اثبات نمی‌کند.')}</small></section><p>${L('Used for cable comparison only. Both records and their layout remain separate; this is not live verification or a MAC path.','فقط برای مقایسه کابل؛ هر دو رکورد و چیدمان آن‌ها جدا حفظ می‌شوند. تأیید زنده یا مسیر MAC نیست.')}</p></div>`;
   }
   function manualNodeDialog(editId=''){
     const d=page.querySelector('#nmNodeDialog'),items=topology.manualNodes||[],n=items.find(n=>n.id===editId),revision=topology.manualRevision||0;
@@ -142,18 +146,27 @@ export function createUi(ctx) {
       ${field(L('Port names — one per line (optional)','نام پورت‌ها — هر خط یک پورت (اختیاری)'),`<textarea id="nmNodePorts" rows="5" maxlength="21000" dir="ltr" placeholder="Port 1&#10;Port 2&#10;SFP1">${esc((n?.portNames||[]).join('\n'))}</textarea>`)}
       <p class="nm-muted">${L('Documented ports only; cable records remain intact when port names change.','پورت‌های مستندشده؛ با تغییر نام پورت‌ها، کابل‌های ثبت‌شده حذف نمی‌شوند.')}</p>
       ${field(L('Associate with saved discovery — optional','ارتباط با Discovery ذخیره‌شده — اختیاری'),`<select id="nmNodeAssociation"><option value="">${L('No association / remove association','بدون ارتباط / حذف ارتباط')}</option>${association&&!targets.some(t=>t.id===association)?`<option value="${esc(association)}" selected>${L('Absent','غایب')} · ${esc(association)}</option>`:''}${targets.map(t=>`<option value="${esc(t.id)}" ${t.id===association?'selected':''}>${esc(t.name)} · ${esc(t.address||t.id)}</option>`).join('')}</select>`)}</div>
-      <div id="nmAssociationPreview" aria-live="polite">${associationHtml(association)}</div>
+      <div id="nmAssociationPreview" aria-live="polite">${associationHtml(association,n)}</div>
+      <label id="nmSerialReviewLabel" hidden><input type="checkbox" id="nmSerialReview"> ${L('I reviewed the current saved serial; use it for this association.','سریال فعلی ذخیره‌شده را بازبینی کردم؛ برای این ارتباط استفاده شود.')}</label>
       <div class="nm-actions"><button class="btn primary" type="submit">${L('Save device','ذخیره تجهیز')}</button><button class="btn" type="button" id="nmNodeReload">${L('Reload saved devices','بارگذاری مجدد تجهیزات')}</button><button class="btn" type="button" id="nmNodeNew">${L('New device','تجهیز جدید')}</button><button class="btn" type="button" id="nmNodeClose">${L('Close','بستن')}</button></div></form>
       <p role="alert" id="nmNodeError"></p><div class="nm-manual-list">${items.map(x=>`<article class="panel"><b>${esc(x.name)}</b><p>${esc(kindLabel(x.deviceKind))} · ${esc(x.address||'—')}</p><div class="nm-actions"><button class="btn sm" data-node-edit="${esc(x.id)}">${L('Edit','ویرایش')}</button><button class="btn sm" data-node-delete="${esc(x.id)}">${L('Delete','حذف')}</button></div></article>`).join('')}</div>`;
     const token=generation,c=company;
     const accept=data=>{if(token!==generation||company!==c||!active())return false;topology=data.topology;trace=null;ipTrace=null;traceSequence++;impactResult=null;selected='';selectedLink='';highlightLinks.clear();highlightNodes.clear();d.close();render();return true;};
     listen('#nmNodeClose','click',()=>d.close());listen('#nmNodeNew','click',()=>manualNodeDialog());
-    listen('#nmNodeAssociation','change',e=>{d.querySelector('#nmAssociationPreview').innerHTML=associationHtml(e.target.value);});
+    const updateReview=()=>{const id=d.querySelector('#nmNodeAssociation').value,target=topology.nodes.find(t=>t.id===id&&collectedNode(t));
+      d.querySelector('#nmAssociationPreview').innerHTML=associationHtml(id,n);
+      const checkbox=d.querySelector('#nmSerialReview');checkbox.checked=false;
+      checkbox.disabled=!id||!savedSerial(target)||id!==association||associationReview(n||{},topology).status==='reviewed';
+      d.querySelector('#nmSerialReviewLabel').hidden=checkbox.disabled;
+    };
+    updateReview();listen('#nmNodeAssociation','change',updateReview);
     listen('#nmNodeReload','click',async()=>{const data=await api('/state');if(accept(data))manualNodeDialog(editId);});
     listen('#nmNodeForm','submit',async e=>{e.preventDefault();const v=id=>d.querySelector('#'+id).value;try{
       const discoveredNodeId=v('nmNodeAssociation');
-      if(discoveredNodeId!==association&&!window.confirm(L('Save this explicit association change? It changes cable comparisons, not discovery or forwarding evidence.','تغییر صریح این ارتباط ذخیره شود؟ فقط مقایسه کابل تغییر می‌کند، نه Discovery یا شواهد عبور ترافیک.')))return;
-      const data=await api('/manual-nodes'+(n?'/'+n.id.slice(12):''),n?'PUT':'POST',{revision,name:v('nmNodeName'),deviceKind:v('nmNodeKind'),address:v('nmNodeAddress'),model:v('nmNodeModel'),notes:v('nmNodeNotes'),location:v('nmNodeLocation'),discoveredNodeId,portNames:v('nmNodePorts').split(/\r?\n/).map(s=>s.trim()).filter(Boolean)});
+      const reReview=d.querySelector('#nmSerialReview').checked;
+      const reviewedSerial=(discoveredNodeId!==association||reReview)?savedSerial(targets.find(t=>t.id===discoveredNodeId)):'';
+      if((discoveredNodeId!==association||reReview)&&!window.confirm(L('Save this association and the displayed serial review? Only saved cable comparisons change, not discovery or forwarding evidence.','ارتباط و بازبینی سریال نمایش‌داده‌شده ذخیره شود؟ فقط مقایسه کابل ذخیره‌شده تغییر می‌کند، نه Discovery یا شواهد عبور ترافیک.')))return;
+      const data=await api('/manual-nodes'+(n?'/'+n.id.slice(12):''),n?'PUT':'POST',{revision,name:v('nmNodeName'),deviceKind:v('nmNodeKind'),address:v('nmNodeAddress'),model:v('nmNodeModel'),notes:v('nmNodeNotes'),location:v('nmNodeLocation'),discoveredNodeId,...(reviewedSerial?{reviewedSerial}:{}),portNames:v('nmNodePorts').split(/\r?\n/).map(s=>s.trim()).filter(Boolean)});
       if(accept(data)){selected=data.id;renderDetail();drawGraph();manualNodeDialog();}
     }catch(error){if(token===generation&&active())d.querySelector('#nmNodeError').textContent=error.message;}});
     d.querySelectorAll('[data-node-edit]').forEach(b=>b.addEventListener('click',()=>manualNodeDialog(b.dataset.nodeEdit)));
@@ -192,7 +205,7 @@ export function createUi(ctx) {
     };
     return `<section class="nm-reconcile" data-reconcile-id="${esc(id)}">${check.missingNodeIds.length?`<p>${L('Endpoint absent; record retained','تجهیز غایب؛ رکورد حفظ شده')}</p>`:''}
       ${check.associations?.length?`<p>${L('Comparison uses explicit device associations:','مقایسه بر اساس ارتباط صریح تجهیزات:')} ${check.associations.map(a=>esc(endpointName(a.manualId))+' → '+esc(endpointName(a.discoveredId))).join(' · ')}</p>`:''}
-      ${check.unavailableAssociationIds?.length?`<p>${L('Associated identity unavailable; no cable comparison.','هویت مرتبط در دسترس نیست؛ مقایسه کابل انجام نمی‌شود.')}</p>`:''}
+      ${check.unavailableAssociationIds?.length?`<p>${L('Associated identity unavailable; no cable comparison.','هویت مرتبط در دسترس نیست؛ مقایسه کابل انجام نمی‌شود.')}</p>${(topology.associationChecks||[]).filter(r=>check.associations?.some(a=>a.manualId===r.manualId)&&r.status!=='reviewed').map(r=>`<p>${esc(reviewLabel(r.status))}</p>`).join('')}`:''}
       ${check.matchingLinkIds.length?`<p>${L('Same pair in saved discovery; not a new verification.','همان دو سر در Discovery ذخیره‌شده؛ تأیید جدید نیست.')}</p><ul>${check.matchingLinkIds.map(describe).join('')}</ul>`:''}
       ${check.conflictingLinkIds.length?`<p class="nm-notice"><b>${L('Different recorded peer on the same port','مقصد ثبت‌شدهٔ متفاوت برای همان پورت')}</b></p><ul>${check.conflictingLinkIds.map(describe).join('')}</ul><p>${L('Review the records and their dates. Nothing is merged or deleted automatically; this does not establish a live fault.','ثبت‌ها و تاریخ آن‌ها را بررسی کنید. ادغام یا حذف خودکار انجام نمی‌شود؛ این اختلاف، خرابی زنده را ثابت نمی‌کند.')}</p><button class="btn sm" data-manual-review="${esc(id)}">${L('Highlight these records','برجسته کردن این ثبت‌ها')}</button>`:''}
     </section>`;
@@ -315,7 +328,7 @@ export function createUi(ctx) {
       listen('#nmEditManualNode','click',()=>manualNodeDialog(n.id));
       if(n.discoveredNodeId){
         const target=topology.nodes.find(t=>t.id===n.discoveredNodeId&&collectedNode(t));
-        el.insertAdjacentHTML('beforeend',associationHtml(n.discoveredNodeId)+(target?`<button class="btn sm" id="nmOpenAssociated">${L('Open associated saved device','نمایش تجهیز ذخیره‌شدهٔ مرتبط')}</button>`:''));
+        el.insertAdjacentHTML('beforeend',associationHtml(n.discoveredNodeId,n)+(target?`<button class="btn sm" id="nmOpenAssociated">${L('Open associated saved device','نمایش تجهیز ذخیره‌شدهٔ مرتبط')}</button>`:''));
         listen('#nmOpenAssociated','click',()=>{selected=target.id;selectedPort='';selectedLink='';impactResult=null;highlightLinks.clear();highlightNodes=new Set([n.id,target.id]);renderDetail();drawGraph();});
       }
       listen('#nmManualNodeAddLink','click',()=>manualLinkDialog());

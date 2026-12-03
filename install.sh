@@ -370,18 +370,54 @@ uninstall_all(){
   log "EMS IPAM application and database were removed."
 }
 
+change_web_port(){
+  install_prerequisites
+  [[ -f "$INSTALL_DIR/.ems-ipam-install" && -f "$ENV_FILE" ]] || fail "A valid EMS IPAM installation was not found."
+  local current new backup tmp
+  current="$(sed -n 's/^EMS_HTTP_PORT=//p' "$ENV_FILE" | tail -1)"
+  current="${current:-8080}"
+  while true; do
+    read_default new "Web port" "$current"
+    if [[ ! "$new" =~ ^[0-9]{1,5}$ ]] || ((10#$new < 1 || 10#$new > 65535)); then warn "Invalid port."; continue; fi
+    new="$((10#$new))"
+    if [[ "$new" != "$current" ]] && port_busy "$new"; then warn "Port $new is in use. Choose another."; continue; fi
+    break
+  done
+  [[ "$new" != "$current" ]] || { log "Web port unchanged."; return; }
+  backup="$(mktemp "$STATE_DIR/.env-backup.XXXXXX")"
+  tmp="$(mktemp "$STATE_DIR/.env-port.XXXXXX")"
+  chmod 600 "$backup" "$tmp"
+  cp "$ENV_FILE" "$backup"
+  awk '!/^EMS_HTTP_PORT=/' "$ENV_FILE" >"$tmp"
+  printf 'EMS_HTTP_PORT=%s\n' "$new" >>"$tmp"
+  mv "$tmp" "$ENV_FILE"
+  export EMS_HTTP_PORT="$new"
+  if compose_all_cmd up -d --no-deps app && wait_health; then
+    rm -f "$backup"
+    log "Web port updated; database preserved."
+    return
+  fi
+  warn "Port change failed. Restoring previous configuration."
+  mv "$backup" "$ENV_FILE"
+  export EMS_HTTP_PORT="$current"
+  compose_all_cmd up -d --no-deps app || true
+  wait_health || true
+  fail "Port change failed; previous configuration restored."
+}
+
 menu(){
   printf '\n========================================\n EMS IPAM Setup\n========================================\n'
-  printf '1) Install\n2) Update\n3) Backup database\n4) Uninstall application (keep database)\n5) Uninstall application + database\n'
+  printf '1) Install\n2) Update\n3) Backup database\n4) Uninstall application (keep database)\n5) Uninstall application + database\n6) Change web port\n'
   printf '========================================\n'
   local choice
-  read -r -p 'Select [1-5]: ' choice <"$TTY_DEVICE" || fail "Unable to read menu selection."
+  read -r -p 'Select [1-6]: ' choice <"$TTY_DEVICE" || fail "Unable to read menu selection."
   case "$choice" in
     1) install_app ;;
     2) update_app ;;
     3) manual_backup ;;
     4) uninstall_keep_db ;;
     5) uninstall_all ;;
+    6) change_web_port ;;
     *) fail "Invalid selection." ;;
   esac
 }
@@ -389,7 +425,7 @@ menu(){
 # Sourcing permits isolated tests of installer functions without host changes.
 if [[ -z "${BASH_SOURCE[0]:-}" || "${BASH_SOURCE[0]}" == "$0" ]]; then
   case "${1:-}" in
-    --help|-h) printf 'EMS IPAM setup: sudo bash install.sh\nChoose Install (1) or Update (2). Ubuntu/Debian; Docker prerequisites are installed automatically.\n'; exit 0 ;;
+    --help|-h) printf 'EMS IPAM setup: sudo bash install.sh\nChoose Install (1), Update (2), or Change web port (6). Ubuntu/Debian; Docker prerequisites are installed automatically.\n'; exit 0 ;;
     '') ;;
     *) fail "Unknown option. Use --help." ;;
   esac

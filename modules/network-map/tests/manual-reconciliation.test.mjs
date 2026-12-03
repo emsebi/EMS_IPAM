@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {withManualLinks,withBundleEvidence,impact,traceMac} from '../backend/model.mjs';
 
-const node=id=>({id,name:'Same name',address:'192.0.2.1',ports:[]});
+const node=id=>({id,name:'Same name',address:'192.0.2.1',serial:'SERIAL-'+id,ports:[]});
 const cable=(id,source,sourcePort,target,targetPort,extra={})=>({id,source,sourcePort,target,targetPort,...extra});
 const map=(links,manualLinks,nodes=['a','b','c'].map(node))=>({nodes,links,manualLinks,manualRevision:7,updatedAt:'2020-01-01T00:00:00Z'});
 const check=(topology,id)=>topology.manualLinkChecks.find(c=>c.manualId===id);
@@ -65,7 +65,7 @@ test('missing endpoints retain records and stale comparison IDs are recomputed a
 });
 
 test('explicit associations reconcile port evidence without merging records or creating forwarding paths',()=>{
-  const manualNodes=['a','b'].map(id=>({...node('manual-node:'+id),origin:'manual',discoveredNodeId:id}));
+  const manualNodes=['a','b'].map(id=>({...node('manual-node:'+id),origin:'manual',discoveredNodeId:id,associationSerial:'SERIAL-'+id}));
   const topology={...map([cable('observed','a','Gi1','b','ether1',{state:'up',protocol:'LLDP',observedAt:'2020-01-01T00:00:00Z'})],
     [cable('manual:1',manualNodes[0].id,'GigabitEthernet1',manualNodes[1].id,'ether1',{origin:'manual'})],
     ['a','b'].map(id=>({...node(id),collectedAt:'2020-01-01T00:00:00Z'}))),manualNodes};
@@ -86,7 +86,7 @@ test('explicit associations reconcile port evidence without merging records or c
 });
 
 test('absent or ambiguous associated identities suspend comparison without guessing a same-address replacement',()=>{
-  const manualNodes=[{...node('manual-node:a'),origin:'manual',discoveredNodeId:'old'}];
+  const manualNodes=[{...node('manual-node:a'),origin:'manual',discoveredNodeId:'old',associationSerial:'SERIAL-old'}];
   const topology={...map([cable('new','new','Gi1','b','ether1')],
     [cable('manual:1','manual-node:a','Gi1','b','ether1')],['new','b'].map(id=>({...node(id),collectedAt:'2020-01-01T00:00:00Z'}))),manualNodes};
   const absent=withBundleEvidence(topology),review=check(absent,'manual:1');
@@ -96,4 +96,24 @@ test('absent or ambiguous associated identities suspend comparison without guess
   assert.deepEqual(check(returned,'manual:1').matchingLinkIds,['old-cable']);
   const ambiguous=withBundleEvidence({...returned,manualNodes:[...manualNodes,{...manualNodes[0],id:'manual-node:duplicate'}]});
   assert.deepEqual(check(ambiguous,'manual:1').unavailableAssociationIds,['old']);
+});
+
+
+test('serial replacement, missing evidence and legacy associations stop comparison without deleting documentation',()=>{
+  const manual={...node('manual-node:a'),origin:'manual',discoveredNodeId:'a',associationSerial:'SERIAL-a'};
+  const original={...map([cable('observed','a','Gi1','b','ether1')],[cable('manual:1',manual.id,'Gi1','b','ether1')],
+    ['a','b'].map(id=>({...node(id),collectedAt:'2020-01-01T00:00:00Z'}))),manualNodes:[manual]};
+  for(const [serial,status] of [['REPLACED','serial-changed'],['','serial-unavailable'],['Unknown','serial-unavailable']]){
+    const changed={...original,nodes:original.nodes.map(n=>n.id==='a'?{...n,serial}:n)},before=structuredClone(changed);
+    const result=withBundleEvidence(changed);
+    assert.equal(result.associationChecks[0].status,status);
+    assert.deepEqual(check(result,'manual:1').unavailableAssociationIds,['a']);
+    assert.deepEqual(check(result,'manual:1').matchingLinkIds,[]);assert.deepEqual(check(result,'manual:1').conflictingLinkIds,[]);
+    assert.deepEqual(result.manualNodes,original.manualNodes);assert.deepEqual(result.manualLinks,original.manualLinks);
+    assert.equal(result.links.length,2);assert.deepEqual(changed,before);assert.deepEqual(withBundleEvidence(result),result);
+  }
+  const legacy=withBundleEvidence({...original,manualNodes:[{...manual,associationSerial:undefined}]});
+  assert.equal(legacy.associationChecks[0].status,'unreviewed');assert.deepEqual(check(legacy,'manual:1').matchingLinkIds,[]);
+  const renamed=withBundleEvidence({...original,nodes:original.nodes.map(n=>({...n,name:'New hostname',address:'192.0.2.9'}))});
+  assert.equal(renamed.associationChecks[0].status,'reviewed');assert.deepEqual(check(renamed,'manual:1').matchingLinkIds,['observed']);
 });

@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import {savedSerial} from '../public/association.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fail,text,normalizeMac,settingsInput,expandScopes,emptyTopology,buildTopology,withBundleEvidence,impact,traceMac,lookupIp,traceSavedIp,layoutInput,manualLinkInput,manualNodeInput,manualAssociationInput} from './model.mjs';
@@ -129,10 +130,17 @@ export function createModule(ctx) {
           next=nodes.filter(n=>n.id!==id);
         }else{
           if(method==='POST'&&nodes.length>=500)throw fail('Manual device limit is 500.');
-          const values=manualNodeInput(body),at=new Date().toISOString();
+          const {reviewedSerial,...values}=manualNodeInput(body),at=new Date().toISOString();
           const discoveredNodeId=manualAssociationInput(values.discoveredNodeId??existing?.discoveredNodeId??'',topology,id,existing?.discoveredNodeId);
-          const associationUpdatedAt=discoveredNodeId!==(existing?.discoveredNodeId||'')?at:existing?.associationUpdatedAt;
-          const node={id,...values,...(discoveredNodeId||associationUpdatedAt?{discoveredNodeId,associationUpdatedAt}:{}),origin:'manual',platform:'manual',status:'unknown',ports:[],neighbors:[],macs:[],features:{},collectedAt:null,createdAt:existing?.createdAt||at,updatedAt:at};
+          const changed=discoveredNodeId!==(existing?.discoveredNodeId||'');
+          let associationSerial=changed?'':existing?.associationSerial||'';
+          if(reviewedSerial!==undefined){
+            const current=topology.nodes.find(n=>n.id===discoveredNodeId&&Number.isFinite(Date.parse(n.collectedAt)));
+            if(!discoveredNodeId||!savedSerial(current)||savedSerial(current)!==reviewedSerial)throw fail('Saved device serial changed or is unavailable. Reload and review before saving.',409);
+            associationSerial=savedSerial(current);
+          }
+          const associationUpdatedAt=changed||reviewedSerial!==undefined?at:existing?.associationUpdatedAt;
+          const node={id,...values,...(discoveredNodeId||associationUpdatedAt?{discoveredNodeId,associationUpdatedAt,...(discoveredNodeId&&associationSerial?{associationSerial}:{})}:{}),origin:'manual',platform:'manual',status:'unknown',ports:[],neighbors:[],macs:[],features:{},collectedAt:null,createdAt:existing?.createdAt||at,updatedAt:at};
           next=existing?nodes.map(n=>n.id===id?node:n):[...nodes,node];
         }
         // Delete only the selected manual record and its explicitly recorded cables.
@@ -141,7 +149,7 @@ export function createModule(ctx) {
           WHERE company_id=$1 AND COALESCE((topology->>'manualRevision')::bigint,0)=$3 RETURNING topology`,[c,JSON.stringify({manualNodes:next,manualLinks:links,manualRevision:revision+1}),revision]);
         if(saved.rowCount!==1)throw fail('Map changed. Reload before saving.',409);
         await audit(user,'network-map.manual-node.'+({POST:'create',PUT:'update',DELETE:'delete'})[method],'network_map',id,{companyId:c,
-          detail:{previousDiscoveredNodeId:existing?.discoveredNodeId||'',discoveredNodeId:next.find(n=>n.id===id)?.discoveredNodeId||''}});
+          detail:{previousDiscoveredNodeId:existing?.discoveredNodeId||'',discoveredNodeId:next.find(n=>n.id===id)?.discoveredNodeId||'',previousAssociationSerial:existing?.associationSerial||'',associationSerial:next.find(n=>n.id===id)?.associationSerial||''}});
         return json(res,200,{ok:true,id,topology:withBundleEvidence(saved.rows[0].topology)});
       }finally{healthLocks.delete(c);}
     }

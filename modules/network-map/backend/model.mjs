@@ -1,4 +1,5 @@
 import net from 'node:net';
+import {associationReview} from '../public/association.mjs';
 import {normalizePort} from '../discovery/parsers.mjs';
 import {ciscoMemberState,ciscoBundleState,inactiveMember} from '../discovery/bundle-state.mjs';
 
@@ -151,7 +152,8 @@ export function withManualLinks(topology) {
   // positions and forwarding evidence separate; no manual assertion creates a path.
   const manualNodes=topology.manualNodes||[];
   const association=id=>manualNodes.find(n=>n.id===id)?.discoveredNodeId;
-  const available=id=>topology.nodes.some(n=>n.id===id&&collectedNode(n))&&manualNodes.filter(n=>n.discoveredNodeId===id).length===1;
+  const associationChecks=manualNodes.filter(n=>n.discoveredNodeId).map(n=>associationReview(n,topology));
+  const available=id=>associationChecks.filter(c=>c.discoveredId===id).length===1&&associationChecks.some(c=>c.discoveredId===id&&c.status==='reviewed');
   const missingAssociations=l=>[l.source,l.target].map(association).filter(id=>id&&!available(id));
   const resolve=l=>({...l,source:association(l.source)||l.source,target:association(l.target)||l.target});
   const comparable=l=>missingAssociations(l).length===0;
@@ -179,11 +181,11 @@ export function withManualLinks(topology) {
     }:{}),
   }));
   const visible=topology.manualLinks.filter(l=>ids.has(l.source)&&ids.has(l.target)&&!discovered.some(d=>samePortPair(d,l)));
-  return {...topology,manualLinkChecks,links:[...discovered,...visible.map(l=>({...l,
+  return {...topology,associationChecks,manualLinkChecks,links:[...discovered,...visible.map(l=>({...l,
     origin:'manual',protocol:'MANUAL',confidence:'manual',state:'unknown',observedAt:null}))]};
 }
 export function manualNodeInput(body) {
-  if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['revision','name','address','deviceKind','model','notes','portNames','location','discoveredNodeId'].includes(k)))throw fail('Invalid manual device fields.');
+  if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['revision','name','address','deviceKind','model','notes','portNames','location','discoveredNodeId','reviewedSerial'].includes(k)))throw fail('Invalid manual device fields.');
   const value=(key,max,required=false)=>{
     const v=body[key]??'';
     if(typeof v!=='string'||v.length>max||/[\x00-\x1f\x7f]/.test(v)||required&&!v.trim())throw fail('Invalid manual device '+key+'.');
@@ -202,7 +204,8 @@ export function manualNodeInput(body) {
     seen.add(port.toLowerCase());portNames.push(port);
   }
   return {name,address:ip,deviceKind,model:value('model',160),notes:value('notes',500),location:value('location',160),portNames,
-    ...(body.discoveredNodeId===undefined?{}:{discoveredNodeId:value('discoveredNodeId',100)})};
+    ...(body.discoveredNodeId===undefined?{}:{discoveredNodeId:value('discoveredNodeId',100)}),
+    ...(body.reviewedSerial===undefined?{}:{reviewedSerial:value('reviewedSerial',160,true)})};
 }
 export function manualLinkInput(body,topology,id='') {
   if(!body||Array.isArray(body)||typeof body!=='object'||Object.keys(body).some(k=>!['revision','source','target','sourcePort','targetPort','label'].includes(k)))throw fail('Invalid manual link fields.');

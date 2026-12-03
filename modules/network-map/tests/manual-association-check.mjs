@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 export async function assertManualAssociations({pool,call}) {
   const company='association-co',other='association-other',at='2020-01-01T00:00:00Z';
   await pool.query("INSERT INTO companies(id,name) VALUES('association-co','Association fixture'),('association-other','Other association fixture')");
-  const node=id=>({id,name:'Equal name',address:'192.0.2.1',collectedAt:at,status:'online',ports:[]});
+  const node=id=>({id,name:'Equal name',address:'192.0.2.1',serial:'SERIAL-'+id,collectedAt:at,status:'online',ports:[]});
   const topology={nodes:[node('a'),node('b'),{...node('peer:unknown'),collectedAt:null}],links:[{id:'observed',source:'a',target:'b',sourcePort:'Gi1',targetPort:'ether1',protocol:'LLDP',state:'up',observedAt:at}],updatedAt:at};
   const layout={positions:{a:{x:80,y:100}},background:''};
   await pool.query('INSERT INTO network_map_state(company_id,topology,layout) VALUES($1,$2::jsonb,$3::jsonb)',[company,JSON.stringify(topology),JSON.stringify(layout)]);
@@ -20,9 +20,9 @@ export async function assertManualAssociations({pool,call}) {
   await request('POST','/manual-links',{revision:1,source:id,target:'b',sourcePort:'Gi1',targetPort:'ether1'});
   const before=await raw(company);
   assert.deepEqual((await request('GET','/state')).body.topology.manualLinkChecks[0].matchingLinkIds,[]);
-  const associated=(await request('PUT',route,{...body,revision:2,discoveredNodeId:'a'})).body;
+  const associated=(await request('PUT',route,{...body,revision:2,discoveredNodeId:'a',reviewedSerial:'SERIAL-a'})).body;
   const manualNode=associated.topology.manualNodes[0];
-  assert.equal(manualNode.discoveredNodeId,'a');assert.ok(manualNode.associationUpdatedAt);
+  assert.equal(manualNode.discoveredNodeId,'a');assert.equal(manualNode.associationSerial,'SERIAL-a');assert.ok(manualNode.associationUpdatedAt);
   assert.equal(manualNode.createdAt,manual.topology.manualNodes[0].createdAt);
   assert.deepEqual(associated.topology.manualLinkChecks[0].matchingLinkIds,['observed']);
   assert.equal(associated.topology.links.length,2);assert.equal(associated.topology.nodes.length,4);
@@ -39,15 +39,44 @@ export async function assertManualAssociations({pool,call}) {
   assert.deepEqual(saved.layout,before.layout);assert.deepEqual(saved.topology.nodes,before.topology.nodes);
   assert.deepEqual(saved.topology.links,before.topology.links);assert.deepEqual(saved.topology.manualLinks,before.topology.manualLinks);
   assert.equal(saved.topology.updatedAt,at);
+  // Same saved ID/address with new hardware must not inherit the previous serial review.
+  const replaceSerial=async serial=>{
+    const current=(await raw(company)).topology;
+    await pool.query('UPDATE network_map_state SET topology=$2::jsonb WHERE company_id=$1',[company,JSON.stringify({...current,nodes:current.nodes.map(n=>n.id==='a'?{...n,serial}:n)})]);
+  };
+  await replaceSerial('SERIAL-replacement');
+  let changed=(await request('GET','/state')).body.topology;
+  assert.equal(changed.associationChecks[0].status,'serial-changed');
+  assert.deepEqual(changed.manualLinkChecks[0].matchingLinkIds,[]);assert.deepEqual(changed.manualLinkChecks[0].conflictingLinkIds,[]);
+  const oldClient=(await request('PUT',route,{...body,revision:4})).body;
+  assert.equal(oldClient.topology.manualNodes[0].associationSerial,'SERIAL-a');
+  assert.equal(oldClient.topology.associationChecks[0].status,'serial-changed');
+  await assert.rejects(request('PUT',route,{...body,revision:5,reviewedSerial:'SERIAL-a'}),e=>e.status===409);
+  await assert.rejects(request('PUT',route,{...body,revision:5,associationSerial:'SERIAL-replacement'}),e=>e.status===400);
+  for(const reviewedSerial of [null,12,{},'', 'unknown'])await assert.rejects(request('PUT',route,{...body,revision:5,reviewedSerial}),e=>[400,409].includes(e.status));
+  const reviewed=(await request('PUT',route,{...body,revision:5,reviewedSerial:'SERIAL-replacement'})).body;
+  assert.equal(reviewed.topology.manualNodes[0].associationSerial,'SERIAL-replacement');
+  assert.deepEqual(reviewed.topology.manualLinkChecks[0].matchingLinkIds,['observed']);
+  await replaceSerial('');
+  assert.equal((await request('GET','/state')).body.topology.associationChecks[0].status,'serial-unavailable');
+  await assert.rejects(request('PUT',route,{...body,revision:6,reviewedSerial:'SERIAL-replacement'}),e=>e.status===409);
+  await replaceSerial('SERIAL-replacement');
+  saved=await raw(company);
+  // Legacy associations require explicit review; unrelated old-client edits cannot approve them.
+  delete saved.topology.manualNodes[0].associationSerial;
+  await pool.query('UPDATE network_map_state SET topology=$2::jsonb WHERE company_id=$1',[company,JSON.stringify(saved.topology)]);
+  assert.equal((await request('GET','/state')).body.topology.associationChecks[0].status,'unreviewed');
+  await request('PUT',route,{...body,revision:6,reviewedSerial:'SERIAL-replacement'});
+  saved=await raw(company);
   // Missing discovery keeps the reference but cannot claim a conflicting or matching cable.
   const absent={...saved.topology,nodes:saved.topology.nodes.filter(n=>n.id!=='a'),links:[]};
   await pool.query('UPDATE network_map_state SET topology=$2::jsonb WHERE company_id=$1',[company,JSON.stringify(absent)]);
   const missing=(await request('GET','/state')).body.topology;
   assert.deepEqual(missing.manualLinkChecks[0].unavailableAssociationIds,['a']);
-  const retained=(await request('PUT',route,{...body,revision:4,discoveredNodeId:'a'})).body;
+  const retained=(await request('PUT',route,{...body,revision:7,discoveredNodeId:'a'})).body;
   assert.equal(retained.topology.manualNodes[0].discoveredNodeId,'a');
-  const removed=(await request('PUT',route,{...body,revision:5,discoveredNodeId:''})).body;
-  assert.equal(removed.topology.manualNodes[0].discoveredNodeId,'');
+  const removed=(await request('PUT',route,{...body,revision:8,discoveredNodeId:''})).body;
+  assert.equal(removed.topology.manualNodes[0].discoveredNodeId,'');assert.equal(removed.topology.manualNodes[0].associationSerial,undefined);
   assert.deepEqual(removed.topology.manualLinks,before.topology.manualLinks);
   assert.deepEqual((await raw(company)).layout,layout);
   assert.deepEqual(await raw(other),beforeOther);

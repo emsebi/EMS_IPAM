@@ -1132,7 +1132,13 @@ try {
   check('Manual device cables show both ports and peer, highlight on selection, recover stale edits and persist without discovery; example is isolated');
   check('Cable drafts choose distinct endpoints, clear only changed-device ports, preserve saved edits and cancel without writes; documented-port suggestions persist');
 
-  await assertManualAssociationBrowser({page,api,outputDir});
+  const replaceSavedSerial=(id,serial)=>new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{server.off('message',receive);reject(new Error('Serial fixture update timed out'));},10000);
+    function receive(message){if(message?.type!=='fixture-map-serial')return;clearTimeout(timer);server.off('message',receive);message.ok?resolve():reject(new Error(message.error));}
+    server.on('message',receive);server.send({type:'fixture-map-serial',id,serial});
+  });
+  await assertManualAssociationBrowser({page,api,outputDir,replaceSavedSerial});
+  check('Changed/missing serials suspend cable comparison; stale review is rejected, explicit review restores it, with no collection');
   check('Explicit device association previews in both languages, survives reload, compares saved cables and unlinks without merging records or discovery');
 
   const traceMutations=[];

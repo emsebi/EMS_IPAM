@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 
-export async function assertManualAssociationBrowser({page,api,outputDir}) {
+export async function assertManualAssociationBrowser({page,api,outputDir,replaceSavedSerial}) {
   const suffix='?companyId=test-co',state=()=>api('/api/network-map/state'+suffix);
   const before=await state(),settings=await api('/api/network-map/settings'+suffix),snapshots=await api('/api/network-map/snapshots'+suffix);
   const collected=id=>before.topology.nodes.some(n=>n.id===id&&!n.id.startsWith('peer:')&&Number.isFinite(Date.parse(n.collectedAt)));
@@ -50,6 +50,7 @@ export async function assertManualAssociationBrowser({page,api,outputDir}) {
     await page.waitForFunction(()=>document.querySelector('#nmNodeName')?.value==='');await page.locator('#nmNodeClose').click();
     const saved=await state(),review=saved.topology.manualLinkChecks.find(c=>c.manualId===linkId);
     assert.equal(saved.topology.manualNodes.find(n=>n.id===id).discoveredNodeId,target.id);
+    assert.equal(saved.topology.manualNodes.find(n=>n.id===id).associationSerial,target.serial);
     assert.ok(review.matchingLinkIds.includes(observed.id));
     assert.equal(saved.topology.links.find(l=>l.id===linkId).state,'unknown');
     assert.deepEqual(saved.layout,before.layout);assert.deepEqual(saved.topology.manualLinks,unassociated.topology.manualLinks);
@@ -65,7 +66,57 @@ export async function assertManualAssociationBrowser({page,api,outputDir}) {
     const comparison=page.locator(`[data-reconcile-id="${linkId}"]`);
     assert.match(await comparison.textContent(),/Comparison uses explicit device associations/);
     assert.ok((await comparison.textContent()).includes(observed.protocol));
-    await page.locator('#nmManualClose').click();await edit();
+    await page.locator('#nmManualClose').click();
+    await replaceSavedSerial(target.id,'REPLACEMENT-ONE');
+    await page.reload();await open();
+    const replaced=await state(),reviewWrites=writes.length;
+    assert.equal(replaced.topology.associationChecks.find(c=>c.manualId===id).status,'serial-changed');
+    assert.deepEqual(replaced.topology.manualLinkChecks.find(c=>c.manualId===linkId).matchingLinkIds,[]);
+    for(const language of ['fa','en']){
+      if(await page.locator('#languageSelect').inputValue()!==language){
+        await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption(language)]);await open();
+      }
+      await edit();
+      const preview=page.locator('#nmAssociationPreview [data-association-state="serial-changed"]');
+      assert.ok((await preview.textContent()).includes(target.serial));assert.ok((await preview.textContent()).includes('REPLACEMENT-ONE'));
+      assert.equal(await page.locator('#nmSerialReview').isChecked(),false);
+      for(const width of [390,1440]){
+        await page.setViewportSize({width,height:980});
+        const size=await page.locator('#nmNodeDialog').evaluate(el=>({content:el.scrollWidth,view:el.clientWidth}));
+        assert.ok(size.content<=size.view+1,'Serial review fits '+width);
+      }
+      await page.screenshot({path:path.join(outputDir,`network-map-serial-review-${language}.png`)});
+      await page.locator('#nmNodeClose').click();assert.deepEqual(await state(),replaced);
+    }
+    assert.equal(writes.length,reviewWrites,'Viewing a changed serial does not approve it');
+    // Ordinary edits keep the prior serial, even if discovery has changed.
+    await edit();await page.locator('#nmNodeForm [type=submit]').click();
+    await page.waitForFunction(()=>document.querySelector('#nmNodeName')?.value==='');await page.locator('#nmNodeClose').click();
+    assert.equal((await state()).topology.manualNodes.find(n=>n.id===id).associationSerial,target.serial);
+    await edit();await page.locator('#nmSerialReview').check();
+    // Replacement after preview must be rejected, not silently confirmed by Save.
+    await replaceSavedSerial(target.id,'REPLACEMENT-TWO');
+    const rejected=page.waitForResponse(r=>r.url().includes('/manual-nodes/')&&r.request().method()==='PUT');
+    await page.locator('#nmNodeForm [type=submit]').click();assert.equal((await rejected).status(),409);
+    await page.waitForFunction(()=>document.querySelector('#nmNodeError')?.textContent.includes('Reload and review'));
+    assert.equal((await state()).topology.manualNodes.find(n=>n.id===id).associationSerial,target.serial);
+    await page.locator('#nmNodeReload').click();
+    await page.waitForFunction(()=>document.querySelector('#nmAssociationPreview')?.textContent.includes('REPLACEMENT-TWO'));
+    assert.equal(await page.locator('#nmSerialReview').isChecked(),false);
+    await page.locator('#nmSerialReview').check();await page.locator('#nmNodeForm [type=submit]').click();
+    await page.waitForFunction(()=>document.querySelector('#nmNodeName')?.value==='');await page.locator('#nmNodeClose').click();
+    const reReviewed=await state();
+    assert.equal(reReviewed.topology.manualNodes.find(n=>n.id===id).associationSerial,'REPLACEMENT-TWO');
+    assert.deepEqual(reReviewed.topology.manualLinkChecks.find(c=>c.manualId===linkId).matchingLinkIds,[observed.id]);
+    assert.deepEqual(reReviewed.layout,before.layout);assert.deepEqual(reReviewed.topology.manualLinks,unassociated.topology.manualLinks);
+    await replaceSavedSerial(target.id,'');await page.reload();await open();await edit();
+    await page.locator('#nmAssociationPreview [data-association-state="serial-unavailable"]').waitFor();
+    assert.equal(await page.locator('#nmSerialReview').isDisabled(),true);await page.locator('#nmNodeClose').click();
+    assert.deepEqual((await state()).topology.manualLinkChecks.find(c=>c.manualId===linkId).matchingLinkIds,[]);
+    await replaceSavedSerial(target.id,target.serial);await page.reload();await open();await edit();
+    await page.locator('#nmSerialReview').check();await page.locator('#nmNodeForm [type=submit]').click();
+    await page.waitForFunction(()=>document.querySelector('#nmNodeName')?.value==='');await page.locator('#nmNodeClose').click();
+    await edit();
     await page.locator('#nmNodeAssociation').selectOption('');await page.locator('#nmNodeForm [type=submit]').click();
     await page.waitForFunction(()=>document.querySelector('#nmNodeName')?.value==='');await page.locator('#nmNodeClose').click();
     const removed=await state();
@@ -78,6 +129,7 @@ export async function assertManualAssociationBrowser({page,api,outputDir}) {
     assert.ok(writes.length>=2&&writes.every(p=>p.startsWith('/api/network-map/manual-nodes/')),'UI association only writes its explicit manual record; no scan/probe/settings writes');
   } finally {
     page.off('request',onWrite);
+    await replaceSavedSerial(target.id,target.serial);
     const latest=await state();
     await api('/api/network-map/manual-nodes/'+id.slice(12)+suffix,'DELETE',{revision:latest.topology.manualRevision});
   }

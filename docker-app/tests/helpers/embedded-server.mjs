@@ -38,6 +38,7 @@ INSERT INTO hosts(id,space_id,ip,name,type,radio_mode,radio_parent_host_id,ssid)
  ('st3','test-space','192.0.2.31','Station Three','Radio','station','ap3','Remote');`);
 
 const bundleMap=buildTopology([...bundleFixtureNodes(),routerosFixtureNode()]);
+bundleMap.nodes.forEach(n=>{n.serial='FIXTURE-'+n.id;});
 // Simulate a pre-fix saved map. GET /state must correct derived LAG states without a scan/write.
 bundleMap.links.forEach(l=>{l.state='up';delete l.sourceEvidence;delete l.targetEvidence;});
 await db.query('INSERT INTO network_map_state(company_id,topology) VALUES($1,$2::jsonb)', ['test-co',JSON.stringify({
@@ -48,6 +49,17 @@ await db.query('INSERT INTO network_map_state(company_id,topology) VALUES($1,$2:
   ports:[{name:'Gi9',status:'up',mode:'access',vlan:'30'}],macs:[{mac:'02:00:00:00:00:62',port:'Gi9',vlan:'30'}]},...bundleMap.nodes],links:bundleMap.links,updatedAt:'2020-01-01T00:00:00Z'
 })]);
 if (process.send) {
+  // Only test-local saved discovery is changed. No public test endpoint or collector.
+  process.on('message', async message => {
+    if(message?.type!=='fixture-map-serial')return;
+    try {
+      if(!bundleMap.nodes.some(n=>n.id===message.id)||typeof message.serial!=='string'||message.serial.length>160)throw new Error('Invalid serial fixture');
+      const {topology}=(await db.query('SELECT topology FROM network_map_state WHERE company_id=$1',['test-co'])).rows[0];
+      const nodes=topology.nodes.map(n=>n.id===message.id?{...n,serial:message.serial}:n);
+      await db.query('UPDATE network_map_state SET topology=$2::jsonb WHERE company_id=$1',['test-co',JSON.stringify({...topology,nodes})]);
+      process.send({type:'fixture-map-serial',ok:true});
+    } catch(error) { process.send({type:'fixture-map-serial',ok:false,error:error.message}); }
+  });
   process.once('message', async message => {
     if (message !== 'rehearse-domain-cidr') return;
     try {
