@@ -1,4 +1,11 @@
-# Smart Network Map — 0.2.0-lab.9
+# Smart Network Map — 0.2.0-lab.10
+
+## Read saved maps within assigned Companies / branches
+
+Administrators can grant the Network Map module and explicit Companies/branches through the existing panel user editor. Non-admin roles (`viewer`, `branch`, `helpdesk`, `support`) then see saved topology, manual/discovered device and cable details, saved layout, impact estimates and IP/MAC paths for those Companies only. The module has its own minimal Company selector; an IPAM module grant is not required or implicitly added. Parent-company grants do not include branches. A Space-only grant does not reveal the whole Company map; an empty scope explains this restriction.
+
+Every API read checks both grants. Settings/credential metadata, archives/downloads, collection/reachability, cancellation and all mutations remain administrator-only. Read-only UI omits these controls, shows a clear notice and prevents local layout dragging; detail, highlight, search, zoom and demo remain usable. Revoked grants are enforced on the next request. No core authorization, schema, RADIUS grant or runtime is changed. This is a scoped viewer increment, not a general per-module editor-role framework or a filtered Space-level map. Those acceptances and VM installation remain open.
+
 
 ## Review saved serial changes
 
@@ -14,7 +21,7 @@ This association is used only to compare documented cable endpoints with saved d
 
 When a documented cable shares a device/port with a different recorded peer, **Review differing cable records** opens the retained manual records and their saved comparisons. Exact pairs, missing endpoints and different peer/port records remain distinct. The list includes both endpoint names/ports and discovery source/date; old observations remain labeled old. Highlight these records selects the visible cables without querying devices or writing data. Use the existing Edit/Delete actions only after reviewing the records.
 
-Comparison uses stable device IDs and normalized port names, never an IP/name match or inferred bundle-member pairing. An unknown remote port alone cannot establish a mismatch. Matching saved discovery is not new verification; differing records are not proof of a live wiring fault. No records are auto-merged/deleted and no observation time, cable state, layout or revision is changed. Per-module View/Edit and Branch/Space acceptance remain open; current access stays administrator-only.
+Comparison uses stable device IDs and normalized port names, never an IP/name match or inferred bundle-member pairing. An unknown remote port alone cannot establish a mismatch. Matching saved discovery is not new verification; differing records are not proof of a live wiring fault. No records are auto-merged/deleted and no observation time, cable state, layout or revision is changed. Scoped readers can inspect this evidence; editing remains administrator-only. General per-module View/Edit and filtered Space-map acceptance remain open.
 
 ## Manual cable endpoint selection
 
@@ -28,7 +35,7 @@ The search form now offers MAC or IPv4 lookup. IPv4 results show every saved inv
 
 ## Saved IPv4 trace API
 
-Administrator-only `GET /api/network-map/trace-ip?companyId=…&ip=192.0.2.50` reuses active IPAM host records and saved MAC forwarding tables. Optional API `spaceId` disambiguates overlapping address spaces inside the selected Company; records from other Companies and archived hosts/spaces are excluded. The existing MAC trace API remains compatible.
+Company-scoped `GET /api/network-map/trace-ip?companyId=…&ip=192.0.2.50` reuses active IPAM host records and saved MAC forwarding tables. Optional API `spaceId` disambiguates overlapping address spaces inside the selected Company; records from other Companies and archived hosts/spaces are excluded. The existing MAC trace API remains compatible.
 
 The result contains bounded inventory `records` (up to 100) and `matches` with a MAC trace for each distinct valid MAC. `recordUpdatedAt` describes an inventory edit, **not** a network observation; inventory `observedAt` is null. Switch observations retain their own source/time/staleness. Resolution is `not-found`, `missing-mac`, `ambiguous` or `inventory-match`; overall confidence remains `uncertain` because no observed ARP binding is available. Missing switch observation times are stale. This endpoint never performs ARP, SSH, ping, discovery or automatic MAC refresh. IPv6 lookup is not included in this increment.
 
@@ -59,7 +66,7 @@ Each bond retains its own mode and active/inactive member list. An inactive port
 
 The map toolbar provides administrator-only create, edit and delete for a cable between **existing map devices**. Choose both devices and ports, optionally add a label. A manual record has a stable UUID, source `manual`, state `unknown` and no observation time. It does not contact devices, change discovery settings or update collection time. It is drawn as unverified and excluded from MAC forwarding paths, access-port classification and redundancy estimates until separate discovery evidence exists.
 
-Records belong to the selected Company, are limited to 1,000 per map, and use the existing topology JSON storage without a schema change. Endpoint/field validation and normalized, direction-independent port-pair duplicate checks apply. Every create/update/delete submits the current manual revision; concurrent stale edits receive HTTP 409. The dialog preserves the failed edit and offers Reload saved links before retrying. Existing map authorization remains administrator-only; per-module View/Edit and Branch/Space scope acceptance are still open.
+Records belong to the selected Company, are limited to 1,000 per map, and use the existing topology JSON storage without a schema change. Endpoint/field validation and normalized, direction-independent port-pair duplicate checks apply. Every create/update/delete submits the current manual revision; concurrent stale edits receive HTTP 409. The dialog preserves the failed edit and offers Reload saved links before retrying. Mutation authorization remains administrator-only; scoped readers can view saved data. General per-module View/Edit and filtered Space-map acceptance are still open.
 
 Refresh preserves manual IDs and labels. When an endpoint is absent, its record stays in the list and reappears on the canvas when the endpoint returns. When discovery independently reports the same normalized cable, one discovered cable is displayed with a separate manual-record association; editing/deleting the manual record does not overwrite that discovery evidence. Deleting the current map clears its active manual records and advances the revision, while settings, host keys, MAC registry and archived snapshots remain unchanged. Saved snapshots retain the manual records present at collection time. Manual devices can be created without an IP or credentials; explicit saved-device association is available for comparison; graph consolidation and actual physical identity verification remain pending; saved serial replacement now suspends comparison until explicit review.
 

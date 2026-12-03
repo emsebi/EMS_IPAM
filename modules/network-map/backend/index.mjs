@@ -15,6 +15,7 @@ export function createModule(ctx) {
   const collector=ctx.collectNetworkDevice||collectDevice,probe=ctx.networkProbe||probeTcp;
   const folder=c=>path.join(directory,crypto.createHash('sha256').update(c).digest('hex').slice(0,24));
   const readSettings=async c=>(await pool.query('SELECT settings,password_ciphertext FROM network_map_settings WHERE company_id=$1',[c])).rows[0];
+  const readRoot=async c=>(await pool.query("SELECT settings->>'rootId' AS id FROM network_map_settings WHERE company_id=$1",[c])).rows[0]?.id||'';
   const readState=async c=>{
     const state=(await pool.query('SELECT topology,layout FROM network_map_state WHERE company_id=$1',[c])).rows[0]||{topology:emptyTopology(),layout:{positions:{},background:''}};
     return {...state,topology:withBundleEvidence(state.topology)};
@@ -93,9 +94,23 @@ export function createModule(ctx) {
     for(const h of hosts){try{const mac=normalizeMac(h.mac);if(!found.has(mac))found.set(mac,{...h,mac,source:'ipam'});}catch{}}return [...found.values()];
   }
   return {match:(_req,url)=>url.pathname===base||url.pathname.startsWith(base+'/'),async handle(req,res,url,user){
-    requireAdmin(user);const c=text(url.searchParams.get('companyId'),100);
+    const route=url.pathname.slice(base.length),method=req.method,canEdit=user?.role==='admin';
+    // Map visibility is independent of IPAM access. A Space grant cannot reveal
+    // a Company-wide topology, nor does a parent Company grant include branches.
+    if(!canEdit){
+      if(!user?.id||!(await pool.query('SELECT 1 FROM user_module_access WHERE user_id=$1 AND module_id=$2',[user.id,'network-map'])).rowCount)throw fail('Network Map access is forbidden: module not assigned.',403);
+      if(method!=='GET'||!['/companies','/state','/macs','/trace','/trace-ip','/impact'].includes(route))requireAdmin(user);
+    }
+    const capabilities={view:true,edit:canEdit};
+    if(route==='/companies'&&method==='GET'){
+      const items=(await pool.query(`SELECT c.id,c.name,c.kind FROM companies c WHERE c.deleted_at IS NULL
+        AND ($1::boolean OR EXISTS (SELECT 1 FROM user_company_access a WHERE a.company_id=c.id AND a.user_id=$2)) ORDER BY c.name,c.id`,[canEdit,user?.id||''])).rows;
+      return json(res,200,{ok:true,items,capabilities});
+    }
+    const c=text(url.searchParams.get('companyId'),100);
+    if(!canEdit&&!(await pool.query(`SELECT 1 FROM user_company_access a JOIN companies c ON c.id=a.company_id
+      WHERE a.user_id=$1 AND a.company_id=$2 AND c.deleted_at IS NULL`,[user.id,c])).rowCount)throw fail('Network Map Company access is not assigned.',403);
     if(!c||(await pool.query('SELECT id FROM companies WHERE id=$1 AND deleted_at IS NULL',[c])).rowCount!==1)throw fail('Select an active company.');
-    const route=url.pathname.slice(base.length),method=req.method;
     if(route==='/settings'&&method==='GET'){
       const row=await readSettings(c);return json(res,200,{ok:true,settings:{...defaults,...row?.settings},hasPassword:!!row?.password_ciphertext,
         archivePath:'backups/network-map/'+path.basename(folder(c)),hostKeyPolicy:'trust-on-first-use; changed keys blocked'});
@@ -110,7 +125,9 @@ export function createModule(ctx) {
       await pool.query(`INSERT INTO network_map_settings(company_id,settings,password_ciphertext) VALUES($1,$2::jsonb,$3) ON CONFLICT(company_id) DO UPDATE SET settings=excluded.settings,password_ciphertext=excluded.password_ciphertext,updated_at=now()`,[c,JSON.stringify(settings),cipher]);
       await audit(user,'network-map.settings','network_map',c,{companyId:c});return json(res,200,{ok:true});
     }
-    if(route==='/state'&&method==='GET')return json(res,200,{ok:true,...await readState(c),job:jobs.get(c)||null});
+    if(route==='/state'&&method==='GET'){
+      return json(res,200,{ok:true,...await readState(c),rootId:await readRoot(c),capabilities,job:canEdit?jobs.get(c)||null:null});
+    }
     const manualNodeRoute=route.match(/^\/manual-nodes(?:\/([0-9a-f]{8}-[0-9a-f-]{27}))?$/i);
     if(manualNodeRoute&&['POST','PUT','DELETE'].includes(method)){
       if((method==='POST')===!!manualNodeRoute[1])throw fail('Invalid manual device operation.');
@@ -225,7 +242,7 @@ export function createModule(ctx) {
       }finally{healthLocks.delete(c);}
     }
     if(route==='/impact'&&method==='GET'){
-      const {topology}=await readState(c),record=await readSettings(c);return json(res,200,{ok:true,...impact(topology,record?.settings.rootId,{nodeId:url.searchParams.get('nodeId'),linkId:url.searchParams.get('linkId')})});
+      const {topology}=await readState(c);return json(res,200,{ok:true,...impact(topology,await readRoot(c),{nodeId:url.searchParams.get('nodeId'),linkId:url.searchParams.get('linkId')})});
     }
     if(route==='/macs'&&method==='GET')return json(res,200,{ok:true,items:await macRecords(c)});
     if(route==='/macs'&&method==='POST'){
@@ -240,12 +257,12 @@ export function createModule(ctx) {
         FROM hosts h JOIN address_spaces s ON s.id=h.space_id
         WHERE s.company_id=$1 AND h.ip=$2 AND ($3::text='' OR s.id=$3)
           AND h.deleted_at IS NULL AND s.deleted_at IS NULL ORDER BY h.space_id,h.id LIMIT 101`,[c,ip,spaceId])).rows;
-      const {topology}=await readState(c),record=await readSettings(c);
-      return json(res,200,{ok:true,...traceSavedIp(topology,ip,rows,record?.settings.rootId)});
+      const {topology}=await readState(c);
+      return json(res,200,{ok:true,...traceSavedIp(topology,ip,rows,await readRoot(c))});
     }
     if(route==='/trace'&&method==='GET'){
-      const mac=normalizeMac(url.searchParams.get('mac')),{topology}=await readState(c),record=await readSettings(c);
-      return json(res,200,{ok:true,...traceMac(topology,mac,record?.settings.rootId),vendor:await vendor(mac),record:(await macRecords(c)).find(m=>m.mac===mac)||null});
+      const mac=normalizeMac(url.searchParams.get('mac')),{topology}=await readState(c);
+      return json(res,200,{ok:true,...traceMac(topology,mac,await readRoot(c)),vendor:await vendor(mac),record:(await macRecords(c)).find(m=>m.mac===mac)||null});
     }
     if(route==='/snapshots'&&method==='GET')return json(res,200,{ok:true,items:(await pool.query('SELECT id,created_at AS "createdAt",source FROM network_map_snapshots WHERE company_id=$1 ORDER BY created_at DESC LIMIT 20',[c])).rows});
     const download=route.match(/^\/snapshots\/([^/]+)\/download$/);

@@ -1,3 +1,4 @@
+import {assertScopedMapReads} from '../../modules/network-map/tests/scoped-read-check.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -87,6 +88,7 @@ test('network-map migration and manual discovery persist on PostgreSQL 16',async
   await assertManualLinks({pool,call:(...args)=>call(module,...args)});
   await assertManualNodes({pool,call:(...args)=>call(module,...args)});
   await assertManualAssociations({pool,call:(...args)=>call(module,...args)});
+  await assertScopedMapReads({pool,call:(...args)=>call(module,...args)});
   assert.equal(collects,1,'manual link operations must not contact devices');
  }finally{
   await pool.end();

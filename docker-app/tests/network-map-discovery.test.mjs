@@ -1,3 +1,4 @@
+import {assertScopedMapReads} from '../../modules/network-map/tests/scoped-read-check.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -231,6 +232,13 @@ test('explicit synthetic refresh archives manual links and retains them while an
  test('explicit manual associations preserve discovery, layout, archives and company/role isolation',async()=>{
  const f=await fixture();try{
   await assertManualAssociations({pool:f.pool,call:f.call});
+  assert.equal(f.getCollects(),0);assert.equal(f.getProbes(),0);
+ }finally{await f.close();}
+});
+
+ test('Company-scoped map readers cannot edit, collect, read settings or cross branch/Space grants',async()=>{
+ const f=await fixture();try{
+  await assertScopedMapReads({pool:f.pool,call:f.call});
   assert.equal(f.getCollects(),0);assert.equal(f.getProbes(),0);
  }finally{await f.close();}
 });

@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import {assertScopedMapBrowser} from '../../modules/network-map/tests/scoped-read-browser.mjs';
 import {assertManualAssociationBrowser} from '../../modules/network-map/tests/manual-association-browser.mjs';
 
 const appDir = path.resolve(import.meta.dirname, '..');
@@ -1213,6 +1214,9 @@ try {
   assert.deepEqual(pathWrites,[]);
   assert.equal((await api('/api/network-map/snapshots?companyId=test-co')).items.length,0);
   check('MAC path distinguishes missing root, absent root, disconnected observation and root-local observation without discovery');
+
+  await assertScopedMapBrowser({browser,api,baseURL,outputDir});
+  check('Company-scoped map viewer reads saved detail/trace without edits, probes, settings or IPAM grants; Space-only access stays closed');
 
   // Restore the inventory fixture before unrelated module and viewer checks.
   await api('/api/hosts/test-space/192.0.2.60','DELETE');

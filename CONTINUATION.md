@@ -1,3 +1,15 @@
+# Company / branch scoped read-only Network Map — 2026-12-04
+
+Continue draft #93 from bd0e571 (CI 47190938302 green). Fresh main remains 5c341bc, the screenshot-only child of merged #97/e672469 (CI 47122023362 and isolated rollback 47122023339 green). #100/1fbc40d and #99/c16fb00 remain green; #12 still needs user visual acceptance. Do not redo these completed increments or their unchanged CI.
+
+Map 0.2.0-lab.10 opens saved topology/detail/highlight/impact/IP-MAC trace to non-admin users with BOTH the explicit network-map module grant and Company/branch grant. Its own minimal Company selector works without granting IPAM. Parent grants do not inherit to branches; Space-only grants cannot reveal a whole-Company map. Backend allowlist denies settings, archives and all mutations/probes; viewer UI omits editor/connection controls and prevents position dragging. Grants are checked per request. Existing shared grants are read only: no Core/runtime/auth/schema/RADIUS changes. General per-module editor capabilities and filtered Space maps remain open.
+
+Targeted local API/model suite: 23 passed, including a shared embedded/native PostgreSQL authorization matrix for all four non-admin roles, cross-company/parent/Space/deleted scopes, revoked grants and no saved-data changes or network calls. Browser acceptance adds actual bilingual viewer detail/trace/manual-cable/drag/grant-revocation checks without IPAM grants. Exact published-SHA CI/browser evidence must be recorded in #93/#89; local Chromium/Docker are unavailable. Do not claim CI success before the run finishes.
+
+VM: no deployment/contact, current deployed SHA unverified. Operational app-only adapter, durable installed configuration/Compose, host ownership/exclusive writer policy and retained frozen-module startup compatibility still gate rollout. Historical mixed source 613c217 excludes this increment. RADIUS entirely frozen, no real equipment/network contact, no scan/Config Push, no old lab-deploy/updater. Dark Mode and real data unchanged. PARTIAL, not ready-for-test/stable/DONE. Continue open #89 rows and #66 independently; Work executes, Chat handles decisions, GitHub/#89 owns status.
+
+---
+
 # Review changed device serials before comparing manual cables — 2026-12-03
 
 Continue draft #93 from 0c366d2, with its four CI gates already green. Fresh main 5c341bc is the screenshot-only child of #97 merge e672469; merge CI 47122023362 and isolated rollback 47122023339 are green. #97 is merged and must not be redone. #100 at 1fbc40d and #99 at c16fb00 have green CI; #12 still awaits user visual acceptance. #89/#66 and both acceptance contracts remain binding. Incorporate current main without reverting its install/rollback/retained-source work; resolve only continuation/checksum conflicts, retaining both histories.
