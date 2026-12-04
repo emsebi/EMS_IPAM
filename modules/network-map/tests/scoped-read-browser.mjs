@@ -52,9 +52,9 @@ export async function assertScopedMapBrowser({browser,api,baseURL,outputDir}) {
         const row=page.locator(`.nm-ip-record[data-space-id="${space.id}"]`);
         assert.equal(await row.getAttribute('data-company-id'),'test-co');
         assert.equal(await row.getAttribute('data-domain-id'),space.domain.id);
-        const text=await row.textContent();
-        assert.ok(text.includes('Test Company'));assert.ok(text.includes('Trace <LAN>'));assert.ok(text.includes(space.domain.name));
-        assert.ok(text.includes(i?'198.18.96.0/23':'198.18.96.0/24'));
+        for(const [field,value] of Object.entries({company:'Test Company',space:'Trace <LAN>',domain:space.domain.name,cidr:i?'198.18.96.0/23':'198.18.96.0/24'})){
+          assert.equal(await row.locator(`[data-ip-context="${field}"]`).textContent(),value,`${language}: saved ${field} must not be translated`);
+        }
         assert.equal(await row.locator('lan').count(),0,'scope labels are escaped');
       }
       await page.locator('[data-ip-mac]').click();await page.locator('.nm-trace-result').waitFor();

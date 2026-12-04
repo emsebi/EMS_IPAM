@@ -2,7 +2,7 @@
 
 ## IPv4 results carry their routing scope
 
-Saved IPv4 results include Company/branch name and ID, Space name/ID/CIDR and routing-domain name/ID from the authorized API query. The bilingual map renders that context even for a Network-Map-only user whose IPAM bootstrap is empty. Duplicate names and IPs remain separate records; equal MACs do not collapse two inventory identities or select a VRF. Multiple records are labeled ambiguous while shared MAC forwarding evidence is shown once. Missing legacy metadata is unknown rather than an invented Default domain.
+Saved IPv4 results include Company/branch name and ID, Space name/ID/CIDR and routing-domain name/ID from the authorized API query. The bilingual map renders that context even for a Network-Map-only user whose IPAM bootstrap is empty. Duplicate names and IPs remain separate records; equal MACs do not collapse two inventory identities or select a VRF. Multiple records are labeled ambiguous while shared MAC forwarding evidence is shown once. Missing legacy metadata is unknown rather than an invented Default domain. Saved Company/Space/domain and endpoint labels are isolated from automatic UI translation, so names such as `Test Company` or `Default` remain verbatim in Persian and English.
 
 This is saved inventory context, not a live ARP binding or a verified VRF-specific forwarding path. Host edit time and switch collection time remain separate. Existing Company/module guards and archived-data exclusions apply; no schema, permission, collector or RADIUS change.
 
