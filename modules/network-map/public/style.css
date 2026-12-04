@@ -37,3 +37,11 @@ html[data-theme="dark"] .nm-archive article{border-color:#35425a}
 html[data-theme="dark"] .nm-facts dt,
 html[data-theme="dark"] .nm-capabilities span{color:#b5c5dc}
 html[data-theme="dark"] .nm-dialog{background:#182338;color:#e7edf7;border-color:#35425a}
+
+/* Manual cable editor reuses existing theme colors and dialog behavior. */
+.nm-manual-dialog{width:720px}.nm-manual-dialog .nm-form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.nm-manual-list{display:grid;gap:10px}.nm-manual-list article{overflow-wrap:anywhere}.nm-manual-list p{font-size:12px;line-height:1.8}.nm-manual-list small{display:block;margin-bottom:10px}.nm-manual-dialog #nmManualError:empty{display:none}
+@media(max-width:600px){.nm-manual-dialog .nm-form-grid{grid-template-columns:minmax(0,1fr)}}
+
+.nm-manual-ports{display:grid;gap:8px;margin:12px 0}.nm-manual-ports button{min-width:0;overflow-wrap:anywhere;white-space:normal}
+
+.nm-reconcile{overflow-wrap:anywhere;font-size:12px;line-height:1.8}.nm-reconcile ul{padding-inline-start:20px}.nm-reconcile small{display:block}.nm-reconcile:empty{display:none}

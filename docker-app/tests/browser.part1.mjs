@@ -7,6 +7,8 @@ import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import {assertScopedMapBrowser} from '../../modules/network-map/tests/scoped-read-browser.mjs';
+import {assertManualAssociationBrowser} from '../../modules/network-map/tests/manual-association-browser.mjs';
 
 const appDir = path.resolve(import.meta.dirname, '..');
 const port = process.env.EMS_TEST_PORT || '18191';
@@ -826,6 +828,8 @@ try {
   await api('/api/nac/preview?nasId='+browserNas.id+'&mac=02:12:34:56:78:9a');
   check('NAC per-switch guest profile, MAC override, simulator, read-only CLI and responsive UI');
   await page.locator('button.module-nav-link[data-module-id="network-map"]').click();
+  await page.locator('#nmManualNodes').waitFor({state:'visible'});
+  await page.locator('[data-nm-tab="settings"]').click();
   await page.locator('#nmSettings').waitFor({state:'visible'});
   await page.locator('#nmUsername').fill('browser-readonly');
   await page.locator('#nmPassword').fill('Browser-Map-Password');
@@ -840,6 +844,303 @@ try {
   assert.equal(await page.locator('.nm-canvas').count(),1);
   check('Smart Network Map saves encrypted read-only settings without starting discovery');
   await page.screenshot({path:path.join(outputDir,'network-map-settings.png'),fullPage:true});
+
+  const bundleBefore=await api('/api/network-map/state?companyId=test-co'),bundleWrites=[];
+  const onBundleRequest=req=>{if(req.url().includes('/api/network-map/')&&req.method()!=='GET')bundleWrites.push(req.url());};
+  page.on('request',onBundleRequest);
+  const downBundle=bundleBefore.topology.links.find(l=>l.sourcePort==='Eth1/2');
+  assert.equal(downBundle.state,'down');
+  const chooseBundle=async()=>{
+    const link=page.locator(`[data-link="${downBundle.id}"]`);
+    await link.focus();await link.press('Enter');
+    await page.locator('.nm-link-state[data-state="down"]').waitFor();
+  };
+  await chooseBundle();
+  assert.equal(await page.locator(`[data-link="${downBundle.id}"] .nm-link.down.nm-highlight`).count(),1);
+  const sourceBundle=page.locator('.nm-link-endpoint[data-endpoint="source"]');
+  const targetBundle=page.locator('.nm-link-endpoint[data-endpoint="target"]');
+  assert.equal(await sourceBundle.locator('[data-bundle="Po50"]').count(),1);
+  assert.equal(await targetBundle.locator('[data-bundle="Po2"]').count(),1);
+  assert.equal(await sourceBundle.locator('.nm-bundle-member').count(),3);
+  assert.equal(await targetBundle.locator('.nm-bundle-member').count(),2);
+  assert.match(await sourceBundle.locator('[data-member-state="suspended"]').textContent(),/Eth1\/2.*تعلیق‌شده/);
+  assert.match(await sourceBundle.locator('[data-member-state="standby"]').textContent(),/Eth1\/3.*آماده‌به‌کار/);
+  assert.match(await page.locator('#nmDetail').textContent(),/نه تست زنده/);
+  await page.screenshot({path:path.join(outputDir,'network-map-bundle-detail.png'),fullPage:true});
+  await page.locator('#nmLinkDevice1').click();
+  assert.match(await page.locator('.nm-detail-head').textContent(),/Synthetic IOS/);
+  await chooseBundle();
+  const bundleAfter=await api('/api/network-map/state?companyId=test-co');
+  assert.deepEqual(bundleAfter,bundleBefore,'opening and highlighting bundle evidence must not change map/layout/time');
+  page.off('request',onBundleRequest);assert.deepEqual(bundleWrites,[]);
+  assert.equal((await api('/api/network-map/snapshots?companyId=test-co')).items.length,0);
+  check('Saved LAG detail distinguishes suspended and standby members, independent endpoint bundles and highlight without discovery');
+
+  const rosWrites=[];
+  const onRosRequest=req=>{if(req.url().includes('/api/network-map/')&&req.method()!=='GET')rosWrites.push(req.url());};
+  page.on('request',onRosRequest);
+  for(const [port,name,protocol] of [['ether2','bond-lacp','802.3ad'],['ether4','bond backup','active-backup']]){
+    const savedLink=bundleBefore.topology.links.find(l=>l.targetPort===port);
+    assert.equal(savedLink.state,'down');assert.equal(savedLink.targetBundle.kind,'routeros-bond');
+    const element=page.locator(`[data-link="${savedLink.id}"]`);
+    await element.focus();await element.press('Enter');
+    const detail=page.locator(`.nm-link-endpoint[data-endpoint="target"] [data-bundle="${name}"]`);
+    await detail.waitFor();assert.match(await detail.textContent(),new RegExp(protocol));
+    assert.equal(await detail.locator('.nm-bundle-member').count(),2);
+    assert.match(await detail.locator('[data-member-state="inactive"]').textContent(),/غیرفعال \(قطع یا پشتیبان\)/);
+    assert.equal(await element.locator('.nm-link.down.nm-highlight').count(),1);
+    assert.match(await page.locator('#nmDetail').textContent(),/نه تست زنده/);
+  }
+  await page.screenshot({path:path.join(outputDir,'network-map-routeros-bonding.png'),fullPage:true});
+  assert.deepEqual(await api('/api/network-map/state?companyId=test-co'),bundleBefore);
+  page.off('request',onRosRequest);assert.deepEqual(rosWrites,[]);
+  assert.equal((await api('/api/network-map/snapshots?companyId=test-co')).items.length,0);
+  check('Saved RouterOS LACP and active-backup details retain independent members and inactive evidence without a scan or write');
+
+  const manualBefore=await api('/api/network-map/state?companyId=test-co'),manualRequests=[];
+  const onManualRequest=req=>{if(req.url().includes('/api/network-map/')&&req.method()!=='GET')manualRequests.push(new URL(req.url()).pathname);};
+  page.on('request',onManualRequest);
+  // The second node used to become both default endpoints, producing a self-link error.
+  const secondMapNode=manualBefore.topology.nodes[1].id;
+  await page.locator(`[data-id="${secondMapNode}"]`).focus();
+  await page.locator(`[data-id="${secondMapNode}"]`).press('Enter');
+  await page.locator('#nmManualLinks').click();
+  assert.equal(await page.locator('#nmManualSource').inputValue(),secondMapNode);
+  assert.notEqual(await page.locator('#nmManualTarget').inputValue(),secondMapNode);
+  await page.locator('#nmManualSource').selectOption('198.51.100.20');
+  await page.locator('#nmManualTarget').selectOption('198.51.100.21');
+  await page.locator('#nmManualSourcePort').fill('Ethernet1/20');
+  await page.locator('#nmManualTargetPort').fill('GigabitEthernet1/0/20');
+  await page.locator('#nmManualLabel').fill('<img src=x onerror=alert(1)> Synthetic cable');
+  // Re-selecting the same device preserves typing; changing it invalidates only its own port.
+  await page.locator('#nmManualSource').selectOption('198.51.100.20');
+  assert.equal(await page.locator('#nmManualSourcePort').inputValue(),'Ethernet1/20');
+  await page.locator('#nmManualSource').selectOption('198.51.100.21');
+  assert.equal(await page.locator('#nmManualSourcePort').inputValue(),'');
+  assert.equal(await page.locator('#nmManualTargetPort').inputValue(),'GigabitEthernet1/0/20');
+  await page.locator('#nmManualSourcePort').fill('Gi1/0/30');
+  assert.equal(await page.locator('#nmManualTarget').evaluate(el=>el.validity.customError),true);
+  await page.locator('#nmManualSave').click();
+  assert.deepEqual(manualRequests,[],'Self-link validation must not submit or mutate the saved map');
+  await page.locator('#nmManualTarget').selectOption('198.51.100.20');
+  assert.equal(await page.locator('#nmManualTargetPort').inputValue(),'');
+  assert.equal(await page.locator('#nmManualSourcePort').inputValue(),'Gi1/0/30');
+  assert.equal(await page.locator('#nmManualTarget').evaluate(el=>el.validity.customError),false);
+  assert.equal(await page.locator('#nmManualLabel').inputValue(),'<img src=x onerror=alert(1)> Synthetic cable');
+  await page.locator('#nmManualSource').selectOption('198.51.100.20');
+  await page.locator('#nmManualTarget').selectOption('198.51.100.21');
+  await page.locator('#nmManualSourcePort').fill('Ethernet1/20');
+  await page.locator('#nmManualTargetPort').fill('GigabitEthernet1/0/20');
+  await page.locator('#nmManualSave').click();
+  await page.locator('#nmManualDialog').waitFor({state:'hidden'});
+  let manualState=await api('/api/network-map/state?companyId=test-co');
+  const manualId=manualState.topology.manualLinks[0].id,manualRoute='/api/network-map/manual-links/'+manualId.slice(7)+'?companyId=test-co';
+  const manualGraphic=page.locator(`[data-link="${manualId}"]`);
+  await manualGraphic.focus();await manualGraphic.press('Enter');
+  await page.locator('.nm-link-state[data-state="unknown"]').waitFor();
+  assert.match(await page.locator('#nmDetail').textContent(),/دستی.*تأیید نشده/);
+  assert.match(await page.locator('#nmDetail').textContent(),/<img src=x/);
+  assert.equal(await page.locator('#nmDetail img').count(),0);
+  assert.equal(manualState.topology.manualLinks[0].observedAt,null);
+  assert.equal(manualState.topology.updatedAt,manualBefore.topology.updatedAt);
+  await page.screenshot({path:path.join(outputDir,'network-map-manual-link.png'),fullPage:true});
+  await page.locator('#nmManualEditSelected').click();
+  assert.equal(await page.locator('#nmManualSource').inputValue(),'198.51.100.20');
+  assert.equal(await page.locator('#nmManualTarget').inputValue(),'198.51.100.21');
+  assert.equal(await page.locator('#nmManualSourcePort').inputValue(),'Eth1/20');
+  assert.equal(await page.locator('#nmManualTargetPort').inputValue(),'Gi1/0/20');
+  const manualValues={source:'198.51.100.20',target:'198.51.100.21',sourcePort:'Eth1/20',targetPort:'Gi1/0/20'};
+  await api(manualRoute,'PUT',{...manualValues,revision:1,label:'Concurrent saved label'});
+  await page.locator('#nmManualLabel').fill('Stale edit must not win');
+  const manualStaleResponse=page.waitForResponse(r=>r.url().includes('/manual-links/')&&r.request().method()==='PUT');
+  await page.locator('#nmManualSave').click();assert.equal((await manualStaleResponse).status(),409);
+  await page.locator('#nmManualError').getByText(/Reload/).waitFor();
+  assert.equal((await api('/api/network-map/state?companyId=test-co')).topology.manualLinks[0].label,'Concurrent saved label');
+  await page.locator('#nmManualReload').click();
+  await page.waitForFunction(()=>document.querySelector('#nmManualLabel')?.value==='Concurrent saved label');
+  await page.locator('#nmManualLabel').fill('Verified UI cable record');
+  await page.locator('#nmManualSave').click();await page.locator('#nmManualDialog').waitFor({state:'hidden'});
+  await page.reload();await page.locator('button.module-nav-link[data-module-id="network-map"]').click();
+  await page.locator('#nmCompany').selectOption('test-co');
+  await page.locator(`[data-link="${manualId}"]`).waitFor();
+  await page.locator('#nmManualLinks').click();
+  assert.match(await page.locator(`[data-manual-id="${manualId}"]`).textContent(),/Verified UI cable record/);
+  for(const width of [390,1440]){
+    await page.setViewportSize({width,height:980});
+    const size=await page.locator('#nmManualDialog').evaluate(el=>({content:el.scrollWidth,view:el.clientWidth}));
+    assert.ok(size.content<=size.view+1,'Manual editor must fit at '+width);
+  }
+  await page.screenshot({path:path.join(outputDir,'network-map-manual-editor.png'),fullPage:true});
+  const manualDeletedResponse=page.waitForResponse(r=>r.url().includes('/manual-links/')&&r.request().method()==='DELETE');
+  await page.locator(`[data-manual-delete="${manualId}"]`).click();assert.equal((await manualDeletedResponse).status(),200);
+  await page.locator(`[data-manual-id="${manualId}"]`).waitFor({state:'detached'});
+  await page.locator('#nmManualClose').click();
+  manualState=await api('/api/network-map/state?companyId=test-co');
+  assert.deepEqual(manualState.topology.manualLinks,[]);assert.equal(manualState.topology.manualRevision,4);
+  assert.deepEqual(manualState.topology.nodes,manualBefore.topology.nodes);
+  assert.deepEqual(manualState.topology.links,manualBefore.topology.links);
+  assert.deepEqual(manualState.layout,manualBefore.layout);
+  assert.deepEqual(await api('/api/network-map/settings?companyId=test-co'),mapSettings);
+  assert.equal((await api('/api/network-map/snapshots?companyId=test-co')).items.length,0);
+  page.off('request',onManualRequest);
+  assert.ok(manualRequests.length>=4);assert.ok(manualRequests.every(p=>p.startsWith('/api/network-map/manual-links')),'manual edit must not scan, probe or save connection settings');
+  check('Manual link UI creates unverified cable, escapes labels, rejects stale edits, reloads and deletes without device contact');
+
+  // A contradictory manual endpoint is a review item, not a live fault or automatic repair.
+  const reconcileBefore=await api('/api/network-map/state?companyId=test-co');
+  const observedCable=reconcileBefore.topology.links.find(l=>l.sourcePort&&l.targetPort);
+  assert.ok(observedCable);
+  const reconcileWrites=[],onReconcileWrite=req=>{if(req.url().includes('/api/network-map/')&&req.method()!=='GET')reconcileWrites.push(new URL(req.url()).pathname);};
+  page.on('request',onReconcileWrite);
+  await page.locator('#nmManualLinks').click();
+  await page.locator('#nmManualSource').selectOption(observedCable.source);
+  await page.locator('#nmManualTarget').selectOption(observedCable.target);
+  await page.locator('#nmManualSourcePort').fill(observedCable.sourcePort);
+  await page.locator('#nmManualTargetPort').fill('documented-other-port');
+  await page.locator('#nmManualLabel').fill('Review synthetic endpoint mismatch');
+  await page.locator('#nmManualSave').click();await page.locator('#nmManualDialog').waitFor({state:'hidden'});
+  const reconcileSaved=await api('/api/network-map/state?companyId=test-co'),reviewId=reconcileSaved.topology.manualLinks[0].id;
+  assert.ok(reconcileSaved.topology.manualLinkChecks[0].conflictingLinkIds.includes(observedCable.id));
+  assert.equal(reconcileSaved.topology.links.find(l=>l.id===reviewId).state,'unknown');
+  const writesBeforeReview=reconcileWrites.length;
+  for(const language of ['fa','en']){
+    if(await page.locator('#languageSelect').inputValue()!==language){
+      await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption(language)]);
+      await page.locator('button.module-nav-link[data-module-id="network-map"]').click();
+      await page.locator('#nmCompany').selectOption('test-co');
+    }
+    await page.locator('#nmReviewConflicts').click();
+    const review=page.locator(`[data-reconcile-id="${reviewId}"]`);
+    assert.match(await review.textContent(),language==='fa'?/مقصد ثبت‌شدهٔ متفاوت/:/Different recorded peer/);
+    assert.match(await review.textContent(),new RegExp(observedCable.protocol));
+    assert.ok((await review.textContent()).includes(observedCable.sourcePort));
+    assert.ok((await review.textContent()).includes(observedCable.targetPort));
+    assert.match(await review.textContent(),language==='fa'?/خرابی زنده را ثابت نمی‌کند/:/does not establish a live fault/);
+    for(const width of [390,1440]){
+      await page.setViewportSize({width,height:980});
+      const size=await page.locator('#nmManualDialog').evaluate(el=>({content:el.scrollWidth,view:el.clientWidth}));
+      assert.ok(size.content<=size.view+1,'Reconciliation list must fit at '+width);
+    }
+    await page.screenshot({path:path.join(outputDir,`network-map-cable-reconciliation-${language}.png`),fullPage:true});
+    await page.locator(`[data-manual-review="${reviewId}"]`).click();
+    await page.locator('#nmManualDialog').waitFor({state:'hidden'});
+    assert.equal(await page.locator(`[data-link="${reviewId}"] .nm-highlight`).count(),1);
+    assert.equal(await page.locator(`[data-link="${observedCable.id}"] .nm-highlight`).count(),1);
+    await page.locator(`#nmDetail [data-reconcile-id="${reviewId}"]`).waitFor();
+  }
+  assert.equal(reconcileWrites.length,writesBeforeReview,'Review/highlight/language change must not mutate or collect');
+  assert.deepEqual(await api('/api/network-map/state?companyId=test-co'),reconcileSaved);
+  await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('fa')]);
+  await page.locator('button.module-nav-link[data-module-id="network-map"]').click();await page.locator('#nmCompany').selectOption('test-co');
+  await page.locator('#nmReviewConflicts').click();
+  await page.locator(`[data-manual-delete="${reviewId}"]`).click();
+  await page.locator(`[data-manual-id="${reviewId}"]`).waitFor({state:'detached'});
+  await page.locator('#nmManualClose').click();
+  await page.locator('#nmReviewConflicts').waitFor({state:'detached'});
+  const reconcileAfter=await api('/api/network-map/state?companyId=test-co');
+  assert.deepEqual(reconcileAfter.topology.links,reconcileBefore.topology.links);
+  assert.deepEqual(reconcileAfter.topology.nodes,reconcileBefore.topology.nodes);
+  assert.deepEqual(reconcileAfter.layout,reconcileBefore.layout);
+  assert.deepEqual(reconcileAfter.topology.manualLinkChecks,[]);
+  assert.deepEqual(await api('/api/network-map/settings?companyId=test-co'),mapSettings);
+  assert.equal((await api('/api/network-map/snapshots?companyId=test-co')).items.length,0);
+  page.off('request',onReconcileWrite);
+  assert.ok(reconcileWrites.every(p=>p.startsWith('/api/network-map/manual-links')));
+  check('Saved/manual cable endpoint mismatches show bilingual evidence, highlight both records, preserve data and clear after explicit deletion without discovery');
+
+  const nodesBefore=await api('/api/network-map/state?companyId=test-co'),nodeWrites=[];
+  const onNodeWrite=req=>{if(req.url().includes('/api/network-map/')&&req.method()!=='GET')nodeWrites.push(new URL(req.url()).pathname);};
+  page.on('request',onNodeWrite);
+  await page.locator('[data-nm-tab="demo"]').click();
+  await page.locator('[data-demo-node="unmanaged"]').focus();await page.locator('[data-demo-node="unmanaged"]').press('Enter');
+  assert.match(await page.locator('#nmDemoDetail').textContent(),/Port 2.*eth0/);
+  assert.deepEqual(await api('/api/network-map/state?companyId=test-co'),nodesBefore);
+  assert.deepEqual(nodeWrites,[],'example must not change company data or collect');
+  await page.locator('#nmDemoManual').click();
+  for(const [name,kind,ports] of [['Synthetic unmanaged','unmanaged-switch','Port 1\nPort 2'],['Synthetic PC','pc','eth0']]){
+    await page.locator('#nmNodeName').fill(name);await page.locator('#nmNodeKind').selectOption(kind);
+    await page.locator('#nmNodePorts').fill(ports);await page.locator('#nmNodeLocation').fill('Synthetic rack');
+    await page.locator('#nmNodeForm [type=submit]').click();
+    await page.waitForFunction(()=>document.querySelector('#nmNodeName')?.value==='');
+  }
+  await page.locator('#nmNodeClose').click();
+  let nodeState=await api('/api/network-map/state?companyId=test-co');
+  const switchId=nodeState.topology.manualNodes.find(n=>n.name==='Synthetic unmanaged').id;
+  const pcId=nodeState.topology.manualNodes.find(n=>n.name==='Synthetic PC').id;
+  const chooseManualSwitch=async()=>{const el=page.locator(`[data-id="${switchId}"]`);await el.focus();await el.press('Enter');};
+  // A free documented port opens a cable draft with the selected device and port intact.
+  await page.locator(`[data-id="${pcId}"]`).focus();await page.locator(`[data-id="${pcId}"]`).press('Enter');
+  const writesBeforeDraft=nodeWrites.length;
+  await page.locator('[data-recorded-port="eth0"]').click();
+  assert.equal(await page.locator('#nmManualSource').inputValue(),pcId);
+  assert.notEqual(await page.locator('#nmManualTarget').inputValue(),pcId);
+  assert.equal(await page.locator('#nmManualSourcePort').inputValue(),'eth0');
+  assert.deepEqual(await page.locator('#nmSourcePorts option').evaluateAll(options=>options.map(o=>o.value)),['eth0']);
+  await page.locator('#nmManualTarget').selectOption(switchId);
+  assert.deepEqual(await page.locator('#nmTargetPorts option').evaluateAll(options=>options.map(o=>o.value)),['Port 1','Port 2']);
+  await page.locator('#nmManualTargetPort').fill('Port 1');
+  await page.screenshot({path:path.join(outputDir,'network-map-cable-endpoints.png'),fullPage:true});
+  await page.locator('#nmManualClose').click();
+  assert.equal(nodeWrites.length,writesBeforeDraft,'Opening or cancelling a port draft must not write or collect');
+  assert.deepEqual(await api('/api/network-map/state?companyId=test-co'),nodeState);
+  await chooseManualSwitch();
+  assert.match(await page.locator('#nmDetail').textContent(),/کابلی برای این تجهیز ثبت نشده/);
+  await page.locator('#nmManualNodeAddLink').click();
+  assert.equal(await page.locator('#nmManualSource').inputValue(),switchId);
+  await page.locator('#nmManualTarget').selectOption(pcId);
+  await page.locator('#nmManualSourcePort').fill('Port 2');await page.locator('#nmManualTargetPort').fill('eth0');
+  await page.locator('#nmManualSave').click();await page.locator('#nmManualDialog').waitFor({state:'hidden'});
+  await chooseManualSwitch();
+  assert.equal(await page.locator('[data-manual-cable]').count(),1);
+  assert.match(await page.locator('[data-manual-cable]').textContent(),/Port 2.*eth0.*Synthetic PC/);
+  await page.locator('[data-manual-cable]').click();
+  assert.equal(await page.locator('.nm-link.unknown.nm-highlight').count(),1);
+  await page.locator('#nmLinkDevice0').click();await page.locator('#nmEditManualNode').click();
+  nodeState=await api('/api/network-map/state?companyId=test-co');
+  await api('/api/network-map/manual-nodes/'+switchId.slice(12)+'?companyId=test-co','PUT',{
+    revision:nodeState.topology.manualRevision,name:'Concurrent device name',deviceKind:'unmanaged-switch',address:'',model:'',notes:'',location:'Synthetic rack',portNames:['Port 1','Port 2']});
+  await page.locator('#nmNodeName').fill('Stale device name');
+  const staleNodeResponse=page.waitForResponse(r=>r.url().includes('/manual-nodes/')&&r.request().method()==='PUT');
+  await page.locator('#nmNodeForm [type=submit]').click();assert.equal((await staleNodeResponse).status(),409);
+  await page.locator('#nmNodeError').getByText(/Reload/).waitFor();
+  assert.equal(await page.locator('#nmNodeName').inputValue(),'Stale device name');
+  await page.locator('#nmNodeReload').click();
+  await page.waitForFunction(()=>document.querySelector('#nmNodeName')?.value==='Concurrent device name');
+  await page.locator('#nmNodeName').fill('Verified unmanaged');await page.locator('#nmNodeForm [type=submit]').click();
+  await page.waitForFunction(()=>document.querySelector('#nmNodeName')?.value==='');await page.locator('#nmNodeClose').click();
+  await page.reload();await page.locator('button.module-nav-link[data-module-id="network-map"]').click();
+  await page.locator('#nmCompany').selectOption('test-co');await page.locator(`[data-id="${switchId}"]`).waitFor();
+  await chooseManualSwitch();
+  assert.match(await page.locator('#nmDetail').textContent(),/Verified unmanaged/);
+  assert.match(await page.locator('#nmDetail').textContent(),/Synthetic rack/);
+  assert.equal(await page.locator('[data-recorded-port]').count(),2);
+  assert.equal(await page.locator('[data-manual-cable]').count(),1);
+  await page.screenshot({path:path.join(outputDir,'network-map-manual-device-ports.png'),fullPage:true});
+  await page.locator('#nmEditManualNode').click();
+  for(const id of [switchId,pcId]){
+    const removed=page.waitForResponse(r=>r.url().includes('/manual-nodes/')&&r.request().method()==='DELETE');
+    await page.locator(`[data-node-delete="${id}"]`).click();assert.equal((await removed).status(),200);
+    await page.locator(`[data-node-delete="${id}"]`).waitFor({state:'detached'});
+  }
+  await page.locator('#nmNodeClose').click();
+  nodeState=await api('/api/network-map/state?companyId=test-co');
+  assert.deepEqual(nodeState.topology.manualNodes,[]);assert.deepEqual(nodeState.topology.manualLinks,[]);
+  assert.deepEqual(nodeState.topology.nodes,nodesBefore.topology.nodes);assert.deepEqual(nodeState.topology.links,nodesBefore.topology.links);
+  assert.deepEqual(nodeState.layout,nodesBefore.layout);assert.equal(nodeState.topology.updatedAt,nodesBefore.topology.updatedAt);
+  assert.deepEqual(await api('/api/network-map/settings?companyId=test-co'),mapSettings);
+  page.off('request',onNodeWrite);assert.ok(nodeWrites.length>=6);
+  assert.ok(nodeWrites.every(p=>/^\/api\/network-map\/manual-(nodes|links)/.test(p)),'manual device flow must not scan, probe or change settings');
+  check('Manual device cables show both ports and peer, highlight on selection, recover stale edits and persist without discovery; example is isolated');
+  check('Cable drafts choose distinct endpoints, clear only changed-device ports, preserve saved edits and cancel without writes; documented-port suggestions persist');
+
+  const replaceSavedSerial=(id,serial)=>new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>{server.off('message',receive);reject(new Error('Serial fixture update timed out'));},10000);
+    function receive(message){if(message?.type!=='fixture-map-serial')return;clearTimeout(timer);server.off('message',receive);message.ok?resolve():reject(new Error(message.error));}
+    server.on('message',receive);server.send({type:'fixture-map-serial',id,serial});
+  });
+  await assertManualAssociationBrowser({page,api,outputDir,replaceSavedSerial});
+  check('Changed/missing serials suspend cable comparison; stale review is rejected, explicit review restores it, with no collection');
+  check('Explicit device association previews in both languages, survives reload, compares saved cables and unlinks without merging records or discovery');
 
   const traceMutations=[];
   const traceRequest=req=>{if(req.url().includes('/api/network-map/')&&req.method()!=='GET')traceMutations.push(req.url());};
@@ -913,6 +1214,9 @@ try {
   assert.deepEqual(pathWrites,[]);
   assert.equal((await api('/api/network-map/snapshots?companyId=test-co')).items.length,0);
   check('MAC path distinguishes missing root, absent root, disconnected observation and root-local observation without discovery');
+
+  await assertScopedMapBrowser({browser,api,baseURL,outputDir});
+  check('Company-scoped map viewer reads saved detail/trace without edits, probes, settings or IPAM grants; Space-only access stays closed');
 
   // Restore the inventory fixture before unrelated module and viewer checks.
   await api('/api/hosts/test-space/192.0.2.60','DELETE');
@@ -1802,10 +2106,25 @@ try {
     await tab.waitForURL('**/#/ipam/' + directorySpaces[0].id);
     assert.ok((await tab.locator('#page').innerText()).includes('198.18.94.0/24'));
     await tab.goto('/#/company/' + directoryCompany.id);
-    await Promise.all([tab.waitForEvent('load'), tab.locator('#languageSelect').selectOption('fa')]);
-    assert.equal(await tab.locator('#languageSelect').inputValue(), 'fa');
+    // Document load precedes the asynchronous language catalog and panel boot.
+    // Hold that response to reproduce the CI race without a timing-based sleep.
+    const catalogPattern = '**/i18n/languages.json?*';
+    let releaseCatalog;
+    const catalogGate = new Promise(resolve => { releaseCatalog = resolve; });
+    const holdCatalog = async route => { await catalogGate; await route.continue(); };
+    await tab.route(catalogPattern, holdCatalog);
+    try {
+      await Promise.all([
+        tab.waitForEvent('load'),
+        tab.waitForRequest(r => new URL(r.url()).pathname === '/i18n/languages.json'),
+        tab.locator('#languageSelect').selectOption('fa'),
+      ]);
+      assert.equal(await tab.locator('#languageSelect').inputValue(), '', 'load alone is not language readiness');
+    } finally { releaseCatalog(); }
     await tab.locator('.company-scope-notice').waitFor();
+    assert.equal(await tab.locator('#languageSelect').inputValue(), 'fa');
     assert.ok((await tab.locator('.company-scope-notice').innerText()).includes('محدود به رنج‌های تخصیص‌یافته'));
+    await tab.unroute(catalogPattern, holdCatalog);
     await tab.screenshot({ path: path.join(outputDir, 'panel-company-scope-fa.png'), fullPage: true });
     await api('/api/companies/' + directoryCompany.id, 'PUT', { name: 'Forbidden edit' }, 403, directoryViewer.request);
     const managerTab = await context.newPage();
