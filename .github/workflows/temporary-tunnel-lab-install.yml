@@ -33,11 +33,13 @@ jobs:
           printf 'TARGET=%s\n' "$target" >> "$GITHUB_ENV"
           original_image="$(docker inspect ems-tunnel-manager --format '{{.Image}}')"
           printf 'BEFORE_IMAGE=%s\n' "$original_image" >> "$GITHUB_ENV"
+          docker tag "$original_image" "ems-tunnel-manager:before-$GITHUB_RUN_ID"
           backup="$HOME/ems-tunnel-lab-backups/$(date -u +%Y%m%dT%H%M%SZ)-$GITHUB_RUN_ID"
           install -d -m 700 "$backup"
           docker cp ems-tunnel-manager:/data "$backup/data"
           cp -p "$target/.env" "$backup/env"
           docker inspect ems-tunnel-manager > "$backup/inspect.json"
+          printf 'services:\n  ems-tunnel:\n    image: ems-tunnel-manager:before-%s\n' "$GITHUB_RUN_ID" > "$backup/rollback.yaml"
           chmod -R go-rwx "$backup"
           printf 'BACKUP_DIR=%s\n' "$backup" >> "$GITHUB_ENV"
           echo "Tunnel-only backup complete, no credentials logged."
@@ -55,8 +57,12 @@ jobs:
           test -f "$stage/wg_inbounds_web.py"
           test -f "$stage/paqet_clients.py"
           test -f "$stage/paqet_web.py"
-          python3 -m compileall -q "$stage/webapp.py" "$stage/proxy_web.py" "$stage/proxy_profiles.py" "$stage/ingress_routes.py" "$stage/ingress_web.py" "$stage/wg_inbounds.py" "$stage/wg_inbounds_web.py" "$stage/paqet_clients.py" "$stage/paqet_web.py"
+          test -f "$stage/xray_runtime.py"
+          test -f "$stage/xray_web.py"
+          test -f "$stage/topology_web.py"
+          python3 -m compileall -q "$stage/webapp.py" "$stage/proxy_web.py" "$stage/proxy_profiles.py" "$stage/ingress_routes.py" "$stage/ingress_web.py" "$stage/wg_inbounds.py" "$stage/wg_inbounds_web.py" "$stage/paqet_clients.py" "$stage/paqet_web.py" "$stage/xray_runtime.py" "$stage/xray_web.py" "$stage/topology_web.py"
           docker build --tag ems-tunnel-manager:0.3.0-lab "$stage"
+          docker run --rm --entrypoint /usr/local/bin/xray ems-tunnel-manager:0.3.0-lab version
           printf 'STAGE=%s\n' "$stage" >> "$GITHUB_ENV"
           echo "New image built separately. Installed repo files untouched."
       - name: Upgrade only tunnel service with original project and preserved env
@@ -75,18 +81,22 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://10.1.1.5:8096/admin/inputs)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://10.1.1.5:8096/admin/wg-inbounds)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://10.1.1.5:8096/admin/paqet)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://10.1.1.5:8096/admin/topology)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://10.1.1.5:8096/admin/xray)" = 401
+          docker exec ems-tunnel-manager /usr/local/bin/xray version
+          docker exec ems-tunnel-manager python3 -c 'import webapp,topology_web,xray_runtime; rules={x.rule for x in webapp.app.url_map.iter_rules()}; assert "/admin/topology" in rules and "/admin/topology/link" in rules and "/admin/xray" in rules; print("Topology and live Xray controller registered")'
           docker exec ems-tunnel-manager python3 /app/webapp.py status
           docker exec ems-tunnel-manager python3 -c 'import webapp,ingress_web,ingress_routes; assert "/admin/inputs" in {x.rule for x in webapp.app.url_map.iter_rules()}; print("Ingress route admin UI registered")'
           docker exec ems-tunnel-manager python3 -c 'import webapp,wg_inbounds,wg_inbounds_web; assert "/admin/wg-inbounds" in {x.rule for x in webapp.app.url_map.iter_rules()}; print("MikroTik WG inbound to proxy outbound UI registered")'
           docker exec ems-tunnel-manager python3 -c 'import webapp,paqet_clients,paqet_web; assert "/admin/paqet" in {x.rule for x in webapp.app.url_map.iter_rules()}; print("Paqet client setup wizard registered")'
           docker inspect ems-tunnel-manager --format 'DEPLOYED image={{.Config.Image}} status={{.State.Status}}'
-          echo 'EMS Tunnel UI with Paqet client editor reachable on 10.1.1.5:8096; data preserved.'
+          echo 'EMS visual topology and Xray core deployed on 10.1.1.5:8096; data preserved.'
       - name: Restore old tunnel service if new deployment fails
         if: failure() && env.BEFORE_IMAGE != ''
         shell: bash
         run: |
           set +e
           cd "$TARGET"
-          docker compose --project-directory "$TARGET" --env-file "$TARGET/.env" -p ems-tunnel-manager-lab up -d --no-build --no-deps ems-tunnel
+          docker compose --project-directory "$TARGET" --env-file "$TARGET/.env" -f "$TARGET/compose.yaml" -f "$BACKUP_DIR/rollback.yaml" -p ems-tunnel-manager-lab up -d --no-build --no-deps ems-tunnel
           echo "Attempted restoration from installed project, original state backup retained."
           docker ps -a --filter name='^/ems-tunnel-manager$' --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
