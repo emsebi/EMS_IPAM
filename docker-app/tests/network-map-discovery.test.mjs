@@ -70,6 +70,18 @@ test('saved IP trace bounds evidence and treats missing observation time as stal
  assert.equal(traceSavedIp(topology,'192.0.2.50',[{id:'bad',mac:'invalid'}],'edge').resolution,'missing-mac');
 });
 
+test('saved IP trace retains equal-IP/equal-MAC identities and honest missing scope metadata',()=>{
+ const rows=['one','two'].map((spaceId,i)=>({id:'host-'+i,spaceId,spaceName:'Same LAN',cidr:'192.0.2.0/24',companyId:'branch',companyName:'Branch',routingDomainId:'domain-'+i,routingDomainName:'VRF '+i,mac:'00:11:22:33:44:55'}));
+ const topology={nodes:[],links:[]},result=traceSavedIp(topology,'192.0.2.50',rows,'');
+ assert.equal(result.resolution,'ambiguous');assert.equal(result.records.length,2);assert.equal(result.matches.length,1);
+ assert.deepEqual(result.records.map(r=>r.routingDomainId),['domain-0','domain-1']);
+ assert.deepEqual(result.records.map(r=>r.spaceId),['one','two']);
+ assert.equal(traceSavedIp(topology,'192.0.2.50',rows.map(r=>({...r,mac:''})),'').resolution,'ambiguous');
+ const legacy=traceSavedIp(topology,'192.0.2.50',[{id:'old',spaceId:'stable-id',mac:''}],'').records[0];
+ for(const field of ['companyId','companyName','spaceName','cidr','routingDomainId','routingDomainName'])assert.equal(legacy[field],null);
+ assert.equal(legacy.spaceId,'stable-id');assert.equal(legacy.observedAt,null);
+});
+
 test('read-only settings encrypt the password and scan only after an explicit POST',async()=>{
  const f=await fixture();try{
   const input={username:'netread',password:'map-pass',devices:[{address:'192.0.2.10',platform:'cisco',name:'Core'}],scopes:[],rootId:'192.0.2.10',port:22,timeout:8,concurrency:2,saveConfig:true};

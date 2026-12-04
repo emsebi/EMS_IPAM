@@ -1,3 +1,13 @@
+# IPv4 map results retain Company / Space / routing-domain identity — 2026-12-04
+
+Continue #93 from 96f1ad7. Its previously delayed CI is now green: 47241940552 and 47241780826; no green run was restarted. Fresh main remains 5c341bc (merged #97/e672469 retained). #100 and #99 remain open with their previous green evidence; #66 Link Planner and #12 Radio remain separate. All #89 acceptance rows stay active.
+
+Map 0.2.0-lab.11 returns and renders Company/branch, Space/CIDR and routing-domain names/IDs in saved IPv4 results without depending on an IPAM bootstrap grant. Same-IP/same-MAC inventory records remain separate and ambiguous; shared MAC forwarding evidence is not a VRF selection or live ARP proof. Unknown legacy context stays unknown. Extend the existing shared PGlite/native PostgreSQL scope matrix and bilingual browser reader scenario with duplicate labels, overlapping ranges/domains, equal MACs, escaping and preserved identities/data. Exact-SHA CI must be checked and recorded in #89; the local Chromium wrapper has no executable and is not usable.
+
+No Core/schema/permission, RADIUS, Dark Mode or real-data change; no live equipment contact, scan or Config Push. No VM deployment; current deployed SHA unverified. Operational app-only adapter, durable installed configuration/Compose, host ownership/exclusive writer policy and retained frozen-module startup compatibility still gate rollout. Historical mixed source 613c217 excludes this change. Do not use old lab-deploy/updater or add real RADIUS tests. PARTIAL, not ready-for-test/stable/DONE. Work executes; Chat handles decisions; GitHub/#89 owns status.
+
+---
+
 # Company / branch scoped read-only Network Map — 2026-12-04
 
 Continue draft #93 from bd0e571 (CI 47190938302 green). Fresh main remains 5c341bc, the screenshot-only child of merged #97/e672469 (CI 47122023362 and isolated rollback 47122023339 green). #100/1fbc40d and #99/c16fb00 remain green; #12 still needs user visual acceptance. Do not redo these completed increments or their unchanged CI.

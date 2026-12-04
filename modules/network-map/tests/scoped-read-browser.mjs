@@ -8,6 +8,15 @@ export async function assertScopedMapBrowser({browser,api,baseURL,outputDir}) {
   const manual=await api('/api/network-map/manual-nodes'+suffix,'POST',{revision:initial.topology.manualRevision||0,name:'Read-only manual fixture',deviceKind:'switch',portNames:['Port 1','Port 2']});
   const cable=await api('/api/network-map/manual-links'+suffix,'POST',{revision:manual.topology.manualRevision,source:manual.id,target:target.id,sourcePort:'Port 1',targetPort:target.ports[0].name,label:'Read-only cable fixture'});
   const saved=await state(),settings=await api('/api/network-map/settings'+suffix),archives=await api('/api/network-map/snapshots'+suffix);
+  const domains=(await api('/api/bootstrap')).companies.find(c=>c.id==='test-co').routingDomains;
+  const selectedDomains=[domains.find(d=>d.isDefault),domains.find(d=>!d.isDefault)];
+  assert.ok(selectedDomains.every(Boolean),'two saved fixture routing domains are required');
+  const traceIp='198.18.96.20',traceSpaces=[];
+  for(const [i,domain] of selectedDomains.entries()){
+    const space=await api('/api/spaces','POST',{companyId:'test-co',name:'Trace <LAN>',cidr:i?'198.18.96.0/25':'198.18.96.0/24',routingDomainId:domain.id},201);
+    traceSpaces.push({...space,domain});
+    await api('/api/hosts','PUT',{spaceId:space.id,ip:traceIp,name:'Same endpoint label',mac:'02:00:00:00:00:60'});
+  }
   const password='Map-Reader-Fixture-123';
   const reader=await api('/api/users','POST',{username:'map-scope-reader',password,role:'viewer',companyIds:['test-co'],moduleIds:['network-map']},201);
   const ctx=await browser.newContext({baseURL,viewport:{width:1440,height:980}}),errors=[],requests=[];
@@ -15,6 +24,7 @@ export async function assertScopedMapBrowser({browser,api,baseURL,outputDir}) {
     await api('/api/auth/login','POST',{username:'map-scope-reader',password},200,ctx.request);
     const boot=await api('/api/bootstrap','GET',undefined,200,ctx.request);
     assert.deepEqual(boot.companies,[],'map access must not implicitly grant IPAM');
+    assert.deepEqual(boot.spaces,[],'trace context cannot depend on the IPAM bootstrap');
     const page=await ctx.newPage();page.on('pageerror',e=>errors.push(e.message));
     page.on('request',req=>{if(req.url().includes('/api/network-map/'))requests.push({path:new URL(req.url()).pathname,method:req.method()});});
     const open=async()=>{await page.locator('button.module-nav-link[data-module-id="network-map"]').click();await page.locator('#nmReadOnly').waitFor();};
@@ -32,6 +42,26 @@ export async function assertScopedMapBrowser({browser,api,baseURL,outputDir}) {
       await page.locator('#nmDeviceImpact').click();await page.locator('#nmImpact b').waitFor();
       await page.locator('#nmMac').fill('00:11:22:33:44:55');await page.locator('#nmTraceForm button[type="submit"]').click();
       await page.locator('.nm-trace-result').waitFor();assert.equal(await page.locator('#nmTraceRegister').count(),0);
+      await page.locator('#nmClearTrace').click();await page.locator('#nmTraceKind').selectOption('ip');
+      await page.locator('#nmMac').fill(traceIp);await page.locator('#nmTraceForm button[type="submit"]').click();
+      await page.locator('.nm-ip-record').first().waitFor();
+      assert.equal(await page.locator('.nm-ip-record').count(),2);
+      assert.equal(await page.locator('[data-ip-mac]').count(),1,'one saved MAC trace does not merge the two IP identities');
+      assert.match(await page.locator('.nm-ip-result').textContent(),language==='fa'?/چند نتیجه یا اطلاعات ناقص/:/Multiple or incomplete matches/);
+      for(const [i,space] of traceSpaces.entries()){
+        const row=page.locator(`.nm-ip-record[data-space-id="${space.id}"]`);
+        assert.equal(await row.getAttribute('data-company-id'),'test-co');
+        assert.equal(await row.getAttribute('data-domain-id'),space.domain.id);
+        const text=await row.textContent();
+        assert.ok(text.includes('Test Company'));assert.ok(text.includes('Trace <LAN>'));assert.ok(text.includes(space.domain.name));
+        assert.ok(text.includes(i?'198.18.96.0/25':'198.18.96.0/24'));
+        assert.equal(await row.locator('lan').count(),0,'scope labels are escaped');
+      }
+      await page.locator('[data-ip-mac]').click();await page.locator('.nm-trace-result').waitFor();
+      assert.equal(await page.locator('.nm-ip-record').count(),2,'MAC path selection keeps both scope records visible');
+      await page.evaluate(()=>window.scrollTo(0,0));
+      await page.screenshot({path:path.join(outputDir,`network-map-ip-scope-${language}.png`),fullPage:true});
+      await page.locator('#nmClearTrace').click();await page.locator('#nmTraceKind').selectOption('mac');
       await page.locator('#nmClearTrace').click();await select(manual.id);
       assert.equal(await page.locator('#nmEditManualNode,#nmManualNodeAddLink').count(),0);
       await page.locator('[data-recorded-port="Port 2"]').click();
@@ -60,5 +90,6 @@ export async function assertScopedMapBrowser({browser,api,baseURL,outputDir}) {
   }finally{
     await ctx.close();
     const current=await state();await api('/api/network-map/manual-nodes/'+manual.id.slice(12)+suffix,'DELETE',{revision:current.topology.manualRevision});
+    for(const space of traceSpaces){await api(`/api/hosts/${space.id}/${traceIp}`,'DELETE');await api('/api/spaces/'+space.id,'DELETE');}
   }
 }

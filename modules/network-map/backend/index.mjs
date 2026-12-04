@@ -253,10 +253,14 @@ export function createModule(ctx) {
     }
     if(route==='/trace-ip'&&method==='GET'){
       const ip=lookupIp(url.searchParams.get('ip')),spaceId=text(url.searchParams.get('spaceId'),100);
-      const rows=(await pool.query(`SELECT h.id,h.space_id AS "spaceId",h.name,h.mac,h.updated_at AS "recordUpdatedAt"
+      const rows=(await pool.query(`SELECT h.id,h.space_id AS "spaceId",h.name,h.mac,h.updated_at AS "recordUpdatedAt",
+          s.name AS "spaceName",s.cidr,s.company_id AS "companyId",c.name AS "companyName",
+          s.routing_domain_id AS "routingDomainId",d.name AS "routingDomainName"
         FROM hosts h JOIN address_spaces s ON s.id=h.space_id
+        JOIN companies c ON c.id=s.company_id
+        LEFT JOIN routing_domains d ON d.company_id=s.company_id AND d.id=s.routing_domain_id
         WHERE s.company_id=$1 AND h.ip=$2 AND ($3::text='' OR s.id=$3)
-          AND h.deleted_at IS NULL AND s.deleted_at IS NULL ORDER BY h.space_id,h.id LIMIT 101`,[c,ip,spaceId])).rows;
+          AND h.deleted_at IS NULL AND s.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY h.space_id,h.id LIMIT 101`,[c,ip,spaceId])).rows;
       const {topology}=await readState(c);
       return json(res,200,{ok:true,...traceSavedIp(topology,ip,rows,await readRoot(c))});
     }

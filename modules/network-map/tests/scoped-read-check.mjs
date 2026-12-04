@@ -12,6 +12,11 @@ export async function assertScopedMapReads({pool,call}) {
   await pool.query('UPDATE companies SET deleted_at=now() WHERE id=$1',[archived]);
   await pool.query('INSERT INTO address_spaces(id,company_id,name,cidr) VALUES($1,$2,$3,$4)',['map-scope-space',company,'Scoped LAN','198.51.100.0/24']);
   await pool.query('INSERT INTO hosts(id,space_id,ip,mac,name) VALUES($1,$2,$3,$4,$5)',['map-scope-host','map-scope-space','198.51.100.20','00:11:22:33:44:55','Saved endpoint']);
+  const voice=(await pool.query('INSERT INTO routing_domains(company_id,name) VALUES($1,$2) RETURNING id',[company,'Voice <fixture>'])).rows[0];
+  await pool.query('INSERT INTO address_spaces(id,company_id,name,cidr,routing_domain_id) VALUES($1,$2,$3,$4,$5)',['map-scope-voice',company,'Scoped LAN','198.51.100.0/25',voice.id]);
+  await pool.query('INSERT INTO hosts(id,space_id,ip,mac,name) VALUES($1,$2,$3,$4,$5)',['map-scope-voice-host','map-scope-voice','198.51.100.20','00:11:22:33:44:55','Same IP and MAC']);
+  await pool.query('INSERT INTO address_spaces(id,company_id,name,cidr) VALUES($1,$2,$3,$4)',['map-scope-foreign',other,'Foreign LAN private label','198.51.100.0/24']);
+  await pool.query('INSERT INTO hosts(id,space_id,ip,mac) VALUES($1,$2,$3,$4)',['map-scope-foreign-host','map-scope-foreign','198.51.100.20','00:11:22:33:44:55']);
   const at='2020-01-01T00:00:00Z';
   const topology={nodes:[{id:'scope-core',name:'Scope core',address:'198.51.100.1',ports:[{name:'Gi1',status:'up',mode:'access'}],macs:[{mac:'00:11:22:33:44:55',port:'Gi1',vlan:'10'}],status:'online',collectedAt:at}],links:[],updatedAt:at};
   const layout={positions:{'scope-core':{x:200,y:300}},background:''};
@@ -44,13 +49,24 @@ export async function assertScopedMapReads({pool,call}) {
     assert.deepEqual(access.capabilities,{view:true,edit:false});
     for(const route of reads){
       const {status,body}=await request(user,route);assert.equal(status,200);
-      assert.doesNotMatch(JSON.stringify(body),/private-ssh-account|private-ciphertext|password|archivePath|Scope other|Private directory/);
+      assert.doesNotMatch(JSON.stringify(body),/private-ssh-account|private-ciphertext|password|archivePath|Scope other|Private directory|Foreign LAN private label/);
     }
     const state=(await request(user,'/state')).body;
     assert.equal(state.rootId,'scope-core');assert.equal(state.job,null);assert.deepEqual(state.layout,layout);
     assert.deepEqual(state.capabilities,{view:true,edit:false});
     assert.equal((await request(user,'/trace?mac=00:11:22:33:44:55')).body.observations[0].nodeId,'scope-core');
-    assert.equal((await request(user,'/trace-ip?ip=198.51.100.20')).body.records[0].hostId,'map-scope-host');
+    const ip=(await request(user,'/trace-ip?ip=198.51.100.20')).body;
+    assert.equal(ip.resolution,'ambiguous','equal MACs must not collapse different inventory scopes');
+    assert.equal(ip.records.length,2);assert.equal(ip.matches.length,1);
+    assert.deepEqual(ip.records.map(r=>[r.companyId,r.companyName,r.spaceId,r.spaceName,r.cidr,r.routingDomainName]),[
+      [company,'Scope branch','map-scope-space','Scoped LAN','198.51.100.0/24','Default'],
+      [company,'Scope branch','map-scope-voice','Scoped LAN','198.51.100.0/25','Voice <fixture>']]);
+    assert.equal(ip.records[1].routingDomainId,voice.id);
+    assert.notEqual(ip.records[0].routingDomainId,voice.id);
+    assert.ok(ip.records.every(r=>r.observedAt===null&&r.source==='ipam-inventory'&&r.recordUpdatedAt));
+    const filtered=(await request(user,'/trace-ip?ip=198.51.100.20&spaceId=map-scope-voice')).body;
+    assert.equal(filtered.resolution,'inventory-match');assert.equal(filtered.records[0].spaceId,'map-scope-voice');
+    assert.deepEqual((await request(user,'/trace-ip?ip=198.51.100.20&spaceId=map-scope-foreign')).body.records,[]);
     for(const route of reads)for(const c of [parent,other,archived,'nonexistent'])await denied(request(user,route,'GET',undefined,c));
     for(const [method,route] of forbidden)await denied(request(user,route,method,{confirm:true,revision:0}));
   }

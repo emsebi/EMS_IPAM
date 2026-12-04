@@ -265,11 +265,15 @@ export function traceSavedIp(topology,ip,rows,root) {
   const truncated=rows.length>100,records=rows.slice(0,100).map(row=>{
     let mac=null;try{mac=normalizeMac(row.mac);}catch{}
     return {hostId:row.id,spaceId:row.spaceId,name:row.name,ip,mac,source:'ipam-inventory',
+      companyId:row.companyId||null,companyName:row.companyName||null,
+      spaceName:row.spaceName||null,cidr:row.cidr||null,
+      routingDomainId:row.routingDomainId||null,routingDomainName:row.routingDomainName||null,
       recordUpdatedAt:row.recordUpdatedAt||null,observedAt:null};
   });
   const macs=[...new Set(records.map(row=>row.mac).filter(Boolean))];
-  const resolution=!records.length?'not-found':!macs.length?'missing-mac':
-    truncated||macs.length>1||records.some(row=>!row.mac)?'ambiguous':'inventory-match';
+  // Equal MACs do not collapse separate inventory identities or routing scopes.
+  const resolution=!records.length?'not-found':truncated||records.length>1?'ambiguous':
+    !macs.length?'missing-mac':'inventory-match';
   return {ip,resolution,confidence:'uncertain',truncated,records,
     note:'Inventory IP-to-MAC assignments are saved records, not observed ARP bindings. MAC forwarding evidence has its own source and collection time.',
     matches:macs.map(mac=>({mac,trace:traceMac(topology,mac,root)}))};
