@@ -1,18 +1,21 @@
-import {normalizeInput,radioBudget,assessTerrain,profileBounds,terrainElevationSummary,requiredOppositeTower} from './model.mjs?v=0.2.2-lab.2';
+import {normalizeInput,radioBudget,assessTerrain,profileBounds,terrainElevationSummary,requiredOppositeTower} from './model.mjs?v=0.2.4-lab.1';
 import {RADIO_PROFILES,RADIO_BRANDS,radioById,protocolOverlap,modulationOptions,estimateRadioCapacity} from './radio-profiles.mjs?v=0.2.2-lab.2';
+
+import {buildPrintableReport} from './print-report.mjs?v=0.2.4-lab.1';
+import {rfReferenceChoices,rfReferenceSelection,applyRfReference,appliedRfReference} from './rf-reference.mjs?v=0.2.4-lab.1';
 
 const INITIAL=()=>({
  a:{latitude:'',longitude:''},b:{latitude:'',longitude:''},
  siteA:{building:0,tower:12,mount:0},siteB:{building:0,tower:12,mount:0},
  frequencyGHz:5.8,txDbm:20,gainA:27,gainB:27,lossA:1,lossB:1,otherLoss:0,
- sensitivityDbm:-80,kFactor:4/3,fresnelClearance:0.6,deviceA:'',deviceB:'',
+ sensitivityDbm:-80,txBDbm:null,sensitivityADbm:null,kFactor:4/3,fresnelClearance:0.6,deviceA:'',deviceB:'',
  radioA:'custom',radioB:'custom',protocol:'802.11ac',channelWidthMHz:40,spatialStreams:2,modulation:''
 });
 const DEM_NOTE='SRTM90m · approx. 90 m DEM, not a survey; no trees/buildings captured';
 export function createUi(ctx){
  const {state,page,request,toast}=ctx;
  const L=(english,persian)=>state.language==='fa'?persian:english;
- let input=INITIAL(),active='a',profile=null,profileKey='',scenarioName='',scenarios=[],busy=false,notice='',profileError='';
+ let input=INITIAL(),active='a',profile=null,profileKey='',scenarioName='',scenarios=[],busy=false,notice='',profileError='',referenceChoice='',terrainSequence=0;
  const ID='link-planner';
  const current=()=>state.view==='module'&&state.currentModuleId===ID;
  const doc=()=>document;
@@ -39,7 +42,10 @@ export function createUi(ctx){
  const row=(...children)=>E('div',{class:'lp-row'},...children);
  const card=(heading,...content)=>E('section',{class:'lp-card'},E('h3',{text:heading}),...content);
  const get=path=>path.split('.').reduce((v,k)=>v?.[k],input);
- const set=(path,value)=>{const keys=path.split('.');if(keys.length===2)input[keys[0]][keys[1]]=value;else input[path]=value;sync();};
+ const clearReference=()=>{input.rfReferenceMode='';input.rfReferenceRevision='';referenceChoice='';};
+ const set=(path,value)=>{if(/^[ab]\.(latitude|longitude)$/.test(path)&&String(get(path))!==String(value))invalidateTerrainRequest();
+   const keys=path.split('.');if(keys.length===2)input[keys[0]][keys[1]]=value;else input[path]=value;
+   if(['txDbm','txBDbm','sensitivityDbm','sensitivityADbm','frequencyGHz','channelWidthMHz','spatialStreams'].includes(path))clearReference();sync();};
  const coordKey=plan=>[plan.a.latitude,plan.a.longitude,plan.b.latitude,plan.b.longitude].map(v=>Number(v).toFixed(6)).join(',');
  const validPlan=()=>{try{return {value:normalizeInput(input),error:''};}catch(e){return {value:null,error:e.message};}};
  const number=(n,digits=1)=>Number.isFinite(n)?Number(n).toLocaleString('en-US',{maximumFractionDigits:digits,minimumFractionDigits:digits}):'—';
@@ -57,6 +63,7 @@ export function createUi(ctx){
      const first=RADIO_PROFILES.find(p=>p.brand===event.target.value);
      if(!first)return;
      input[code]=first.id;
+     clearReference();
      if(first.antennaGainDbi!==null){
        const gainKey=which==='a'?'gainA':'gainB';
        input[gainKey]=first.antennaGainDbi;
@@ -67,6 +74,7 @@ export function createUi(ctx){
    }},RADIO_BRANDS.map(b=>E('option',{value:b,text:b,selected:b===current.brand?true:null})));
    const model=E('select',{id:'lpModel'+label,onChange:event=>{
      input[code]=event.target.value;
+     clearReference();
      const profile=radioById(event.target.value);
      const gainKey=which==='a'?'gainA':'gainB';
      if(profile.antennaGainDbi!==null){
@@ -116,6 +124,32 @@ export function createUi(ctx){
      mod.value=input.modulation;
      mod.disabled=input.protocol!=='Digital microwave ACM'||modes.length===0;
    }
+ }
+ function renderRfReference(){
+   const host=doc().getElementById('lpRfReference');if(!host)return;
+   const choices=rfReferenceChoices(input);
+   if(!choices.some(row=>row.id===referenceChoice))referenceChoice='';
+   const preview=rfReferenceSelection(input,referenceChoice),applied=appliedRfReference(input);
+   host.replaceChildren();
+   host.append(text(L('Copy published TX/RX values into both sites only after checking their conditions. No radio is contacted.','پس از بررسی شرایط، مقادیر TX/RX منتشرشده را به ورودی هر دو سایت منتقل کنید. هیچ اتصالی به رادیو انجام نمی‌شود.'),'lp-muted'));
+   if(!choices.length){host.append(text(L('No common RF table for the selected models, frequency and protocol. Manual RF inputs remain available.','برای مدل‌ها، فرکانس و پروتکل انتخاب‌شده جدول RF مشترک نداریم. ورود دستی مقادیر همچنان فعال است.'),'lp-muted'));return;}
+   host.append(E('label',{class:'lp-field'},E('span',{text:L('Published mode — reference only','مد منتشرشده — فقط مرجع')}),
+     E('select',{id:'lpRfMode',value:referenceChoice,onChange:event=>{referenceChoice=event.target.value;renderRfReference();}},
+       E('option',{value:'',text:L('Select a reference row','انتخاب ردیف مرجع')}),choices.map(r=>E('option',{value:r.id,text:r.label,selected:r.id===referenceChoice?true:null})))));
+   if(preview){
+     for(const side of ['a','b']){const p=preview[side];host.append(E('div',{class:'lp-profile-info'},
+       E('b',{text:side.toUpperCase()+' · '+p.model}),
+       E('p',{dir:'ltr',text:'TX '+p.txDbm+' dBm · RX sensitivity '+p.rxDbm+' dBm'}),
+       E('a',{href:p.source,target:'_blank',rel:'noopener noreferrer',text:L('Manufacturer source','منبع سازنده')})));}
+     host.append(text(L('Checked: ','بررسی منبع: ')+preview.revision,'lp-muted'));
+   }
+   host.append(text(L('The published table does not specify channel width, spatial streams or BER. These are provisional assumptions, not a validated MCS/throughput prediction. Verify firmware, regional variant and EIRP limits.','جدول سازنده پهنای کانال، تعداد استریم و BER را مشخص نکرده است. این مقادیر فرض موقت‌اند، نه پیش‌بینی تأییدشده MCS یا throughput. نسخه نرم‌افزار، مدل منطقه‌ای و محدودیت EIRP بررسی شود.'),'lp-notice'),
+     E('button',{id:'lpApplyRfReference',type:'button',class:'btn',disabled:preview?null:true,text:L('Copy reference to both sites','انتقال مقادیر مرجع به هر دو سایت'),onClick:()=>{
+       try{input=applyRfReference(input,referenceChoice);
+         for(const key of ['txDbm','txBDbm','sensitivityADbm','sensitivityDbm']){const field=page.querySelector('[data-path="'+key+'"]');if(field)field.value=String(input[key]);}
+         sync();
+       }catch(error){toast(error.message);}
+     }}),E('p',{id:'lpRfApplied',class:'lp-muted',text:applied?L('Inputs match published reference: ','ورودی‌ها مطابق مرجع منتشرشده: ')+applied.label:L('No RF reference applied; current values are manual.','مرجع RF اعمال نشده؛ مقادیر فعلی دستی‌اند.')}));
  }
  function activeButton(which){
    active=which;
@@ -224,9 +258,6 @@ export function createUi(ctx){
    host.append(header,E('div',{class:'lp-metrics'},
      metric(L('Distance','فاصله'),number(b.distanceKm,2)+' km',L('Great-circle GPS','مستقیم جغرافیایی')),
      metric('FSPL',number(b.fsplDb)+' dB',L('Free-space estimate','مدل فضای آزاد')),
-     metric('EIRP',number(b.eirpDbm)+' dBm',L('Check legal limits','محدودیت قانونی بررسی شود')),
-     metric('RX',number(b.rxDbm)+' dBm',L('Theoretical received power','توان دریافتی نظری')),
-     metric(L('Link margin','حاشیه لینک'),number(b.marginDb)+' dB',L('Vs entered sensitivity','براساس حساسیت ورودی')),
      metric(L('Min Fresnel clearance','کمترین فاصله آزاد فرنل'),
        assessment?.worst?number(assessment.worst.clearanceM,1)+' m':'—',
        assessment?.worst?L('At ','در ')+number(assessment.worst.distanceKm,2)+' km':L('Requires terrain data','نیازمند پروفایل زمین')),
@@ -234,6 +265,20 @@ export function createUi(ctx){
        assessment?.status==='obstructed'?number(assessment.recommendedRaiseBothM,1)+' m':assessment?.status==='clear'?'0 m':'—',
        L('Uniform estimated increase','افزایش یکسان و تقریبی'))
    ));
+   const direction=(id,label,eirp,rx,margin,transmitter,receiver)=>E('section',{id},
+     E('h4',{dir:'ltr',text:label}),E('div',{class:'lp-metrics'},
+       metric('EIRP '+transmitter,number(eirp)+' dBm',L('Check legal limits','محدودیت قانونی بررسی شود')),
+       metric('RX '+receiver,number(rx)+' dBm',L('Theoretical received power','توان دریافتی نظری')),
+       metric(L('Margin at ','حاشیه در ')+receiver,number(margin)+' dB',L('Vs entered sensitivity','براساس حساسیت ورودی'))));
+   const limiting=b.limitingDirection==='equal'?L('Equal margins','حاشیه برابر'):b.limitingDirection==='a-to-b'?'A → B':'B → A';
+   host.append(E('section',{class:'lp-rf-directions'},
+     E('h3',{text:L('Two-direction RF budget','بودجه RF در دو جهت')}),
+     direction('lpForwardBudget','A → B',b.eirpDbm,b.rxDbm,b.marginDb,'A','B'),
+     direction('lpReverseBudget','B → A',b.reverse.eirpDbm,b.reverse.rxDbm,b.reverse.marginDb,'B','A'),
+     E('p',{id:'lpBidirectionalMargin',class:b.minimumMarginDb!==null&&b.minimumMarginDb<0?'lp-error':'lp-muted',
+       text:b.minimumMarginDb===null?L('Reverse margin unknown: enter Site B TX power and Site A RX sensitivity.','حاشیه برگشت نامشخص: توان TX سایت B و حساسیت RX سایت A را وارد کنید.'):
+       L('Limiting direction: ','جهت محدودکننده: ')+limiting+' · '+L('Minimum margin: ','کمترین حاشیه: ')+number(b.minimumMarginDb)+' dB'}),
+     text(L('Same frequency and reciprocal antenna/cable/path losses are assumed. Use mode-specific TX power and RX sensitivity at each site. Positive margins do not verify throughput or availability.','فرکانس و تلفات مسیر در دو جهت یکسان فرض شده‌اند؛ گین هر آنتن و تلفات هر کابل در ارسال و دریافت ثابت‌اند. توان TX و حساسیت RX متناسب با مدولاسیون هر سایت را وارد کنید. حاشیه مثبت، توان عملیاتی یا دسترس‌پذیری را تأیید نمی‌کند.'),'lp-muted')));
    // Each candidate fixes one site's current tower/building/offset and solves the opposite side.
    // Do not invent a tower height without complete SRTM samples.
    host.append(E('section',{class:'lp-height-solver'},
@@ -281,35 +326,50 @@ export function createUi(ctx){
     L('No verified terrain profile. FSPL and link margin above are mathematical estimates, not a clearance or availability guarantee.','بدون پروفایل زمین معتبر؛ FSPL و حاشیه لینک صرفاً محاسبه ریاضی هستند و تأیید دید یا دسترس‌پذیری نیستند.'),'lp-muted'));
    host.append(text(L('Actual throughput, adaptive MCS and rain Availability remain unknown without measured noise, licensed device specifications and climate data.','توان عملیاتی واقعی، MCS تطبیقی و Availability باران بدون داده معتبر تداخل، مشخصات لایسنس تجهیزات و اطلاعات اقلیم همچنان نامشخص‌اند.'),'lp-muted'));
  }
+ // A response belongs to one explicit request and rendered planner, not merely
+ // to coordinates (which may change away and back while it is in flight).
+ function invalidateTerrainRequest(){
+   terrainSequence++;busy=false;profileError='';
+ }
+ function terrainStatus(){
+   const button=doc().getElementById('lpTerrainButton');if(button)button.disabled=busy;
+   const tag=doc().getElementById('lpTerrainStatus');if(!tag)return;
+   const plan=validPlan().value;
+   tag.textContent=busy?L('Loading 81 SRTM90 points…','در حال دریافت ۸۱ نقطه ارتفاعی SRTM90…'):
+     profileError?L('Terrain unavailable: ','پروفایل در دسترس نیست: ')+profileError:
+     profile&&!plan?L('Planner inputs are invalid; terrain results are unavailable.','ورودی‌های طراحی نامعتبرند؛ نتایج ارتفاع زمین در دسترس نیستند.'):
+     profile&&profileKey!==coordKey(plan)?L('Coordinates changed; reload terrain.','مختصات تغییر کرد؛ پروفایل را دوباره دریافت کنید.'):
+     profile?profile.missing?L('Some elevation samples are missing: clearance is unknown.','برخی نقاط ارتفاعی موجود نیستند؛ نتیجه نامشخص است.'):L('SRTM90 profile loaded.','پروفایل SRTM90 دریافت شد.'):
+     L('Terrain not loaded','پروفایل زمین دریافت نشده');
+ }
  function sync(){
    const v=validPlan();
    const footer=doc().getElementById('lpValidation');
    if(footer)footer.textContent=v.error||'';
-   results();sendMap();
-   if(profile&&(!v.value||profileKey!==coordKey(v.value))){
-     const tag=doc().getElementById('lpTerrainStatus');if(tag)tag.textContent=L('Coordinates changed; reload terrain.','مختصات تغییر کرد؛ پروفایل را دوباره دریافت کنید.');
-   }
+   results();sendMap();renderRfReference();terrainStatus();
  }
  async function terrain(){
    const v=validPlan();if(!v.value)return toast(v.error);
    const button=doc().getElementById('lpTerrainButton');
    if(busy)return;
-   busy=true;button.disabled=true;profileError='';
-   const status=doc().getElementById('lpTerrainStatus');status.textContent=L('Loading 81 SRTM90 points…','در حال دریافت ۸۱ نقطه ارتفاعی SRTM90…');
+   const sequence=++terrainSequence,plan=v.value,key=coordKey(plan);
+   const status=doc().getElementById('lpTerrainStatus');
+   const ownsRequest=()=>sequence===terrainSequence&&current()&&
+     doc().getElementById('lpTerrainStatus')===status&&coordKey(input)===key;
+   busy=true;button.disabled=true;profileError='';terrainStatus();
    try{
-     const plan=v.value;
      const qs=new URLSearchParams({latA:String(plan.a.latitude),lonA:String(plan.a.longitude),latB:String(plan.b.latitude),lonB:String(plan.b.longitude)});
      const response=await request('/api/link-planner/terrain?'+qs.toString());
-     if(!current())return;
+     if(!ownsRequest())return;
      if(!response?.ok||!Array.isArray(response.elevations))throw new Error('Invalid terrain response');
      profile=response;profileKey=coordKey(plan);
-     status.textContent=response.missing?L('Some elevation samples are missing: clearance is unknown.','برخی نقاط ارتفاعی موجود نیستند؛ نتیجه نامشخص است.'):L('SRTM90 profile loaded.','پروفایل SRTM90 دریافت شد.');
      results();sendMap();
    }catch(error){
+     if(!ownsRequest())return;
      profile=null;profileKey='';
-     profileError=error.message;status.textContent=L('Terrain unavailable: ','پروفایل در دسترس نیست: ')+error.message;
+     profileError=error.message;
      results();sendMap();
-   }finally{busy=false;if(button?.isConnected)button.disabled=false;}
+   }finally{if(sequence===terrainSequence){busy=false;if(ownsRequest())terrainStatus();}}
  }
  async function refreshScenarios(){
    try{const data=await request('/api/link-planner/scenarios');scenarios=Array.isArray(data.items)?data.items:[];updateScenarioSelect();}
@@ -334,9 +394,10 @@ export function createUi(ctx){
  }
  async function load(){
    const id=doc().getElementById('lpScenarioSelect')?.value;if(!id)return;
+   invalidateTerrainRequest();profile=null;profileKey='';sync();
    try{
      const data=await request('/api/link-planner/scenarios/'+encodeURIComponent(id));
-     input=structuredClone(data.item.config);scenarioName=data.item.name;profile=null;profileKey='';render();sync();
+     input=structuredClone(data.item.config);referenceChoice=appliedRfReference(input)?.mode||'';scenarioName=data.item.name;profile=null;profileKey='';render();sync();
      toast(L('Scenario loaded. Re-fetch SRTM data to verify terrain.','سناریو بارگذاری شد؛ پروفایل SRTM را دوباره دریافت کنید.'));
    }catch(e){toast(e.message);}
  }
@@ -344,7 +405,7 @@ export function createUi(ctx){
    const id=doc().getElementById('lpScenarioSelect')?.value;if(!id)return;
    try{await request('/api/link-planner/scenarios/'+encodeURIComponent(id),{method:'DELETE'});await refreshScenarios();toast(L('Scenario deleted.','سناریو حذف شد.'));}catch(e){toast(e.message);}
  }
- function exportReport(){
+ function exportReport(printable=false){
    const v=validPlan();if(!v.value)return toast(v.error);
    const budget=radioBudget(v.value);
    const complete=profile&&profileKey===coordKey(v.value);
@@ -352,10 +413,10 @@ export function createUi(ctx){
    const capacity=estimateRadioCapacity(v.value,budget);
    const oppositeTower=complete?{bWithAFixed:requiredOppositeTower(v.value,profile.elevations,'a'),aWithBFixed:requiredOppositeTower(v.value,profile.elevations,'b')}:null;
    const report={format:'EMS-IPAM-Link-Planner-Report/2',generatedAt:new Date().toISOString(),
-     name:scenarioName||'Untitled',config:v.value,budget,capacityReference:capacity,oppositeTower,terrain:complete?{source:profile.source,dataset:profile.dataset,retrievedAt:profile.retrievedAt,samples:profile.elevations,clearance}:null,
+     name:doc().getElementById('lpScenarioName')?.value.trim()||scenarioName||'Untitled',config:v.value,budget,capacityReference:capacity,rfReference:appliedRfReference(v.value),oppositeTower,terrain:complete?{source:profile.source,dataset:profile.dataset,retrievedAt:profile.retrievedAt,samples:profile.elevations,clearance}:null,
      limitations:['Approximate terrain; buildings/trees absent','No verified throughput, rain availability or regulatory EIRP check','No real radio or network measurements']};
-   const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
-   const address=URL.createObjectURL(blob),link=E('a',{href:address,download:'ems-link-plan.json'});
+   const blob=printable?new Blob([buildPrintableReport(report,state.language)],{type:'text/html;charset=utf-8'}):new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
+   const address=URL.createObjectURL(blob),link=E('a',{href:address,download:printable?'ems-link-plan.html':'ems-link-plan.json'});
    doc().body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(address),1000);
  }
  function fieldset(title,fields){
@@ -363,13 +424,14 @@ export function createUi(ctx){
  }
  function render(){
    if(!current())return;
+   invalidateTerrainRequest();
    page.replaceChildren();
    const shell=E('div',{class:'lp-shell'});
    shell.append(E('header',{class:'lp-header'},
      E('div',{},E('span',{class:'lp-eyebrow',text:'EMS_IPAM / NETWORK PLANNING'}),
        E('h1',{text:L('Link Planner','طراحی لینک رادیویی')}),
        text(L('Two-site path analysis · no connection to your radio devices','بررسی مسیر بین دو سایت · بدون اتصال به تجهیزات رادیویی'),'lp-muted')),
-     E('span',{class:'lp-version',text:'MVP 0.2.2'})));
+     E('span',{class:'lp-version',text:'MVP 0.2.4'})));
    const main=E('div',{class:'lp-main'});
    const left=E('section',{class:'lp-map-card'},
      row(E('h2',{text:L('Path location','موقعیت مسیر')}),
@@ -407,22 +469,25 @@ export function createUi(ctx){
        deviceChoices('a'),deviceChoices('b'),
        E('div',{class:'lp-field-grid'},[
          E('label',{class:'lp-field'},E('span',{text:L('Common protocol / PHY','پروتکل مشترک / استاندارد')}),
-           E('select',{id:'lpProtocol',onChange:event=>{input.protocol=event.target.value;rebuildRadioControls();sync();}})),
+           E('select',{id:'lpProtocol',onChange:event=>{input.protocol=event.target.value;clearReference();rebuildRadioControls();sync();}})),
          E('label',{class:'lp-field'},E('span',{text:L('Microwave QAM (manual)','مازولیشن مایکروویو (دستی)')}),
            E('select',{id:'lpModulation',onChange:event=>{input.modulation=event.target.value;sync();}}))]),
        text(L('A/n/ac are Wi-Fi PHY standards, not frequency bands. Proprietary modes require compatible equipment at both ends.','a/n/ac استانداردهای وای‌فای هستند، نه باند فرکانسی. پروتکل اختصاصی نیازمند سازگاری دو طرف است.'),'lp-muted')),
+     card(L('Manufacturer RF reference','مرجع RF سازنده'),E('div',{id:'lpRfReference'})),
      card(L('Radio assumptions','فرضیات رادیویی'),
        E('div',{class:'lp-field-grid'},[
          siteRow(L('Channel width (MHz)','پهنای کانال (MHz)'),'channelWidthMHz',3.5,112,'.5'),
          siteRow(L('Spatial streams','تعداد استریم فضایی'),'spatialStreams',1,8,'1'),
          siteRow('Frequency (GHz)','frequencyGHz',.1,100,'.1'),
-         siteRow('TX power (dBm)','txDbm',-50,60,'.1'),
+         siteRow(L('Site A TX power (dBm)','توان TX سایت A (dBm)'),'txDbm',-50,60,'.1'),
+         siteRow(L('Site B TX power (dBm) — optional','توان TX سایت B (dBm) — اختیاری'),'txBDbm',-50,60,'.1'),
          siteRow('A gain (dBi)','gainA',-10,65,'.1'),
          siteRow('B gain (dBi)','gainB',-10,65,'.1'),
          siteRow('A loss (dB)','lossA',0,40,'.1'),
          siteRow('B loss (dB)','lossB',0,40,'.1'),
          siteRow(L('Other loss (dB)','تلفات دیگر (dB)'),'otherLoss',0,100,'.1'),
-         siteRow('RX sensitivity (dBm)','sensitivityDbm',-150,-20,'.1'),
+         siteRow(L('Site B RX sensitivity (dBm)','حساسیت RX سایت B (dBm)'),'sensitivityDbm',-150,-20,'.1'),
+         siteRow(L('Site A RX sensitivity (dBm) — optional','حساسیت RX سایت A (dBm) — اختیاری'),'sensitivityADbm',-150,-20,'.1'),
          siteRow(L('Earth k-factor','ضریب زمین k'),'kFactor',.5,3,'.01'),
          siteRow(L('Fresnel clear fraction','درصد آزادبودن فرنل'),'fresnelClearance',0,1,'.05')]),
        text(L('Actual equipment throughput requires firmware/licence-specific MCS sensitivity, interference and channel conditions.','توان عملیاتی واقعی به حساسیت MCS، نسخه نرم‌افزار، لایسنس، تداخل و شرایط کانال وابسته است.'),'lp-muted')));
@@ -430,7 +495,8 @@ export function createUi(ctx){
    const storage=card(L('Saved plans and reports','سناریوهای ذخیره‌شده و گزارش'),
      row(E('input',{id:'lpScenarioName',type:'text',maxlength:80,placeholder:L('Scenario name','نام سناریو'),value:scenarioName}),button(L('Save','ذخیره'),save,'primary')),
      row(E('select',{id:'lpScenarioSelect'}),button(L('Load','بازکردن'),load),button(L('Delete','حذف'),remove)),
-     row(button(L('Download calculation report (JSON)','دریافت گزارش محاسبات (JSON)'),exportReport)));
+     row(button(L('Download calculation report (JSON)','دریافت گزارش محاسبات (JSON)'),()=>exportReport()),
+       button(L('Printable report / Save as PDF','گزارش چاپی / ذخیره PDF'),()=>exportReport(true))));
    main.append(left,side);
    shell.append(main,details,storage);
    page.append(shell);
@@ -444,6 +510,7 @@ export function createUi(ctx){
      if(d.type==='ems:planner:select')activeButton(d.which);
      if(d.type==='ems:planner:pick'){
        if(!['a','b'].includes(d.which)||!Number.isFinite(d.latitude)||!Number.isFinite(d.longitude)||Math.abs(d.latitude)>90||Math.abs(d.longitude)>180)return;
+       if(input[d.which].latitude!==d.latitude||input[d.which].longitude!==d.longitude)invalidateTerrainRequest();
        input[d.which]={latitude:d.latitude,longitude:d.longitude};
        const fields=page.querySelectorAll('input[data-path]');
        for(const f of fields)if(f.dataset.path===d.which+'.latitude')f.value=d.latitude;

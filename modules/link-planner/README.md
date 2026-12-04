@@ -1,5 +1,23 @@
 # Link Planner — MVP 0.1.0-lab.1
 
+## 0.2.4-lab.2 — Terrain responses belong to the current request
+
+Changing endpoint coordinates (typed or map-picked), starting a scenario load, or reopening the planner invalidates pending terrain requests. A late success, failure or completion cannot replace a newer profile, clear its chart/report, change the status, or unlock the newer request's button. Returning to the original coordinates does not revive an invalidated in-flight request. Existing completed profiles remain bound to their exact coordinate key; height/RF edits keep the terrain and use the latest assumptions.
+
+The new path can be loaded explicitly without waiting for an obsolete response; changing coordinates does not automatically request terrain. This is client-side response ownership, not cancellation of an already-started server/provider request, and the existing server rate limits remain in force. A current failure is still visible and an explicit retry can recover. Scenario JSON, mathematics, backend permissions and RADIUS are unchanged. Bilingual browser regression holds real HTTP responses in both completion orders, checks map/chart/JSON/HTML state and verifies no scenario writes; see #99/#89 for exact-SHA CI. VM installation and engineering acceptance remain open.
+
+## 0.2.4-lab.1 — Explicit manufacturer RF reference
+
+For **MikroTik LHG 5 ac (RBLHGG-5acD)** and **LHG XL 5 ac (RBLHGG-5acD-XL)**, preview a common published 6/54 Mbit/s or MCS0/7/9 row, then explicitly copy its TX power and RX sensitivity into both sites. Preview alone leaves all manual RF values unchanged. The selection, source revision and four values survive scenario save/load; matching references appear in JSON and offline printable HTML/PDF. Editing RF values, models, frequency, channel width/streams or protocol removes the applied attribution without overwriting numeric values. Unsupported combinations retain manual inputs.
+
+Sources checked **2026-12-02**: [LHG 5 ac Wireless Specification](https://mikrotik.com/product/lhg_5_ac) and [LHG XL 5 ac Wireless Specification](https://mikrotik.com/product/lhg_xl_5_ac). Both tables publish TX/RX pairs of 25/−96 (6 Mbit/s, MCS0), 21/−80 (54 Mbit/s), 20/−75 (MCS7) and 18/−70 dBm (MCS9). **Their channel width, spatial-stream and BER conditions are unspecified.** These are conditional manual assumptions, not a validated sensitivity curve, predicted adaptive MCS or payload throughput. The reference selector requires a common IEEE protocol and the international family range 5.15–5.875 GHz; this does not authorize country-specific channels/EIRP. Verify the exact regional variant and firmware. Preview/apply makes no external or equipment request. Broader model curves, rain availability, VM installation and user acceptance remain open in #66/#89.
+
+## 0.2.3-lab.1 — Independent RF budgets in both directions
+
+Enter **Site A TX power / Site B RX sensitivity** for A→B, and the optional **Site B TX power / Site A RX sensitivity** for B→A. The result shows EIRP, received power and margin separately, plus the lower margin and its direction. A positive forward margin no longer hides a negative return margin. The calculation assumes the same frequency and reciprocal path losses; each site's gain and cable loss apply in both transmit and receive roles.
+
+Existing scenario fields keep their A→B meaning. Missing reverse values remain unknown; they are never copied from A→B or a manufacturer family. Entering only B TX power enables reverse received power but not its margin. Saving and loading preserves both new inputs in the existing scenario JSON without a schema migration. JSON and offline printable HTML/PDF reports carry both directions and the missing-data limitation. These mathematical margins are not measured throughput, MCS selection, regulatory approval or rain availability. VM/user acceptance remains open; RADIUS and Radio are unchanged and no live equipment is contacted.
+
 **Status:** isolated implementation under `modules/link-planner/`, not merged to main and not an RF field certification. Tracked by [Issue #66](https://github.com/emsebi/EMS_IPAM/issues/66).
 
 ## Purpose
@@ -31,7 +49,7 @@ Official upstream terrain information: [Open Topo Data API](https://www.opentopo
 
 ## Deployment safely
 
-Install into existing SDK v1 compatible application by adding only `modules/link-planner/` to the mounted modules folder, **back up database first**, restart app and verify health/module registration/migration. Do not overwrite the Radio folder, network-map, RADIUS or Core. This is a lab preview until actual VM acceptance.
+Operational VM installation remains blocked on the guarded app-only adapter and proof of compatibility with the actual retained modules/mounts. Require exact green candidate CI, a verified backup, protected identity capture and successful isolated installation/rollback before any permitted rollout. Do not run `lab-deploy` or a generic app restart: the absolute RADIUS freeze includes its code, data, configuration and runtime lifecycle. This is a lab preview until actual VM acceptance.
 
 CI: `cd docker-app && npm ci && node --test tests/link-planner.test.mjs`; browser test uses local synthetic fixtures with mocked SRTM response, not a live terrain service.
 
@@ -40,7 +58,7 @@ CI: `cd docker-app && npm ci && node --test tests/link-planner.test.mjs`; browse
 1. Test map A/B selection and manual coordinates.
 2. Test source fetch in the deployment network. Where internet is blocked, show explicit error and keep purely mathematical RF budget available.
 3. Test correct SRTM path / buildings / clearance on a known benchmark and compare with survey data before relying on mounting heights.
-4. Test save/reload and report download; confirm RADIUS login and existing Radio 2.3 preserved.
+4. Test save/reload and report download in the isolated candidate. Keep Radio and all RADIUS resources frozen; no new real RADIUS test is required or permitted by this plan.
 
 ## 0.1.1-lab.1 — Stable location navigation
 The map no longer automatically fits/refocuses after a geographic click or manual edit. The current center/zoom stays fixed while positioning A and B, and **Fit A+B** is the explicit overview action. Mouse wheel zoom is anchored at the cursor; double-click zoom is supported. A separate **Go to site A/B** button in the endpoint panel jumps to typed GPS coordinates intentionally. The public OSM provider is used only for imagery; users can look up a site in their preferred geocoding/map tool and paste the coordinates. No unmanaged public reverse-geocoder or automatic requests are added.
