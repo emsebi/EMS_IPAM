@@ -2106,10 +2106,25 @@ try {
     await tab.waitForURL('**/#/ipam/' + directorySpaces[0].id);
     assert.ok((await tab.locator('#page').innerText()).includes('198.18.94.0/24'));
     await tab.goto('/#/company/' + directoryCompany.id);
-    await Promise.all([tab.waitForEvent('load'), tab.locator('#languageSelect').selectOption('fa')]);
-    assert.equal(await tab.locator('#languageSelect').inputValue(), 'fa');
+    // Document load precedes the asynchronous language catalog and panel boot.
+    // Hold that response to reproduce the CI race without a timing-based sleep.
+    const catalogPattern = '**/i18n/languages.json?*';
+    let releaseCatalog;
+    const catalogGate = new Promise(resolve => { releaseCatalog = resolve; });
+    const holdCatalog = async route => { await catalogGate; await route.continue(); };
+    await tab.route(catalogPattern, holdCatalog);
+    try {
+      await Promise.all([
+        tab.waitForEvent('load'),
+        tab.waitForRequest(r => new URL(r.url()).pathname === '/i18n/languages.json'),
+        tab.locator('#languageSelect').selectOption('fa'),
+      ]);
+      assert.equal(await tab.locator('#languageSelect').inputValue(), '', 'load alone is not language readiness');
+    } finally { releaseCatalog(); }
     await tab.locator('.company-scope-notice').waitFor();
+    assert.equal(await tab.locator('#languageSelect').inputValue(), 'fa');
     assert.ok((await tab.locator('.company-scope-notice').innerText()).includes('محدود به رنج‌های تخصیص‌یافته'));
+    await tab.unroute(catalogPattern, holdCatalog);
     await tab.screenshot({ path: path.join(outputDir, 'panel-company-scope-fa.png'), fullPage: true });
     await api('/api/companies/' + directoryCompany.id, 'PUT', { name: 'Forbidden edit' }, 403, directoryViewer.request);
     const managerTab = await context.newPage();
