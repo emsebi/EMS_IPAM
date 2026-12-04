@@ -13,7 +13,7 @@ export async function assertScopedMapBrowser({browser,api,baseURL,outputDir}) {
   assert.ok(selectedDomains.every(Boolean),'two saved fixture routing domains are required');
   const traceIp='198.18.96.20',traceSpaces=[];
   for(const [i,domain] of selectedDomains.entries()){
-    const space=await api('/api/spaces','POST',{companyId:'test-co',name:'Trace <LAN>',cidr:i?'198.18.96.0/25':'198.18.96.0/24',routingDomainId:domain.id},201);
+    const space=await api('/api/spaces','POST',{companyId:'test-co',name:'Trace <LAN>',cidr:i?'198.18.96.0/23':'198.18.96.0/24',routingDomainId:domain.id},201);
     traceSpaces.push({...space,domain});
     await api('/api/hosts','PUT',{spaceId:space.id,ip:traceIp,name:'Same endpoint label',mac:'02:00:00:00:00:60'});
   }
@@ -54,7 +54,7 @@ export async function assertScopedMapBrowser({browser,api,baseURL,outputDir}) {
         assert.equal(await row.getAttribute('data-domain-id'),space.domain.id);
         const text=await row.textContent();
         assert.ok(text.includes('Test Company'));assert.ok(text.includes('Trace <LAN>'));assert.ok(text.includes(space.domain.name));
-        assert.ok(text.includes(i?'198.18.96.0/25':'198.18.96.0/24'));
+        assert.ok(text.includes(i?'198.18.96.0/23':'198.18.96.0/24'));
         assert.equal(await row.locator('lan').count(),0,'scope labels are escaped');
       }
       await page.locator('[data-ip-mac]').click();await page.locator('.nm-trace-result').waitFor();
