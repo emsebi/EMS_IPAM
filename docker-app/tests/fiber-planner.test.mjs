@@ -1,0 +1,32 @@
+import {colorAt,buildLayout,duplexPosition,indexGraph,previewSplice,trace} from '../../modules/fiber-planner/engine.mjs';
+import {test} from 'node:test';
+function checks() {
+  const assert=(truth,msg)=>{if(!truth) throw new Error(msg)};
+  const rejects=(fn,msg)=>{let failed=false;try{fn()}catch{failed=true}assert(failed,msg)};
+  const marker=[{default:"black ring",black:"white ring"}];
+  const l=buildLayout({cableId:"A",total:96,tubes:Array(8).fill(12)});
+  assert(l[1].cores[0].number===13&&l[1].color==="orange"&&l[1].cores[0].color==="blue","96 core layout");
+  const big=buildLayout({cableId:"B",total:288,tubes:Array(12).fill(24),coreMarkers:marker});
+  assert(big[11].cores[23].number===288&&big[0].cores[19].marker==="white ring","288 marker layout");
+  rejects(()=>buildLayout({cableId:"X",total:24,tubes:[24]}),"unconfirmed marker");
+  rejects(()=>buildLayout({cableId:"X",total:96,tubes:[12]}),"bad total");
+  assert(duplexPosition(2,"upper")===3&&duplexPosition(3,"lower")===6,"duplex indexing");
+  const v=[["main-a","A"],["main-b","J"],["branch-a","J"],["branch-b","K"],["drop-a","K"],["drop-b","W"],["rear","W"],["front","W"],["other","J"]].map(([id,location])=>({id,location,scope:"demo"}));
+  const e=[["s1","main-a","main-b","span"],["s2","branch-a","branch-b","span"],["s3","drop-a","drop-b","span"],["t","drop-b","rear","pigtail"],["a","rear","front","adapter"]].map(([id,a,b,kind])=>({id,a,b,kind,state:"connected"}));
+  const p=previewSplice(v,e,["main-b"],["branch-a"],{idPrefix:"j"}); 
+  const q=previewSplice(v,[...e,...p],["branch-b"],["drop-a"],{idPrefix:"k"});
+  const all=[...e,...p,...q];
+  assert(trace(v,all,"front")[0].end==="main-a"&&trace(v,all,"main-a")[0].end==="front","two direction multi cable trace");
+  assert(trace(v,all,"other")[0].reason==="unconnected","no implicit connection at same location");
+  rejects(()=>previewSplice(v,all,["main-b"],["other"],{idPrefix:"bad"}),"occupied");
+  rejects(()=>previewSplice(v,e,["main-b","main-b"],["branch-a","other"],{idPrefix:"bad"}),"atomic batch collision");
+  rejects(()=>previewSplice(v,e,["main-b"],["drop-a"],{idPrefix:"bad"}),"wrong site");
+  rejects(()=>previewSplice(v,e,["main-b"],[],{idPrefix:"bad"}),"different cardinality");
+  assert(trace(v,all.map(x=>x.id==="s2"?{...x,state:"damaged"}:x),"front")[0].reason==="damaged","damaged path stops");
+  const cv=["a","b","c","d"].map(id=>({id,location:"X",scope:"s"}));
+  const ce=[["1","a","b","adapter"],["2","b","c","patch"],["3","c","d","adapter"],["4","d","a","patch"]].map(([id,a,b,kind])=>({id,a,b,kind,state:"connected"}));
+  assert(trace(cv,ce,"a").every(x=>x.reason==="loop"),"loop");
+  rejects(()=>indexGraph([{id:"a",scope:"1",location:"X"},{id:"b",scope:"2",location:"X"}],[{id:"e",a:"a",b:"b",kind:"splice",state:"connected"}]),"scope");
+  return "14 assertion groups passed in JS isolate";
+}
+test('Fiber Planner isolated primitives',()=>checks());
