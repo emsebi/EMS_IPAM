@@ -1,3 +1,13 @@
+# Link Planner terrain request ownership — 2026-12-04
+
+Continue #99 from c16fb00, retaining its green RF-reference/two-way-budget/report work. Fresh main is 5c341bc (merged #97/e672469 green); #93/4d94336 has full green CI 47287533448; #100/1fbc40d and separate Radio #12 are unchanged. Do not rerun these green SHAs. #89 remains the status table; #66 retains the separate Link Planner acceptance.
+
+Version 0.2.4-lab.2 fixes late terrain responses after endpoint changes, scenario loading or planner re-entry. Only the current request/render can commit a profile/error or release its busy state. Old responses cannot overwrite newer map/chart/report data; changing away and back does not revive a pending response. Completed cached profiles retain their coordinate binding; RF/height edits use the latest assumptions without unnecessary terrain reload. New browser regression controls response ordering in Persian/English, checks current error/retry and no scenario writes; exact published SHA/CI/artifact evidence belongs in #99/#89.
+
+No Core/backend/schema, RADIUS, Radio, Dark Mode or real-data change; no real terrain/equipment/network operation in tests. No VM rollout: direct usable access and the operational app-only configuration/mount/Compose adapter, host-writer policy and frozen-module startup compatibility remain blockers. Deployed SHA is unverified; historical mixed source 613c217 excludes this candidate. No old lab-deploy/updater or new real RADIUS test. Not ready-for-test/stable/DONE. Continue open #89 rows and #66 model/MCS/throughput/rain acceptance independently. Work executes; Chat handles decisions; GitHub/#89 owns status.
+
+---
+
 # Link Planner conditional manufacturer RF reference — 2026-12-02
 
 Continue #99 from be09f007bda3ca9cf92aab0a70b55eb7cf4d9ab1 (four-gate CI 46866717475 and planner browser 46866717390 green). Fresh main is 78848c9; #93 remains 5c1d931 with green 46815552048; #97 remains green and blocked on the operational VM adapter. Do not rerun these unchanged gates or restart merged Import/color work.

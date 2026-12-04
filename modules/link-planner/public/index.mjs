@@ -15,7 +15,7 @@ const DEM_NOTE='SRTM90m · approx. 90 m DEM, not a survey; no trees/buildings ca
 export function createUi(ctx){
  const {state,page,request,toast}=ctx;
  const L=(english,persian)=>state.language==='fa'?persian:english;
- let input=INITIAL(),active='a',profile=null,profileKey='',scenarioName='',scenarios=[],busy=false,notice='',profileError='',referenceChoice='';
+ let input=INITIAL(),active='a',profile=null,profileKey='',scenarioName='',scenarios=[],busy=false,notice='',profileError='',referenceChoice='',terrainSequence=0;
  const ID='link-planner';
  const current=()=>state.view==='module'&&state.currentModuleId===ID;
  const doc=()=>document;
@@ -43,7 +43,8 @@ export function createUi(ctx){
  const card=(heading,...content)=>E('section',{class:'lp-card'},E('h3',{text:heading}),...content);
  const get=path=>path.split('.').reduce((v,k)=>v?.[k],input);
  const clearReference=()=>{input.rfReferenceMode='';input.rfReferenceRevision='';referenceChoice='';};
- const set=(path,value)=>{const keys=path.split('.');if(keys.length===2)input[keys[0]][keys[1]]=value;else input[path]=value;
+ const set=(path,value)=>{if(/^[ab]\.(latitude|longitude)$/.test(path)&&String(get(path))!==String(value))invalidateTerrainRequest();
+   const keys=path.split('.');if(keys.length===2)input[keys[0]][keys[1]]=value;else input[path]=value;
    if(['txDbm','txBDbm','sensitivityDbm','sensitivityADbm','frequencyGHz','channelWidthMHz','spatialStreams'].includes(path))clearReference();sync();};
  const coordKey=plan=>[plan.a.latitude,plan.a.longitude,plan.b.latitude,plan.b.longitude].map(v=>Number(v).toFixed(6)).join(',');
  const validPlan=()=>{try{return {value:normalizeInput(input),error:''};}catch(e){return {value:null,error:e.message};}};
@@ -325,35 +326,48 @@ export function createUi(ctx){
     L('No verified terrain profile. FSPL and link margin above are mathematical estimates, not a clearance or availability guarantee.','بدون پروفایل زمین معتبر؛ FSPL و حاشیه لینک صرفاً محاسبه ریاضی هستند و تأیید دید یا دسترس‌پذیری نیستند.'),'lp-muted'));
    host.append(text(L('Actual throughput, adaptive MCS and rain Availability remain unknown without measured noise, licensed device specifications and climate data.','توان عملیاتی واقعی، MCS تطبیقی و Availability باران بدون داده معتبر تداخل، مشخصات لایسنس تجهیزات و اطلاعات اقلیم همچنان نامشخص‌اند.'),'lp-muted'));
  }
+ // A response belongs to one explicit request and rendered planner, not merely
+ // to coordinates (which may change away and back while it is in flight).
+ function invalidateTerrainRequest(){
+   terrainSequence++;busy=false;profileError='';
+ }
+ function terrainStatus(){
+   const button=doc().getElementById('lpTerrainButton');if(button)button.disabled=busy;
+   const tag=doc().getElementById('lpTerrainStatus');if(!tag)return;
+   tag.textContent=busy?L('Loading 81 SRTM90 points…','در حال دریافت ۸۱ نقطه ارتفاعی SRTM90…'):
+     profileError?L('Terrain unavailable: ','پروفایل در دسترس نیست: ')+profileError:
+     profile&&profileKey!==coordKey(input)?L('Coordinates changed; reload terrain.','مختصات تغییر کرد؛ پروفایل را دوباره دریافت کنید.'):
+     profile?profile.missing?L('Some elevation samples are missing: clearance is unknown.','برخی نقاط ارتفاعی موجود نیستند؛ نتیجه نامشخص است.'):L('SRTM90 profile loaded.','پروفایل SRTM90 دریافت شد.'):
+     L('Terrain not loaded','پروفایل زمین دریافت نشده');
+ }
  function sync(){
    const v=validPlan();
    const footer=doc().getElementById('lpValidation');
    if(footer)footer.textContent=v.error||'';
-   results();sendMap();renderRfReference();
-   if(profile&&(!v.value||profileKey!==coordKey(v.value))){
-     const tag=doc().getElementById('lpTerrainStatus');if(tag)tag.textContent=L('Coordinates changed; reload terrain.','مختصات تغییر کرد؛ پروفایل را دوباره دریافت کنید.');
-   }
+   results();sendMap();renderRfReference();terrainStatus();
  }
  async function terrain(){
    const v=validPlan();if(!v.value)return toast(v.error);
    const button=doc().getElementById('lpTerrainButton');
    if(busy)return;
-   busy=true;button.disabled=true;profileError='';
-   const status=doc().getElementById('lpTerrainStatus');status.textContent=L('Loading 81 SRTM90 points…','در حال دریافت ۸۱ نقطه ارتفاعی SRTM90…');
+   const sequence=++terrainSequence,plan=v.value,key=coordKey(plan);
+   const status=doc().getElementById('lpTerrainStatus');
+   const ownsRequest=()=>sequence===terrainSequence&&current()&&
+     doc().getElementById('lpTerrainStatus')===status&&coordKey(input)===key;
+   busy=true;button.disabled=true;profileError='';terrainStatus();
    try{
-     const plan=v.value;
      const qs=new URLSearchParams({latA:String(plan.a.latitude),lonA:String(plan.a.longitude),latB:String(plan.b.latitude),lonB:String(plan.b.longitude)});
      const response=await request('/api/link-planner/terrain?'+qs.toString());
-     if(!current())return;
+     if(!ownsRequest())return;
      if(!response?.ok||!Array.isArray(response.elevations))throw new Error('Invalid terrain response');
      profile=response;profileKey=coordKey(plan);
-     status.textContent=response.missing?L('Some elevation samples are missing: clearance is unknown.','برخی نقاط ارتفاعی موجود نیستند؛ نتیجه نامشخص است.'):L('SRTM90 profile loaded.','پروفایل SRTM90 دریافت شد.');
      results();sendMap();
    }catch(error){
+     if(!ownsRequest())return;
      profile=null;profileKey='';
-     profileError=error.message;status.textContent=L('Terrain unavailable: ','پروفایل در دسترس نیست: ')+error.message;
+     profileError=error.message;
      results();sendMap();
-   }finally{busy=false;if(button?.isConnected)button.disabled=false;}
+   }finally{if(sequence===terrainSequence){busy=false;if(ownsRequest())terrainStatus();}}
  }
  async function refreshScenarios(){
    try{const data=await request('/api/link-planner/scenarios');scenarios=Array.isArray(data.items)?data.items:[];updateScenarioSelect();}
@@ -378,6 +392,7 @@ export function createUi(ctx){
  }
  async function load(){
    const id=doc().getElementById('lpScenarioSelect')?.value;if(!id)return;
+   invalidateTerrainRequest();profile=null;profileKey='';sync();
    try{
      const data=await request('/api/link-planner/scenarios/'+encodeURIComponent(id));
      input=structuredClone(data.item.config);referenceChoice=appliedRfReference(input)?.mode||'';scenarioName=data.item.name;profile=null;profileKey='';render();sync();
@@ -407,6 +422,7 @@ export function createUi(ctx){
  }
  function render(){
    if(!current())return;
+   invalidateTerrainRequest();
    page.replaceChildren();
    const shell=E('div',{class:'lp-shell'});
    shell.append(E('header',{class:'lp-header'},
@@ -492,6 +508,7 @@ export function createUi(ctx){
      if(d.type==='ems:planner:select')activeButton(d.which);
      if(d.type==='ems:planner:pick'){
        if(!['a','b'].includes(d.which)||!Number.isFinite(d.latitude)||!Number.isFinite(d.longitude)||Math.abs(d.latitude)>90||Math.abs(d.longitude)>180)return;
+       if(input[d.which].latitude!==d.latitude||input[d.which].longitude!==d.longitude)invalidateTerrainRequest();
        input[d.which]={latitude:d.latitude,longitude:d.longitude};
        const fields=page.querySelectorAll('input[data-path]');
        for(const f of fields)if(f.dataset.path===d.which+'.latitude')f.value=d.latitude;

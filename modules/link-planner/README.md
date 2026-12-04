@@ -1,5 +1,11 @@
 # Link Planner — MVP 0.1.0-lab.1
 
+## 0.2.4-lab.2 — Terrain responses belong to the current request
+
+Changing endpoint coordinates (typed or map-picked), starting a scenario load, or reopening the planner invalidates pending terrain requests. A late success, failure or completion cannot replace a newer profile, clear its chart/report, change the status, or unlock the newer request's button. Returning to the original coordinates does not revive an invalidated in-flight request. Existing completed profiles remain bound to their exact coordinate key; height/RF edits keep the terrain and use the latest assumptions.
+
+The new path can be loaded explicitly without waiting for an obsolete response; changing coordinates does not automatically request terrain. This is client-side response ownership, not cancellation of an already-started server/provider request, and the existing server rate limits remain in force. A current failure is still visible and an explicit retry can recover. Scenario JSON, mathematics, backend permissions and RADIUS are unchanged. Bilingual browser regression holds real HTTP responses in both completion orders, checks map/chart/JSON/HTML state and verifies no scenario writes; see #99/#89 for exact-SHA CI. VM installation and engineering acceptance remain open.
+
 ## 0.2.4-lab.1 — Explicit manufacturer RF reference
 
 For **MikroTik LHG 5 ac (RBLHGG-5acD)** and **LHG XL 5 ac (RBLHGG-5acD-XL)**, preview a common published 6/54 Mbit/s or MCS0/7/9 row, then explicitly copy its TX power and RX sensitivity into both sites. Preview alone leaves all manual RF values unchanged. The selection, source revision and four values survive scenario save/load; matching references appear in JSON and offline printable HTML/PDF. Editing RF values, models, frequency, channel width/streams or protocol removes the applied attribution without overwriting numeric values. Unsupported combinations retain manual inputs.
