@@ -5,6 +5,10 @@ on:
       - scripts/app-only-rollback-rehearsal.py
       - scripts/app_only_transition.py
       - scripts/app_only_journal.py
+      - scripts/app_only_mounts.py
+      - scripts/app_only_sources.py
+      - scripts/tests/test_app_only_sources.py
+      - scripts/tests/test_app_only_mounts.py
       - scripts/tests/test_app_only_transition.py
       - scripts/tests/test_app_only_journal.py
       - .github/workflows/app-only-rollback-rehearsal.yml
@@ -18,6 +22,10 @@ on:
       - scripts/app-only-rollback-rehearsal.py
       - scripts/app_only_transition.py
       - scripts/app_only_journal.py
+      - scripts/app_only_mounts.py
+      - scripts/app_only_sources.py
+      - scripts/tests/test_app_only_sources.py
+      - scripts/tests/test_app_only_mounts.py
       - scripts/tests/test_app_only_transition.py
       - scripts/tests/test_app_only_journal.py
       - .github/workflows/app-only-rollback-rehearsal.yml

@@ -94,6 +94,14 @@ export async function assertTerrainRequestOwnership({page,context,nav,downloadRe
      await page.locator('.lp-header').waitFor({state:'detached'});
      await nav.click();await page.locator('.lp-header h1').waitFor();
      await finish(beforeReopen,900,'pre-reopen');await noTerrain();
+     // Map-picked coordinates invalidate a pending request just like typed ones.
+     await page.getByRole('button',{name:/Go to site B|برو به سایت B/}).click();
+     await page.locator('.lp-pick[data-site="b"]').click();
+     const mapLongitude=await longitude.inputValue(),beforePick=await begin();
+     await page.frameLocator('#lpMap').locator('#map').click({position:{x:200,y:210}});
+     await page.waitForFunction(value=>document.querySelector('input[data-path="b.longitude"]').value!==value,mapLongitude);
+     assert.equal(await button().isDisabled(),false);
+     await finish(beforePick,900,'pre-map-pick');await noTerrain();await reload();
      // Height/RF edits do not change the terrain path; use their latest values.
      const heightEdit=await begin();await page.locator('input[data-path="siteA.tower"]').fill('35');
      assert.equal(await button().isDisabled(),true);
@@ -106,6 +114,11 @@ export async function assertTerrainRequestOwnership({page,context,nav,downloadRe
      assert.match(await status().textContent(),/current-terrain-failure/);await noTerrain();
      const recovery=await begin();await finish(recovery,600,'recovered-'+language);
      await hasTerrain(600,'recovered-'+language);
+     const frequency=page.locator('input[data-path="frequencyGHz"]'),originalFrequency=await frequency.inputValue();
+     await frequency.fill('0');
+     assert.match(await status().textContent(),/invalid|نامعتبر/);
+     assert.equal(await page.locator('[data-line="ground"]').count(),0);
+     await frequency.fill(originalFrequency);await hasTerrain(600,'recovered-'+language);
      const html=(await downloadReport(/Printable report|گزارش چاپی/)).body;
      assert.ok(html.includes('recovered-'+language));assert.doesNotMatch(html,/obsolete-success|pre-scenario|pre-reopen|round-trip-obsolete/);
      await page.locator('.lp-summary').screenshot({path:`../docs/test-results/link-planner-terrain-current-${language}.png`});

@@ -334,9 +334,11 @@ export function createUi(ctx){
  function terrainStatus(){
    const button=doc().getElementById('lpTerrainButton');if(button)button.disabled=busy;
    const tag=doc().getElementById('lpTerrainStatus');if(!tag)return;
+   const plan=validPlan().value;
    tag.textContent=busy?L('Loading 81 SRTM90 points…','در حال دریافت ۸۱ نقطه ارتفاعی SRTM90…'):
      profileError?L('Terrain unavailable: ','پروفایل در دسترس نیست: ')+profileError:
-     profile&&profileKey!==coordKey(input)?L('Coordinates changed; reload terrain.','مختصات تغییر کرد؛ پروفایل را دوباره دریافت کنید.'):
+     profile&&!plan?L('Planner inputs are invalid; terrain results are unavailable.','ورودی‌های طراحی نامعتبرند؛ نتایج ارتفاع زمین در دسترس نیستند.'):
+     profile&&profileKey!==coordKey(plan)?L('Coordinates changed; reload terrain.','مختصات تغییر کرد؛ پروفایل را دوباره دریافت کنید.'):
      profile?profile.missing?L('Some elevation samples are missing: clearance is unknown.','برخی نقاط ارتفاعی موجود نیستند؛ نتیجه نامشخص است.'):L('SRTM90 profile loaded.','پروفایل SRTM90 دریافت شد.'):
      L('Terrain not loaded','پروفایل زمین دریافت نشده');
  }
