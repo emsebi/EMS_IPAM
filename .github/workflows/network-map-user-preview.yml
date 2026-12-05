@@ -1,0 +1,147 @@
+name: EMS-IPAM Network Map isolated user preview
+on:
+  push:
+    branches: [ops/network-map-preview-20261205]
+    paths: [.github/workflows/network-map-user-preview.yml]
+permissions:
+  contents: read
+concurrency:
+  group: ems-ipam-lab-deploy
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.repository == 'emsebi/EMS_IPAM' && github.ref == 'refs/heads/ops/network-map-preview-20261205'
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 4d94336375ad874a2fdf08ebdc870f59e5baf3ac
+          path: network-map-preview-source
+          clean: false
+          persist-credentials: false
+      - name: Install independent preview and populate a synthetic manual map
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          SRC="$GITHUB_WORKSPACE/network-map-preview-source"
+          SHA=4d94336375ad874a2fdf08ebdc870f59e5baf3ac
+          BIND=10.1.1.5
+          PORT=8890
+          ROOT="$HOME/ems-ipam-lab/network-map-preview-$GITHUB_RUN_ID"
+          NET="ems-map-preview-$GITHUB_RUN_ID"
+          APP="$NET-app"
+          DB="$NET-db"
+          IMG="ems-ipam-map-preview:$GITHUB_RUN_ID"
+          identity(){ docker inspect --format '{{.Id}} {{.Image}} {{.State.StartedAt}} {{.RestartCount}}' "$1"; }
+          test "$(git -C "$SRC" rev-parse HEAD)" = "$SHA"
+          (cd "$SRC" && python3 scripts/checksums.py --check)
+          ip -4 -o addr show | grep -q '10\.1\.1\.5/'
+          test -z "$(ss -H -ltn 'sport = :8890')"
+          mkdir -m 700 "$ROOT"
+          for c in ems-ipam-app-1 ems-ipam-db-1 ems-ipam-radius_ops-1; do
+            test "$(docker inspect --format '{{.State.Running}}' "$c")" = true
+            identity "$c" > "$ROOT/$c.before"
+          done
+          curl -fsS --max-time 5 http://127.0.0.1:8888/health >/dev/null
+          # Never load or mount installed modules, RADIUS, live DB, or live volumes.
+          mkdir "$ROOT/modules"
+          cp -a "$SRC/modules/ipam" "$SRC/modules/network-map" "$ROOT/modules/"
+          docker build -t "$IMG" "$SRC/docker-app"
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          export PGPASSWORD="$POSTGRES_PASSWORD"
+          export EMS_ADMIN_USERNAME=preview
+          export EMS_ADMIN_PASSWORD="$(openssl rand -hex 16)"
+          printf '%s\n' "$EMS_ADMIN_PASSWORD" > "$ROOT/preview-password"
+          chmod 600 "$ROOT/preview-password"
+          done_ok=0
+          cleanup(){
+            rc=$?
+            if test "$done_ok" = 0; then
+              docker rm -f "$APP" "$DB" >/dev/null 2>&1 || true
+              docker network rm "$NET" "$NET-web" >/dev/null 2>&1 || true
+            fi
+            return "$rc"
+          }
+          trap cleanup EXIT
+          docker network create --internal "$NET" >/dev/null
+          docker network create "$NET-web" >/dev/null
+          docker run -d --name "$DB" --network "$NET" --network-alias db --restart unless-stopped \
+            -e POSTGRES_USER=ems_preview -e POSTGRES_DB=ems_preview -e POSTGRES_PASSWORD \
+            --mount "type=volume,source=$NET-db,target=/var/lib/postgresql/data" postgres:16-alpine >/dev/null
+          ready=0
+          for i in $(seq 1 45); do
+            if docker exec "$DB" pg_isready -U ems_preview -d ems_preview >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          docker run -d --name "$APP" --network "$NET" --restart unless-stopped \
+            --read-only --cap-drop ALL --security-opt no-new-privileges:true \
+            --tmpfs /tmp:size=64m,mode=1777 --tmpfs /backups:size=64m,mode=1777 \
+            -e PGHOST=db -e PGDATABASE=ems_preview -e PGUSER=ems_preview -e PGPASSWORD \
+            -e EMS_ADMIN_USERNAME -e EMS_ADMIN_PASSWORD -e EMS_MODULES_DIR=/modules -e BACKUP_DIR=/backups \
+            -v "$ROOT/modules:/modules:ro" -p "$BIND:$PORT:8080" "$IMG" >/dev/null
+          docker network connect "$NET-web" "$APP"
+          ready=0
+          for i in $(seq 1 60); do
+            if curl -fsS --max-time 3 "http://$BIND:$PORT/health" > "$ROOT/health.json"; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ok"] and d["database"]=="ready" and {"ipam","network-map"}<=set(d["modules"]); assert not any("radius" in x for x in d["modules"])' "$ROOT/health.json"
+          # Populate the actual independent app via its normal authenticated APIs.
+          # No scanner, reachability check, SSH, device credentials or live data.
+          docker exec -i "$APP" node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          const base='http://127.0.0.1:8080';
+          const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:process.env.EMS_ADMIN_USERNAME,password:process.env.EMS_ADMIN_PASSWORD})});
+          assert.equal(login.status,200,'preview login');
+          const cookie=login.headers.get('set-cookie')?.split(';')[0];
+          assert.ok(cookie,'session cookie');
+          async function api(path,method='GET',body,expected=200){
+            const r=await fetch(base+path,{method,headers:{'Content-Type':'application/json','X-EMS-CSRF':'1',Cookie:cookie},...(body===undefined?{}:{body:JSON.stringify(body)})});
+            assert.equal(r.status,expected,method+' '+path);
+            return r.json();
+          }
+          const company=await api('/api/companies','POST',{name:'DEMO - Network Map (Synthetic)',kind:'company'},201);
+          const endpoint='/api/network-map';
+          const q='?companyId='+encodeURIComponent(company.id);
+          const devices=[
+            ['fw','Firewall','firewall','192.0.2.1',['LAN1']],
+            ['core','Core switch','switch','192.0.2.2',['Gi1/0/1','Gi1/0/2','Gi1/0/3']],
+            ['access','Access switch','switch','192.0.2.3',['Gi1/0/24','Gi1/0/5','Gi1/0/6']],
+            ['unmanaged','Unmanaged switch','unmanaged-switch','',['Port 1','Port 2','Port 3','Port 4']],
+            ['server','File server','server','192.0.2.10',['eth0']],
+            ['ap','Wi-Fi AP','ap','192.0.2.20',['LAN']],
+            ['pc','Office PC','pc','192.0.2.30',['eth0']],
+            ['camera','IP camera','camera','192.0.2.40',['LAN']]
+          ];
+          const ids={}; let state=await api(endpoint+'/state'+q),revision=state.topology.manualRevision||0;
+          for(const [key,name,deviceKind,address,portNames] of devices){
+            const result=await api(endpoint+'/manual-nodes'+q,'POST',{revision,name,deviceKind,address,portNames,location:'DEMO only',notes:'Synthetic documented device; not scanned'});
+            ids[key]=result.id;revision=result.topology.manualRevision;
+          }
+          const links=[['fw','core','LAN1','Gi1/0/1'],['core','access','Gi1/0/2','Gi1/0/24'],['core','unmanaged','Gi1/0/3','Port 1'],['access','server','Gi1/0/5','eth0'],['access','ap','Gi1/0/6','LAN'],['unmanaged','pc','Port 2','eth0'],['unmanaged','camera','Port 3','LAN']];
+          for(const [a,b,sourcePort,targetPort] of links){
+            const result=await api(endpoint+'/manual-links'+q,'POST',{revision,source:ids[a],target:ids[b],sourcePort,targetPort,label:'Demo cable'});
+            revision=result.topology.manualRevision;
+          }
+          const coords={fw:[1000,100],core:[1000,300],access:[550,550],unmanaged:[1450,550],server:[300,850],ap:[800,850],pc:[1200,850],camera:[1700,850]};
+          await api(endpoint+'/layout'+q,'PUT',{positions:Object.fromEntries(Object.entries(coords).map(([k,[x,y]])=>[ids[k],{x,y}])),background:''});
+          state=await api(endpoint+'/state'+q);
+          assert.equal(state.topology.nodes.length,8);
+          assert.equal(state.topology.links.length,7);
+          assert.ok(state.topology.nodes.every(n=>n.origin==='manual'));
+          assert.ok(state.topology.links.every(l=>l.origin==='manual'&&l.state==='unknown'));
+          const settings=await api(endpoint+'/settings'+q);
+          assert.equal(settings.hasPassword,false);
+          console.log('PASS: saved map contains 8 manual devices and 7 cables; no discovery credentials or scanning.');
+          JS
+          for c in ems-ipam-app-1 ems-ipam-db-1 ems-ipam-radius_ops-1; do
+            test "$(identity "$c")" = "$(cat "$ROOT/$c.before")"
+          done
+          printf '%s\n' "$ROOT/preview-password" > "$HOME/ems-ipam-lab/network-map-preview-password-path"
+          chmod 600 "$HOME/ems-ipam-lab/network-map-preview-password-path"
+          done_ok=1
+          echo "PASS: independent Network Map preview http://$BIND:$PORT/#/module/network-map source=$SHA; live app, DB and RADIUS unchanged."
