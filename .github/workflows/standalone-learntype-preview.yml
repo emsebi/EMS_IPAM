@@ -26,11 +26,22 @@ jobs:
           cd source
           test "$(git remote get-url origin)" = "https://github.com/emsebi/EMS-LearnType.git"
           git fetch origin main
-          git checkout --detach 3dd978f99c36fc2cb435bac8ae796175f2ea7527
+          git checkout --detach 32a7e716652f4f34cd10a77525bfba8e0f28ae98
+          before="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' ems-learntype-learntype-1)"
+          test -n "$before"
           docker compose -p ems-learntype up -d --build
+          after="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' ems-learntype-learntype-1)"
+          test "$before" = "$after"
+          echo 'Existing data volume preserved'
           for n in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8095/ | grep -q EMS-LearnType; then
               curl -fsS http://127.0.0.1:8095/static/keyboard-guide.svg >/dev/null
+              curl -fsS http://127.0.0.1:8095/ > /tmp/learntype-smoke-$.html
+              grep -q 'keepNextLineVisible' /tmp/learntype-smoke-$.html
+              grep -q 'hands-guide' /tmp/learntype-smoke-$.html
+              grep -q 'focusPractice' /tmp/learntype-smoke-$.html
+              rm -f /tmp/learntype-smoke-$.html
+              echo 'New typing corrections verified in served HTML'
               docker compose -p ems-learntype ps
               echo 'LearnType preview HTTP smoke passed'
               exit 0
