@@ -48,6 +48,8 @@ jobs:
           # Never load or mount installed modules, RADIUS, live DB, or live volumes.
           mkdir "$ROOT/modules"
           cp -a "$SRC/modules/ipam" "$SRC/modules/network-map" "$ROOT/modules/"
+          # Only copied public source is exposed to the non-root node UID, never private ROOT or credentials.
+          chmod -R a+rX "$ROOT/modules"
           docker build -t "$IMG" "$SRC/docker-app"
           export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
           export PGPASSWORD="$POSTGRES_PASSWORD"
@@ -83,13 +85,14 @@ jobs:
             -e EMS_ADMIN_USERNAME -e EMS_ADMIN_PASSWORD -e EMS_MODULES_DIR=/modules -e BACKUP_DIR=/backups \
             -v "$ROOT/modules:/modules:ro" -p "$BIND:$PORT:8080" "$IMG" >/dev/null
           docker network connect "$NET-web" "$APP"
+          docker exec "$APP" sh -ec 'test -r /modules/ipam/module.json && test -r /modules/network-map/module.json && ls /modules >/dev/null'
           ready=0
           for i in $(seq 1 60); do
             if curl -fsS --max-time 3 "http://$BIND:$PORT/health" > "$ROOT/health.json"; then ready=1; break; fi
             sleep 2
           done
           test "$ready" = 1
-          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["ok"] and d["database"]=="ready" and {"ipam","network-map"}<=set(d["modules"]); assert not any("radius" in x for x in d["modules"])' "$ROOT/health.json"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("Preview health:", {k:d.get(k) for k in ("ok","database","modules","version")}); assert d["ok"] and d["database"]=="ready" and {"ipam","network-map"}<=set(d["modules"]), "Expected module manifests missing"; assert not any("radius" in x for x in d["modules"])' "$ROOT/health.json"
           # Populate the actual independent app via its normal authenticated APIs.
           # No scanner, reachability check, SSH, device credentials or live data.
           docker exec -i "$APP" node --input-type=module <<'JS'
