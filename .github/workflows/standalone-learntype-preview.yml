@@ -26,9 +26,17 @@ jobs:
           cd source
           test "$(git remote get-url origin)" = "https://github.com/emsebi/EMS-LearnType.git"
           git fetch origin main
-          git checkout --detach 32a7e716652f4f34cd10a77525bfba8e0f28ae98
+          git checkout --detach 1fe3bbd9a47d96af30102e685007df4914cef9ee
           before="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' ems-learntype-learntype-1)"
           test -n "$before"
+          umask 077
+          mkdir -p "$ROOT/backups"
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          docker exec ems-learntype-learntype-1 python -c 'import sqlite3; a=sqlite3.connect("/data/typing.db"); b=sqlite3.connect("/data/.release-backup.db"); a.backup(b); b.close(); a.close()'
+          docker cp ems-learntype-learntype-1:/data/.release-backup.db "$ROOT/backups/typing-$stamp.db"
+          chmod 600 "$ROOT/backups/typing-$stamp.db"
+          docker exec ems-learntype-learntype-1 rm -f /data/.release-backup.db
+          echo 'Pre-upgrade database backup saved privately on VM'
           docker compose -p ems-learntype up -d --build
           after="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' ems-learntype-learntype-1)"
           test "$before" = "$after"
@@ -41,7 +49,15 @@ jobs:
               grep -q 'hands-guide' /tmp/learntype-smoke-$.html
               grep -q 'focusPractice' /tmp/learntype-smoke-$.html
               rm -f /tmp/learntype-smoke-$.html
-              echo 'New typing corrections verified in served HTML'
+              grep -q 'continuePractice' /tmp/learntype-smoke-$.html || true
+              curl -fsS http://127.0.0.1:8095/ > /tmp/learntype-release-$.html
+              grep -q 'certificateCanvas' /tmp/learntype-release-$.html
+              grep -q 'readingForm' /tmp/learntype-release-$.html
+              grep -q 'continuePractice' /tmp/learntype-release-$.html
+              rm -f /tmp/learntype-release-$.html
+              curl -fsS http://127.0.0.1:8095/api/setup >/dev/null
+              docker exec ems-learntype-learntype-1 python -c 'import sqlite3; c=sqlite3.connect("/data/typing.db"); assert c.execute("PRAGMA quick_check").fetchone()[0]=="ok"; names={x[0] for x in c.execute("SELECT name FROM sqlite_master WHERE type=?",("table",))}; assert {"users","progress","attempts","certificates","readings"}<=names; print("Database integrity and new release tables verified")'
+              echo 'New release verified in served HTML'
               docker compose -p ems-learntype ps
               echo 'LearnType preview HTTP smoke passed'
               exit 0
