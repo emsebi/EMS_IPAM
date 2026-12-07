@@ -48,6 +48,7 @@ jobs:
           # Never load or mount installed modules, RADIUS, live DB, or live volumes.
           mkdir "$ROOT/modules"
           cp -a "$SRC/modules/ipam" "$SRC/modules/network-map" "$ROOT/modules/"
+          # Preview permission correction, 2026-12-07.
           # Only copied public source is exposed to the non-root node UID, never private ROOT or credentials.
           chmod -R a+rX "$ROOT/modules"
           docker build -t "$IMG" "$SRC/docker-app"
