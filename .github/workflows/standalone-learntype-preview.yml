@@ -26,7 +26,7 @@ jobs:
           cd source
           test "$(git remote get-url origin)" = "https://github.com/emsebi/EMS-LearnType.git"
           git fetch origin main
-          git checkout --detach 1fe3bbd9a47d96af30102e685007df4914cef9ee
+          git checkout --detach 48f75b4fb3d4ac15167483f114c585dd9c801dfe
           before="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' ems-learntype-learntype-1)"
           test -n "$before"
           umask 077
@@ -44,17 +44,12 @@ jobs:
           for n in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8095/ | grep -q EMS-LearnType; then
               curl -fsS http://127.0.0.1:8095/static/keyboard-guide.svg >/dev/null
-              curl -fsS http://127.0.0.1:8095/ > /tmp/learntype-smoke-$.html
-              grep -q 'keepNextLineVisible' /tmp/learntype-smoke-$.html
-              grep -q 'hands-guide' /tmp/learntype-smoke-$.html
-              grep -q 'focusPractice' /tmp/learntype-smoke-$.html
-              rm -f /tmp/learntype-smoke-$.html
-              grep -q 'continuePractice' /tmp/learntype-smoke-$.html || true
-              curl -fsS http://127.0.0.1:8095/ > /tmp/learntype-release-$.html
-              grep -q 'certificateCanvas' /tmp/learntype-release-$.html
-              grep -q 'readingForm' /tmp/learntype-release-$.html
-              grep -q 'continuePractice' /tmp/learntype-release-$.html
-              rm -f /tmp/learntype-release-$.html
+              smoke="$(mktemp)"
+              trap 'rm -f "$smoke"' EXIT
+              curl -fsS http://127.0.0.1:8095/ > "$smoke"
+              for marker in keepNextLineVisible hands-guide focusPractice certificateCanvas readingForm continuePractice 'Ebrahim Mamani'; do
+                grep -Fq "$marker" "$smoke"
+              done
               curl -fsS http://127.0.0.1:8095/api/setup >/dev/null
               docker exec ems-learntype-learntype-1 python -c 'import sqlite3; c=sqlite3.connect("/data/typing.db"); assert c.execute("PRAGMA quick_check").fetchone()[0]=="ok"; names={x[0] for x in c.execute("SELECT name FROM sqlite_master WHERE type=?",("table",))}; assert {"users","progress","attempts","certificates","readings"}<=names; print("Database integrity and new release tables verified")'
               echo 'New release verified in served HTML'
