@@ -1,4 +1,4 @@
-name: Standalone tunnel UI upgrade (isolated)
+name: Retire standalone Tunnel Manager lab service
 on:
   push:
     branches: [ops/temporary-tunnel-lab-install-20261129]
@@ -9,94 +9,41 @@ concurrency:
   group: ems-tunnel-manager-lab-only
   cancel-in-progress: false
 jobs:
-  upgrade:
+  retire:
     runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
-    timeout-minutes: 30
+    timeout-minutes: 8
     steps:
-      - name: Validate installed standalone tunnel and back up state
+      - name: Back up and remove only the verified tunnel lab container
         shell: bash
         run: |
           set -Eeuo pipefail
           umask 077
+          ip -4 -o addr show | awk '{print $4}' | grep -E '^10\.1\.1\.5/' >/dev/null
+          name=ems-tunnel-manager
           target="$HOME/ems-tunnel-manager-lab"
           test -d "$target/.git"
-          ip -4 addr show | grep -q '10\.1\.1\.5/'
-          test "$(docker inspect ems-tunnel-manager --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}')" = "$target"
-          test "$(docker inspect ems-tunnel-manager --format '{{ index .Config.Labels "com.docker.compose.project" }}')" = "ems-tunnel-manager-lab"
           test -f "$target/.env"
-          echo "User local source modifications will be kept intact, no git reset/stash/pull in installed directory."
-          origin="$(git -c safe.directory="$target" -C "$target" remote get-url origin)"
-          case "$origin" in
+          case "$(git -c safe.directory="$target" -C "$target" remote get-url origin)" in
             https://github.com/emsebi/EMS-Tunnel-Manager.git|https://github.com/emsebi/EMS-Tunnel-Manager) ;;
-            *) echo "Unexpected source project"; exit 1 ;;
+            *) echo 'Unexpected origin; no changes made'; exit 1 ;;
           esac
-          printf 'TARGET=%s\n' "$target" >> "$GITHUB_ENV"
-          original_image="$(docker inspect ems-tunnel-manager --format '{{.Image}}')"
-          printf 'BEFORE_IMAGE=%s\n' "$original_image" >> "$GITHUB_ENV"
-          docker tag "$original_image" "ems-tunnel-manager:before-$GITHUB_RUN_ID"
-          backup="$HOME/ems-tunnel-lab-backups/$(date -u +%Y%m%dT%H%M%SZ)-$GITHUB_RUN_ID"
+          cid="$(docker container inspect "$name" --format '{{.Id}}')"
+          test "$(docker container inspect "$cid" --format '{{ index .Config.Labels "com.docker.compose.project" }}')" = ems-tunnel-manager-lab
+          test "$(docker container inspect "$cid" --format '{{ index .Config.Labels "com.docker.compose.service" }}')" = ems-tunnel
+          test "$(docker container inspect "$cid" --format '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}')" = "$target"
+          docker container inspect "$cid" --format '{{json .HostConfig.PortBindings}}' | grep -F '"HostPort":"8096"' >/dev/null
+          backup="$HOME/ems-tunnel-lab-backups/retired-$GITHUB_RUN_ID"
           install -d -m 700 "$backup"
-          docker cp ems-tunnel-manager:/data "$backup/data"
           cp -p "$target/.env" "$backup/env"
-          docker inspect ems-tunnel-manager > "$backup/inspect.json"
-          printf 'services:\n  ems-tunnel:\n    image: ems-tunnel-manager:before-%s\n' "$GITHUB_RUN_ID" > "$backup/rollback.yaml"
+          docker container inspect "$cid" > "$backup/inspect.json"
+          docker cp "$cid:/data" "$backup/data"
           chmod -R go-rwx "$backup"
-          printf 'BACKUP_DIR=%s\n' "$backup" >> "$GITHUB_ENV"
-          echo "Tunnel-only backup complete, no credentials logged."
-      - name: Stage and build new code separately, without touching user files
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          stage="$RUNNER_TEMP/ems-tunnel-stage-$GITHUB_RUN_ID"
-          git clone --depth=1 https://github.com/emsebi/EMS-Tunnel-Manager.git "$stage"
-          test -f "$stage/proxy_profiles.py"
-          test -f "$stage/proxy_web.py"
-          test -f "$stage/ingress_web.py"
-          test -f "$stage/ingress_routes.py"
-          test -f "$stage/wg_inbounds.py"
-          test -f "$stage/wg_inbounds_web.py"
-          test -f "$stage/paqet_clients.py"
-          test -f "$stage/paqet_web.py"
-          test -f "$stage/xray_runtime.py"
-          test -f "$stage/xray_web.py"
-          test -f "$stage/topology_web.py"
-          python3 -m compileall -q "$stage/webapp.py" "$stage/proxy_web.py" "$stage/proxy_profiles.py" "$stage/ingress_routes.py" "$stage/ingress_web.py" "$stage/wg_inbounds.py" "$stage/wg_inbounds_web.py" "$stage/paqet_clients.py" "$stage/paqet_web.py" "$stage/xray_runtime.py" "$stage/xray_web.py" "$stage/topology_web.py"
-          docker build --tag ems-tunnel-manager:0.3.0-lab "$stage"
-          docker run --rm --entrypoint /usr/local/bin/xray ems-tunnel-manager:0.3.0-lab version
-          printf 'STAGE=%s\n' "$stage" >> "$GITHUB_ENV"
-          echo "New image built separately. Installed repo files untouched."
-      - name: Upgrade only tunnel service with original project and preserved env
-        id: deploy
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          cd "$TARGET"
-          docker compose --project-directory "$TARGET" --env-file "$TARGET/.env" -f "$STAGE/compose.yaml" -p ems-tunnel-manager-lab up -d --no-build --no-deps ems-tunnel
-          for i in $(seq 1 30); do
-            if curl -fsS --max-time 3 http://10.1.1.5:8096/healthz >/dev/null; then break; fi
-            sleep 2
-          done
-          curl -fsS --max-time 5 http://10.1.1.5:8096/healthz
-          test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://10.1.1.5:8096/admin/profiles)" = 401
-          test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://10.1.1.5:8096/admin/inputs)" = 401
-          test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://10.1.1.5:8096/admin/wg-inbounds)" = 401
-          test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://10.1.1.5:8096/admin/paqet)" = 401
-          test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://10.1.1.5:8096/admin/topology)" = 401
-          test "$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 http://10.1.1.5:8096/admin/xray)" = 401
-          docker exec ems-tunnel-manager /usr/local/bin/xray version
-          docker exec ems-tunnel-manager python3 -c 'import webapp,topology_web,xray_runtime; rules={x.rule for x in webapp.app.url_map.iter_rules()}; assert "/admin/topology" in rules and "/admin/topology/link" in rules and "/admin/xray" in rules; print("Topology and live Xray controller registered")'
-          docker exec ems-tunnel-manager python3 /app/webapp.py status
-          docker exec ems-tunnel-manager python3 -c 'import webapp,ingress_web,ingress_routes; assert "/admin/inputs" in {x.rule for x in webapp.app.url_map.iter_rules()}; print("Ingress route admin UI registered")'
-          docker exec ems-tunnel-manager python3 -c 'import webapp,wg_inbounds,wg_inbounds_web; assert "/admin/wg-inbounds" in {x.rule for x in webapp.app.url_map.iter_rules()}; print("MikroTik WG inbound to proxy outbound UI registered")'
-          docker exec ems-tunnel-manager python3 -c 'import webapp,paqet_clients,paqet_web; assert "/admin/paqet" in {x.rule for x in webapp.app.url_map.iter_rules()}; print("Paqet client setup wizard registered")'
-          docker inspect ems-tunnel-manager --format 'DEPLOYED image={{.Config.Image}} status={{.State.Status}}'
-          echo 'EMS visual topology and Xray core deployed on 10.1.1.5:8096; data preserved.'
-      - name: Restore old tunnel service if new deployment fails
-        if: failure() && env.BEFORE_IMAGE != ''
-        shell: bash
-        run: |
-          set +e
-          cd "$TARGET"
-          docker compose --project-directory "$TARGET" --env-file "$TARGET/.env" -f "$TARGET/compose.yaml" -f "$BACKUP_DIR/rollback.yaml" -p ems-tunnel-manager-lab up -d --no-build --no-deps ems-tunnel
-          echo "Attempted restoration from installed project, original state backup retained."
-          docker ps -a --filter name='^/ems-tunnel-manager$' --format 'table {{.Names}}\t{{.Image}}\t{{.Status}}'
+          echo 'Protected tunnel-only backup completed.'
+          docker container stop --time 20 "$cid" >/dev/null
+          docker container rm "$cid" >/dev/null
+          test -z "$(docker container ls -aq --filter "name=^/${name}$")"
+          if ss -ltnH 'sport = :8096' | grep -q .; then
+            echo 'Tunnel container removed; another listener remains on 8096.'
+            exit 1
+          fi
+          echo 'Tunnel container removed; TCP 8096 no longer listening. Volumes, images, working tree, and all other services left untouched.'
