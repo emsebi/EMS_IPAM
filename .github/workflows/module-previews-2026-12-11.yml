@@ -1,0 +1,149 @@
+name: Independent module previews on VM
+on:
+  push:
+    branches: ['ops/vm-inventory-2026-12-11']
+    paths: ['.github/workflows/module-previews-2026-12-11.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ems-module-previews
+  cancel-in-progress: false
+jobs:
+  preview:
+    if: github.repository == 'emsebi/EMS_IPAM' && github.ref == 'refs/heads/ops/vm-inventory-2026-12-11'
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - {module: fiber-planner, sha: 586191ac2dd733378891f5ff6dacff41eaf4ab99, port: 8890, ci: 48665219192, acceptance: 48665219185}
+          - {module: network-map, sha: 966b9c3a56ecaf210965ec04470b977fa8e18e5b, port: 8891, ci: 48575930294, acceptance: 48575930294}
+          - {module: link-planner, sha: fe695562999ff252b5efab451652dfd69a2b1dff, port: 8892, ci: 48646979211, acceptance: 48646979129}
+          - {module: ipam, sha: 1fbc40d04ffa97e095d7fcaa4f210de8a6a62852, port: 8893, ci: 47032657147, acceptance: 47032657147}
+    steps:
+      - name: Require successful CI of the exact pinned source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ matrix.sha }}
+          CI_ID: ${{ matrix.ci }}
+          ACCEPTANCE_ID: ${{ matrix.acceptance }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,json,time,urllib.request
+          for run in dict.fromkeys([os.environ['CI_ID'],os.environ['ACCEPTANCE_ID']]):
+              for attempt in range(36):
+                  req=urllib.request.Request('https://api.github.com/repos/emsebi/EMS_IPAM/actions/runs/'+run,headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'})
+                  with urllib.request.urlopen(req,timeout=15) as res: d=json.load(res)
+                  assert d['head_sha']==os.environ['SHA'], 'CI source does not match requested SHA'
+                  if d['status']=='completed':
+                      assert d['conclusion']=='success', 'Required CI failed'
+                      print('PASS exact source CI',run)
+                      break
+                  time.sleep(10)
+              else: raise RuntimeError('Required CI not complete')
+          PY
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          path: module-preview-${{ matrix.module }}
+          persist-credentials: false
+      - name: Deploy only the selected module in its independent private preview
+        env:
+          MODULE: ${{ matrix.module }}
+          SHA: ${{ matrix.sha }}
+          PORT: ${{ matrix.port }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test "$(hostname)" = ubntu-docker
+          BIND=10.1.1.5
+          ip -4 -o addr show | grep -F " $BIND/" >/dev/null
+          test -z "$(ss -H -ltn "sport = :$PORT")"
+          test "$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo)" -ge 1500
+          SRC="$GITHUB_WORKSPACE/module-preview-$MODULE"
+          test "$(git -C "$SRC" rev-parse HEAD)" = "$SHA"
+          (cd "$SRC" && python3 scripts/checksums.py --check)
+          ROOT="$HOME/ems-ipam-lab/module-preview-$MODULE-$GITHUB_RUN_ID"
+          PREFIX="ems-module-preview-$MODULE-$GITHUB_RUN_ID"
+          APP="$PREFIX-app"
+          DB="$PREFIX-db"
+          NET="$PREFIX-net"
+          WEB="$PREFIX-web"
+          VOL="$PREFIX-data"
+          IMG="ems-ipam-module-preview:$MODULE-$GITHUB_RUN_ID"
+          mkdir -m 700 "$ROOT"
+          mkdir "$ROOT/modules"
+          cp -a "$SRC/modules/ipam" "$ROOT/modules/"
+          if [ "$MODULE" != ipam ]; then cp -a "$SRC/modules/$MODULE" "$ROOT/modules/"; fi
+          # A dedicated database, data volume and network; no existing app container is replaced.
+          docker build -t "$IMG" "$SRC/docker-app"
+          export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          export PGPASSWORD="$POSTGRES_PASSWORD"
+          export EMS_ADMIN_USERNAME=preview
+          export EMS_ADMIN_PASSWORD="$(openssl rand -hex 18)"
+          printf '%s\n' "$EMS_ADMIN_PASSWORD" > "$ROOT/preview-password"
+          done_ok=0
+          cleanup(){
+            rc=$?
+            if [ "$done_ok" = 0 ]; then
+              docker rm -f "$APP" "$DB" >/dev/null 2>&1 || true
+              docker network rm "$NET" "$WEB" >/dev/null 2>&1 || true
+              docker volume rm "$VOL" >/dev/null 2>&1 || true
+            fi
+            return "$rc"
+          }
+          trap cleanup EXIT
+          docker network create --internal "$NET" >/dev/null
+          docker network create "$WEB" >/dev/null
+          docker run -d --name "$DB" --network "$NET" --network-alias db --restart unless-stopped \
+            --memory 512m -e POSTGRES_DB=ems_preview -e POSTGRES_USER=ems_preview -e POSTGRES_PASSWORD \
+            --mount "type=volume,source=$VOL,target=/var/lib/postgresql/data" postgres:16-alpine >/dev/null
+          ready=0
+          for i in $(seq 1 45); do
+            if docker exec "$DB" pg_isready -U ems_preview -d ems_preview >/dev/null 2>&1; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          docker run -d --name "$APP" --network "$NET" --restart unless-stopped \
+            --read-only --cap-drop ALL --security-opt no-new-privileges:true --memory 768m \
+            --tmpfs /tmp:size=64m,mode=1777 --tmpfs /backups:size=64m,mode=1777 \
+            -e PGHOST=db -e PGDATABASE=ems_preview -e PGUSER=ems_preview -e PGPASSWORD \
+            -e EMS_ADMIN_USERNAME -e EMS_ADMIN_PASSWORD -e EMS_MODULES_DIR=/modules -e BACKUP_DIR=/backups \
+            -v "$ROOT/modules:/modules:ro" -p "$BIND:$PORT:8080" "$IMG" >/dev/null
+          docker network connect "$WEB" "$APP"
+          ready=0
+          for i in $(seq 1 60); do
+            if curl -fsS --max-time 3 "http://$BIND:$PORT/health" > "$ROOT/health.json"; then ready=1; break; fi
+            sleep 2
+          done
+          test "$ready" = 1
+          python3 - "$ROOT/health.json" "$MODULE" <<'PY'
+          import json,sys
+          d=json.load(open(sys.argv[1]))
+          assert d['ok'] and d['database']=='ready'
+          assert sys.argv[2] in d['modules']
+          PY
+          # Seed only synthetic demonstration records into this new database.
+          python3 - <<'PY'
+          import os,json,urllib.request,http.cookiejar
+          base='http://10.1.1.5:'+os.environ['PORT']
+          op=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+          def api(path,body=None):
+              req=urllib.request.Request(base+path,data=json.dumps(body).encode() if body is not None else None,headers={'Content-Type':'application/json','X-EMS-CSRF':'1'})
+              with op.open(req,timeout=15) as res:return json.load(res)
+          api('/api/auth/login',{'username':os.environ['EMS_ADMIN_USERNAME'],'password':os.environ['EMS_ADMIN_PASSWORD']})
+          if os.environ['MODULE']=='fiber-planner':
+              co=api('/api/companies',{'name':'Fiber Lab Demo'})
+              c=api('/api/fiber-planner/cables?companyId='+co['id'],{'code':'F-96','name':'Demo 96-core cable','fiberType':'SM','routeColor':'#3157d5','notes':'Synthetic preview data','tubes':[12]*8})
+              assert c['item']['profile']['total']==96
+              print('PASS synthetic 96F cable persisted')
+          PY
+          done_ok=1
+          echo "PASS MODULE PREVIEW module=$MODULE source=$SHA port=$PORT"
+          echo "Preview login: preview; password stored privately in $ROOT/preview-password"
