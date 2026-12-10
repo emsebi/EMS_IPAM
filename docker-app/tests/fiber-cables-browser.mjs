@@ -67,6 +67,8 @@ try{
  await page.setViewportSize({width:430,height:920});
  assert.ok(await page.locator('.fp-shell').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
  await page.screenshot({path:'../docs/test-results/fiber-cables-fa-dark-mobile.png',fullPage:true});
+ // Return to desktop for the next navigation and authorization scenarios.
+ await page.setViewportSize({width:1360,height:1000});
  // Real login without IPAM: explicit module + company grant is sufficient to read.
  const other=await api('POST','/api/companies',{name:'Other fiber company'},201);
  const b=(await api('POST','/api/fiber-planner/cables?companyId='+other.id,{code:'F-96',name:'Private cable',fiberType:'SM',routeColor:'#3157d5',notes:'',tubes:[12]},201)).item;
