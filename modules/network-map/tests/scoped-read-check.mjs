@@ -70,11 +70,58 @@ export async function assertScopedMapReads({pool,call}) {
     for(const route of reads)for(const c of [parent,other,archived,'nonexistent'])await denied(request(user,route,'GET',undefined,c));
     for(const [method,route] of forbidden)await denied(request(user,route,method,{confirm:true,revision:0}));
   }
-  for(const key of ['space','no-company','no-module','parent']){
+  for(const key of ['no-company','no-module','parent']){
     for(const route of reads)await denied(request(users[key],route));
     if(key==='no-module')await denied(request(users[key],'/companies'));
     else assert.deepEqual((await request(users[key],'/companies')).body.items,key==='parent'?[{id:parent,name:'Scope parent',kind:'company'}]:[]);
   }
+  // Space grants share inventory identities, not Company-wide topology, layouts,
+  // registry metadata or switch observations (even with equal IP/MAC values).
+  const inventoryBefore=(await pool.query('SELECT * FROM hosts ORDER BY id')).rows;
+  for(const key of ['space','support','helpdesk','branch']){
+    const user=users[key];
+    if(key!=='space'){
+      await pool.query('DELETE FROM user_company_access WHERE user_id=$1',[user.id]);
+      await pool.query('INSERT INTO user_space_access(user_id,space_id) VALUES($1,$2)',[user.id,'map-scope-space']);
+    }
+    assert.deepEqual((await request(user,'/companies')).body.items,[{id:company,name:'Scope branch',kind:'branch'}]);
+    const state=(await request(user,'/state')).body;
+    assert.deepEqual(state.capabilities,{view:true,edit:false});assert.equal(state.scope.kind,'spaces');
+    assert.deepEqual(state.scope.spaces.map(s=>s.id),['map-scope-space']);
+    assert.deepEqual(state.topology,{nodes:[],links:[],updatedAt:null});
+    assert.deepEqual(state.layout,{positions:{},background:''});assert.equal(state.rootId,'');assert.equal(state.job,null);
+    const ip=(await request(user,'/trace-ip?ip=198.51.100.20')).body;
+    assert.equal(ip.topologyAccess,false);assert.equal(ip.resolution,'inventory-match');assert.deepEqual(ip.matches,[]);
+    assert.deepEqual(ip.records.map(r=>r.hostId),['map-scope-host']);assert.equal(ip.records[0].routingDomainName,'Default');
+    assert.doesNotMatch(JSON.stringify({state,ip}),/scope-core|private-|Voice <fixture>|map-scope-voice|map-scope-foreign/);
+    for(const spaceId of ['map-scope-voice','map-scope-foreign','nonexistent'])
+      assert.deepEqual((await request(user,'/trace-ip?ip=198.51.100.20&spaceId='+spaceId)).body.records,[]);
+    for(const route of ['/macs','/trace?mac=00:11:22:33:44:55','/impact?nodeId=scope-core'])await denied(request(user,route));
+    for(const [method,route] of forbidden)await denied(request(user,route,method,{confirm:true,revision:0}));
+    for(const c of [parent,other,archived,'nonexistent'])for(const route of ['/state','/trace-ip?ip=198.51.100.20'])await denied(request(user,route,'GET',undefined,c));
+    await pool.query('INSERT INTO user_space_access(user_id,space_id) VALUES($1,$2)',[user.id,'map-scope-voice']);
+    const both=(await request(user,'/trace-ip?ip=198.51.100.20')).body;
+    assert.equal(both.resolution,'ambiguous');assert.equal(both.records.length,2);assert.deepEqual(both.matches,[]);
+    assert.equal((await request(user,'/trace-ip?ip=198.51.100.20&spaceId=map-scope-voice')).body.records[0].routingDomainId,voice.id);
+    await pool.query('DELETE FROM user_space_access WHERE user_id=$1 AND space_id=$2',[user.id,'map-scope-voice']);
+    assert.equal((await request(user,'/trace-ip?ip=198.51.100.20')).body.records.length,1);
+    if(key!=='space'){
+      await pool.query('DELETE FROM user_space_access WHERE user_id=$1',[user.id]);
+      await pool.query('INSERT INTO user_company_access(user_id,company_id) VALUES($1,$2)',[user.id,company]);
+    }
+  }
+  // A Space in an archived Company / archived Space never grants directory access.
+  await pool.query('UPDATE address_spaces SET deleted_at=now() WHERE id=$1',['map-scope-space']);
+  assert.deepEqual((await request(users.space,'/companies')).body.items,[]);
+  await denied(request(users.space,'/state'));await denied(request(users.space,'/trace-ip?ip=198.51.100.20'));
+  await pool.query('UPDATE address_spaces SET deleted_at=NULL WHERE id=$1',['map-scope-space']);
+  await pool.query('UPDATE companies SET deleted_at=now() WHERE id=$1',[company]);
+  assert.deepEqual((await request(users.space,'/companies')).body.items,[]);await denied(request(users.space,'/state'));
+  await pool.query('UPDATE companies SET deleted_at=NULL WHERE id=$1',[company]);
+  await pool.query('DELETE FROM user_space_access WHERE user_id=$1',[users.space.id]);
+  await denied(request(users.space,'/state'));await denied(request(users.space,'/trace-ip?ip=198.51.100.20'));
+  assert.deepEqual((await request(users.space,'/companies')).body.items,[]);
+  assert.deepEqual((await pool.query('SELECT * FROM hosts ORDER BY id')).rows,inventoryBefore);
   await denied(request(null,'/state'));
   // Grants are checked on each request, not cached in a tab or a session.
   await pool.query('DELETE FROM user_company_access WHERE user_id=$1 AND company_id=$2',[users.reader.id,company]);

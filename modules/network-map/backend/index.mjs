@@ -95,8 +95,8 @@ export function createModule(ctx) {
   }
   return {match:(_req,url)=>url.pathname===base||url.pathname.startsWith(base+'/'),async handle(req,res,url,user){
     const route=url.pathname.slice(base.length),method=req.method,canEdit=user?.role==='admin';
-    // Map visibility is independent of IPAM access. A Space grant cannot reveal
-    // a Company-wide topology, nor does a parent Company grant include branches.
+    // Map visibility is independent of IPAM access. Space-only access permits
+    // inventory lookup, never Company-wide topology or forwarding evidence.
     if(!canEdit){
       if(!user?.id||!(await pool.query('SELECT 1 FROM user_module_access WHERE user_id=$1 AND module_id=$2',[user.id,'network-map'])).rowCount)throw fail('Network Map access is forbidden: module not assigned.',403);
       if(method!=='GET'||!['/companies','/state','/macs','/trace','/trace-ip','/impact'].includes(route))requireAdmin(user);
@@ -104,12 +104,24 @@ export function createModule(ctx) {
     const capabilities={view:true,edit:canEdit};
     if(route==='/companies'&&method==='GET'){
       const items=(await pool.query(`SELECT c.id,c.name,c.kind FROM companies c WHERE c.deleted_at IS NULL
-        AND ($1::boolean OR EXISTS (SELECT 1 FROM user_company_access a WHERE a.company_id=c.id AND a.user_id=$2)) ORDER BY c.name,c.id`,[canEdit,user?.id||''])).rows;
+        AND ($1::boolean OR EXISTS (SELECT 1 FROM user_company_access a WHERE a.company_id=c.id AND a.user_id=$2)
+          OR EXISTS (SELECT 1 FROM user_space_access a JOIN address_spaces s ON s.id=a.space_id
+            WHERE a.user_id=$2 AND s.company_id=c.id AND s.deleted_at IS NULL)) ORDER BY c.name,c.id`,[canEdit,user?.id||''])).rows;
       return json(res,200,{ok:true,items,capabilities});
     }
     const c=text(url.searchParams.get('companyId'),100);
-    if(!canEdit&&!(await pool.query(`SELECT 1 FROM user_company_access a JOIN companies c ON c.id=a.company_id
-      WHERE a.user_id=$1 AND a.company_id=$2 AND c.deleted_at IS NULL`,[user.id,c])).rowCount)throw fail('Network Map Company access is not assigned.',403);
+    const companyAccess=canEdit||!!(await pool.query(`SELECT 1 FROM user_company_access a JOIN companies c ON c.id=a.company_id
+      WHERE a.user_id=$1 AND a.company_id=$2 AND c.deleted_at IS NULL`,[user.id,c])).rowCount;
+    let spaceScope=null;
+    if(!companyAccess){
+      if(!['/state','/trace-ip'].includes(route))throw fail('Network Map Company access is not assigned.',403);
+      const spaces=(await pool.query(`SELECT s.id,s.name,s.cidr,s.routing_domain_id AS "routingDomainId",d.name AS "routingDomainName"
+        FROM user_space_access a JOIN address_spaces s ON s.id=a.space_id JOIN companies c ON c.id=s.company_id
+        LEFT JOIN routing_domains d ON d.id=s.routing_domain_id AND d.company_id=s.company_id
+        WHERE a.user_id=$1 AND s.company_id=$2 AND s.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY s.name,s.id`,[user.id,c])).rows;
+      if(!spaces.length)throw fail('Network Map Company or Space access is not assigned.',403);
+      spaceScope={kind:'spaces',spaces};
+    }
     if(!c||(await pool.query('SELECT id FROM companies WHERE id=$1 AND deleted_at IS NULL',[c])).rowCount!==1)throw fail('Select an active company.');
     if(route==='/settings'&&method==='GET'){
       const row=await readSettings(c);return json(res,200,{ok:true,settings:{...defaults,...row?.settings},hasPassword:!!row?.password_ciphertext,
@@ -126,6 +138,7 @@ export function createModule(ctx) {
       await audit(user,'network-map.settings','network_map',c,{companyId:c});return json(res,200,{ok:true});
     }
     if(route==='/state'&&method==='GET'){
+      if(spaceScope)return json(res,200,{ok:true,scope:spaceScope,capabilities,topology:emptyTopology(),layout:{positions:{},background:''},rootId:'',job:null});
       return json(res,200,{ok:true,...await readState(c),rootId:await readRoot(c),capabilities,job:canEdit?jobs.get(c)||null:null});
     }
     const manualNodeRoute=route.match(/^\/manual-nodes(?:\/([0-9a-f]{8}-[0-9a-f-]{27}))?$/i);
@@ -260,7 +273,10 @@ export function createModule(ctx) {
         JOIN companies c ON c.id=s.company_id
         LEFT JOIN routing_domains d ON d.company_id=s.company_id AND d.id=s.routing_domain_id
         WHERE s.company_id=$1 AND h.ip=$2 AND ($3::text='' OR s.id=$3)
-          AND h.deleted_at IS NULL AND s.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY h.space_id,h.id LIMIT 101`,[c,ip,spaceId])).rows;
+          AND ($4::boolean OR EXISTS (SELECT 1 FROM user_space_access a WHERE a.user_id=$5 AND a.space_id=s.id))
+          AND h.deleted_at IS NULL AND s.deleted_at IS NULL AND c.deleted_at IS NULL ORDER BY h.space_id,h.id LIMIT 101`,[c,ip,spaceId,companyAccess,user?.id||''])).rows;
+      if(spaceScope)return json(res,200,{ok:true,...traceSavedIp(emptyTopology(),ip,rows,''),matches:[],topologyAccess:false,
+        note:'Only assigned address-space inventory is shared. Company topology and switch MAC observations are not authorized.'});
       const {topology}=await readState(c);
       return json(res,200,{ok:true,...traceSavedIp(topology,ip,rows,await readRoot(c))});
     }

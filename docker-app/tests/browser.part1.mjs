@@ -1216,7 +1216,7 @@ try {
   check('MAC path distinguishes missing root, absent root, disconnected observation and root-local observation without discovery');
 
   await assertScopedMapBrowser({browser,api,baseURL,outputDir});
-  check('Company-scoped map viewer reads saved detail/trace without edits, probes, settings or IPAM grants; Space-only access stays closed');
+  check('Company-scoped map reads and bilingual Space-only IP lookup enforce grants, preserve inventory and never reveal Company topology or probe devices');
 
   // Restore the inventory fixture before unrelated module and viewer checks.
   await api('/api/hosts/test-space/192.0.2.60','DELETE');

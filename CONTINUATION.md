@@ -1,3 +1,15 @@
+# Space-only Network Map inventory lookup — 2026-12-10
+
+Continue #93 from 4d94336 (four gates green in 47287533448), on current main 5c341bc with merged #97/e672469 retained. #99/08b7150 and #100/1fbc40d remain green; #12 requires its separate visual acceptance. New independent #102/8e131b0 has CI 47381011040 green. Do not redo these increments or their unchanged CI. #89 remains the complete status table; #66 Link Planner and Radio stay separate.
+
+Map 0.2.0-lab.12 adds usable saved IPv4 inventory lookup for users with the Network Map module and only explicit Space grants. A bilingual limited-access view lists authorized Space/CIDR/domain choices, preserves overlapping IP/MAC identities, clears changed-input/filter results and rejects late responses. No Company topology, root/layout/background, switch MAC evidence, registry, impact, archive, settings, writes or probes are shared. Module and active Company/Space grants are checked per request; revoked/archived scopes deny subsequent reads. Full Company readers and admins retain their existing behavior. Physical Space-filtered topology and general per-module View/Edit remain open; no ownership is inferred from equal IP/MAC.
+
+Four targeted local API/model tests pass, including the expanded four-role shared PGlite/native PostgreSQL matrix, forged foreign-space filters, revocation/archiving and unchanged inventory/map data. Browser regression covers English/Persian UI, selected/overlapping scopes, no IPAM grant, changed-input/late response and revocation in an open tab. Local Chromium remains unavailable; exact published SHA/CI/artifact results belong in #93/#89 and must be verified before reporting success.
+
+No Core/auth/schema, RADIUS, Radio or Dark Mode code change; no live equipment/network contact, scan or Config Push. No VM rollout: direct usable access, operational app-only config/mount/Compose adapter, ownership/exclusive-writer policy and frozen-module startup compatibility remain blockers. Current uniform deployed SHA is unverified; historical mixed source 613c217 excludes this change. No old lab-deploy/updater or new real RADIUS test. PARTIAL, not ready-for-test/stable/DONE. Work executes; Chat handles decisions; GitHub/#89 owns status.
+
+---
+
 # IPv4 map results retain Company / Space / routing-domain identity — 2026-12-04
 
 Continue #93 from 96f1ad7. Its previously delayed CI is now green: 47241940552 and 47241780826; no green run was restarted. Fresh main remains 5c341bc (merged #97/e672469 retained). #100 and #99 remain open with their previous green evidence; #66 Link Planner and #12 Radio remain separate. All #89 acceptance rows stay active.

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import {assertSpaceMapBrowser} from './space-read-browser.mjs';
 
 export async function assertScopedMapBrowser({browser,api,baseURL,outputDir}) {
   const suffix='?companyId=test-co',state=()=>api('/api/network-map/state'+suffix);
@@ -82,10 +83,8 @@ export async function assertScopedMapBrowser({browser,api,baseURL,outputDir}) {
     // Forged client calls are denied independently of the visible controls.
     for(const [route,method] of [['/settings','GET'],['/snapshots','GET'],['/scan','POST'],['/health','POST'],['/layout','PUT'],['/reset','POST']])await api('/api/network-map'+route+suffix,method,method==='GET'?undefined:{},403,ctx.request);
     assert.deepEqual(await state(),saved);assert.deepEqual(await api('/api/network-map/settings'+suffix),settings);assert.deepEqual(await api('/api/network-map/snapshots'+suffix),archives);
-    await api('/api/users/'+reader.id,'PUT',{username:'map-scope-reader',role:'viewer',companyIds:[],spaceIds:['test-space'],moduleIds:['network-map']});
-    await page.reload();await page.locator('button.module-nav-link[data-module-id="network-map"]').click();await page.locator('#nmNoAccess').waitFor();
-    assert.equal(await page.locator('#nmGraph').count(),0);assert.match(await page.locator('#nmNoAccess').textContent(),/Space/);
-    await api('/api/network-map/state'+suffix,'GET',undefined,403,ctx.request);
+    await assertSpaceMapBrowser({page,api,ctx,reader,traceSpaces,traceIp,outputDir,requests});
+    assert.deepEqual(await state(),saved);assert.deepEqual(await api('/api/network-map/settings'+suffix),settings);assert.deepEqual(await api('/api/network-map/snapshots'+suffix),archives);
     assert.deepEqual(errors,[]);
   }finally{
     await ctx.close();

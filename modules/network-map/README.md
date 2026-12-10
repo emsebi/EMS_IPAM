@@ -1,4 +1,12 @@
-# Smart Network Map — 0.2.0-lab.11
+# Smart Network Map — 0.2.0-lab.12
+
+## Space-only inventory lookup
+
+Users with the Network Map module and only explicit Address Space grants can now look up saved IPv4 inventory in those active spaces without an IPAM grant. The module lists only minimal Company/branch labels and assigned Space/CIDR/domain choices. An optional Space filter narrows the lookup; equal IP/MAC records in different authorized spaces remain distinct. The bilingual UI labels this as limited inventory access, hides topology statistics and map controls, and discards results after input/filter changes or late responses.
+
+Every request rechecks module and active Company/Space grants. The Space-only state response contains no saved topology, root, layout/background or job; lookup never reads Company switch evidence. MAC registry, MAC trace, impact, archives, settings and all writes/probes remain denied. An unassigned Space filter returns no records, without confirming whether it exists. Revocation/archiving takes effect on the next request. Full Company readers and administrators retain their existing behavior. No Core/auth/schema/RADIUS changes.
+
+This completes a restricted inventory lookup, not a Space-filtered physical topology or general per-module View/Edit. Device-to-Space ownership must be explicit before sharing switch paths; equal IP or MAC is not proof of that ownership.
 
 ## IPv4 results carry their routing scope
 
@@ -9,7 +17,7 @@ This is saved inventory context, not a live ARP binding or a verified VRF-specif
 
 ## Read saved maps within assigned Companies / branches
 
-Administrators can grant the Network Map module and explicit Companies/branches through the existing panel user editor. Non-admin roles (`viewer`, `branch`, `helpdesk`, `support`) then see saved topology, manual/discovered device and cable details, saved layout, impact estimates and IP/MAC paths for those Companies only. The module has its own minimal Company selector; an IPAM module grant is not required or implicitly added. Parent-company grants do not include branches. A Space-only grant does not reveal the whole Company map; an empty scope explains this restriction.
+Administrators can grant the Network Map module and explicit Companies/branches through the existing panel user editor. Non-admin roles (`viewer`, `branch`, `helpdesk`, `support`) then see saved topology, manual/discovered device and cable details, saved layout, impact estimates and IP/MAC paths for those Companies only. The module has its own minimal Company selector; an IPAM module grant is not required or implicitly added. Parent-company grants do not include branches. A Space-only grant opens the restricted inventory lookup above and never reveals the whole Company map.
 
 Every API read checks both grants. Settings/credential metadata, archives/downloads, collection/reachability, cancellation and all mutations remain administrator-only. Read-only UI omits these controls, shows a clear notice and prevents local layout dragging; detail, highlight, search, zoom and demo remain usable. Revoked grants are enforced on the next request. No core authorization, schema, RADIUS grant or runtime is changed. This is a scoped viewer increment, not a general per-module editor-role framework or a filtered Space-level map. Those acceptances and VM installation remain open.
 

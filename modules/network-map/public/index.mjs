@@ -4,7 +4,7 @@ export function createUi(ctx) {
   const {state,page,request,escapeHtml:esc,toast,formatDateTime:date,openToolMenu}=ctx;
   const L=(en,fa)=>state.language==='fa'?fa:en;
   let company='',tab='settings',settings={},hasPassword=false,topology={nodes:[],links:[]},layout={positions:{},background:''},records=[],types=[],job=null;
-  let companies=[],canEdit=false;
+  let companies=[],canEdit=false,spaceScope=null;
   let selected='',selectedLink='',selectedPort='',trace=null,ipTrace=null,traceSequence=0,impactResult=null,highlightLinks=new Set(),highlightNodes=new Set(),monitor=false,timer=null,poll=null,generation=0,zoom=1;
   const active=()=>state.currentModuleId==='network-map'&&state.view==='module';
   const api=(path,method='GET',body)=>{
@@ -25,11 +25,13 @@ export function createUi(ctx) {
     const token=++generation;
     page.innerHTML=`<section class="panel nm-empty">${L('Loading assigned map…','در حال دریافت نقشهٔ مجاز…')}</section>`;
     try{
-      const [m,r,s,t]=await Promise.all([api('/state'),api('/macs'),canEdit?api('/settings'):null,canEdit?request('/api/device-types'):null]);
+      const m=await api('/state');
       if(token!==generation||!active())return false;
-      canEdit=m.capabilities?.edit===true;
+      const [r,s,t]=await Promise.all([m.scope?.kind==='spaces'?null:api('/macs'),m.capabilities?.edit?api('/settings'):null,m.capabilities?.edit?request('/api/device-types'):null]);
+      if(token!==generation||!active())return false;
+      canEdit=m.capabilities?.edit===true;spaceScope=m.scope?.kind==='spaces'?m.scope:null;
       settings=s?{...s.settings,archivePath:s.archivePath}:{rootId:m.rootId};hasPassword=!!s?.hasPassword;
-      topology=m.topology;layout=m.layout;job=m.job;records=r.items;types=t?.items||[];
+      topology=m.topology;layout=m.layout;job=m.job;records=r?.items||[];types=t?.items||[];
       return true;
     }catch(error){
       if(token===generation&&active()){stop();page.innerHTML=`<section class="panel nm-empty" role="alert">${esc(error.message)}</section>`;}
@@ -38,18 +40,19 @@ export function createUi(ctx) {
   }
   async function openPage(){
     stop();const token=++generation;
+    trace=null;ipTrace=null;traceSequence++;impactResult=null;highlightLinks.clear();highlightNodes.clear();
     page.innerHTML=`<section class="panel nm-empty">${L('Loading assigned maps…','در حال دریافت نقشه‌های مجاز…')}</section>`;
     const access=await request('/api/network-map/companies').catch(error=>{if(token===generation&&active())page.innerHTML=`<section class="panel nm-empty" role="alert">${esc(error.message)}</section>`;throw error;});if(token!==generation||!active())return;
     companies=access.items;canEdit=access.capabilities?.edit===true;
     company=[state.currentCompanyId,company].find(id=>companies.some(c=>c.id===id))||companies[0]?.id||'';
-    if(!company){page.innerHTML=`<section class="panel nm-empty" id="nmNoAccess">${canEdit?L('Create a company in IP Manager first.','ابتدا یک شرکت در IP Manager ثبت کنید.'):L('No Company or branch map is assigned. A Space grant does not include the whole Company map.','نقشهٔ هیچ شرکت یا شعبه‌ای به شما تخصیص نیافته است. مجوز یک Space شامل کل نقشهٔ شرکت نیست.')}</section>`;return;}
+    if(!company){page.innerHTML=`<section class="panel nm-empty" id="nmNoAccess">${canEdit?L('Create a company in IP Manager first.','ابتدا یک شرکت در IP Manager ثبت کنید.'):L('No Company, branch or address space is assigned.','هیچ شرکت، شعبه یا Space به شما تخصیص نیافته است.')}</section>`;return;}
     if(await load()){tab='map';render();scheduleJob();}
   }
   function shell(){
     const online=topology.nodes.filter(n=>['online','partial'].includes(status(n))).length,down=topology.nodes.filter(n=>status(n)==='unreachable').length;
-    page.innerHTML=`<div class="nm-app"><header class="nm-header"><div><div class="nm-eyebrow">EMS_IPAM / NETWORK INTELLIGENCE</div><h2>${L('Smart Network Map','نقشه هوشمند شبکه')}</h2><p>${L('Connections, ports and the path to every device.','اتصالات، پورت‌ها و مسیر رسیدن به هر تجهیز.')}</p></div><select id="nmCompany" aria-label="${L('Company','شرکت')}">${companies.map(c=>`<option value="${esc(c.id)}" ${company===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></header>
-      <div class="nm-stats"><article><b>${topology.nodes.length}</b><span>${L('Devices','تجهیزات')}</span></article><article><b>${topology.links.length}</b><span>${L('Connections','اتصالات')}</span></article><article class="nm-green"><b>${online}</b><span>${L('Collected / reachable','اطلاعات دریافت‌شده')}</span></article><article class="nm-red"><b>${down}</b><span>${L('No response','بدون پاسخ')}</span></article><article class="nm-time"><span>${L('Last map collection','آخرین دریافت نقشه')}</span><strong>${esc(when(topology.updatedAt))}</strong></article></div>
-      <nav class="nm-tabs" aria-label="${L('Network map sections','بخش‌های نقشه')}">${[['settings',L('Connection settings','تنظیمات اتصال')],['map',L('Network & devices','نقشه و تجهیزات')],['demo',L('Example map','نقشه نمونه')],['archive',L('Saved files','فایل‌های ذخیره‌شده')]].filter(([id])=>canEdit||['map','demo'].includes(id)).map(([id,label])=>`<button class="btn ${tab===id?'primary':''}" data-nm-tab="${id}">${label}</button>`).join('')}</nav>
+    page.innerHTML=`<div class="nm-app"><header class="nm-header"><div><div class="nm-eyebrow">EMS_IPAM / NETWORK INTELLIGENCE</div><h2>${L('Smart Network Map','نقشه هوشمند شبکه')}</h2><p>${spaceScope?L('Saved IP inventory within your assigned address spaces.','فهرست IP ثبت‌شده در Spaceهای مجاز شما.'):L('Connections, ports and the path to every device.','اتصالات، پورت‌ها و مسیر رسیدن به هر تجهیز.')}</p></div><select id="nmCompany" aria-label="${L('Company','شرکت')}">${companies.map(c=>`<option value="${esc(c.id)}" ${company===c.id?'selected':''}>${esc(c.name)}</option>`).join('')}</select></header>
+      ${spaceScope?'':`<div class="nm-stats"><article><b>${topology.nodes.length}</b><span>${L('Devices','تجهیزات')}</span></article><article><b>${topology.links.length}</b><span>${L('Connections','اتصالات')}</span></article><article class="nm-green"><b>${online}</b><span>${L('Collected / reachable','اطلاعات دریافت‌شده')}</span></article><article class="nm-red"><b>${down}</b><span>${L('No response','بدون پاسخ')}</span></article><article class="nm-time"><span>${L('Last map collection','آخرین دریافت نقشه')}</span><strong>${esc(when(topology.updatedAt))}</strong></article></div>`}
+      <nav class="nm-tabs" aria-label="${L('Network map sections','بخش‌های نقشه')}">${[['settings',L('Connection settings','تنظیمات اتصال')],['map',spaceScope?L('Assigned inventory','فهرست مجاز'):L('Network & devices','نقشه و تجهیزات')],['demo',L('Example map','نقشه نمونه')],['archive',L('Saved files','فایل‌های ذخیره‌شده')]].filter(([id])=>canEdit||['map','demo'].includes(id)).map(([id,label])=>`<button class="btn ${tab===id?'primary':''}" data-nm-tab="${id}">${label}</button>`).join('')}</nav>
       <div id="nmJob"></div><div id="nmBody"></div></div>`;
     listen('#nmCompany','change',async e=>{stop();company=e.target.value;state.currentCompanyId=company;monitor=false;trace=null;ipTrace=null;traceSequence++;impactResult=null;selected='';selectedLink='';highlightLinks.clear();highlightNodes.clear();if(await load()){tab='map';render();scheduleJob();}});
     page.querySelectorAll('[data-nm-tab]').forEach(b=>b.addEventListener('click',()=>{tab=b.dataset.nmTab;render();}));jobBanner();
@@ -97,7 +100,31 @@ export function createUi(ctx) {
   }
   async function refreshHealth(){const token=generation,data=await api('/health','POST',{});if(token!==generation||!active())return;topology=data.topology;if(tab==='map'){drawGraph();renderDetail();}}
   function scheduleMonitor(){clearTimeout(timer);if(!monitor||!active())return;timer=setTimeout(async()=>{if(!active()){monitor=false;return;}try{if(job?.status!=='running')await refreshHealth();}catch(e){toast(e.message);}scheduleMonitor();},30000);}
+  function renderSpaceLookup(){
+    page.querySelector('#nmBody').innerHTML=`<section class="panel" id="nmSpaceLookup">
+      <h3>${L('Find an IP in assigned address spaces','جست‌وجوی IP در Spaceهای مجاز')}</h3>
+      <p class="nm-notice" id="nmSpaceNotice">${L('Limited access: Company topology, switch MAC tables and paths are not shared. Only saved inventory in your assigned address spaces is available.','دسترسی محدود: نقشهٔ شرکت، جدول MAC سوئیچ‌ها و مسیرها در دسترس شما نیستند. فقط فهرست ثبت‌شده در Spaceهای مجاز نمایش داده می‌شود.')}</p>
+      <form id="nmSpaceForm" class="nm-settings"><div class="nm-form-grid">
+        ${field(L('Address space / routing domain','فضای آدرس / دامنهٔ مسیریابی'),`<select id="nmSpaceFilter" translate="no"><option value="">${L('All assigned spaces','همهٔ Spaceهای مجاز')}</option>${spaceScope.spaces.map(s=>`<option value="${esc(s.id)}">${esc(s.name)} · ${esc(s.cidr)} · ${esc(s.routingDomainName||s.routingDomainId||L('Unknown','نامشخص'))}</option>`).join('')}</select>`)}
+        ${field('IPv4',input('nmSpaceIp','','text','class="ltr mono" autocomplete="off" required maxlength="15"'))}
+      </div><div class="nm-actions"><button class="btn primary" id="nmSpaceSubmit" type="submit">${L('Find saved IP','یافتن IP ثبت‌شده')}</button><button class="btn" id="nmSpaceClear" type="button">${L('Clear','پاک کردن')}</button></div></form>
+      <p id="nmSpaceStatus" role="status"></p><div id="nmTraceResult"></div></section>`;
+    const form=page.querySelector('#nmSpaceForm'),button=page.querySelector('#nmSpaceSubmit'),status=page.querySelector('#nmSpaceStatus');
+    const clear=()=>{traceSequence++;ipTrace=null;trace=null;status.textContent='';button.disabled=false;renderTrace();};
+    listen('#nmSpaceIp','input',clear);listen('#nmSpaceFilter','change',clear);
+    listen('#nmSpaceClear','click',()=>{form.reset();clear();});
+    listen('#nmSpaceForm','submit',async e=>{
+      e.preventDefault();clear();const token=generation,sequence=++traceSequence;
+      const owns=()=>token===generation&&sequence===traceSequence&&active()&&form.isConnected;
+      const query=new URLSearchParams({ip:page.querySelector('#nmSpaceIp').value.trim(),spaceId:page.querySelector('#nmSpaceFilter').value});
+      button.disabled=true;status.textContent=L('Searching saved inventory…','در حال جست‌وجوی اطلاعات ثبت‌شده…');
+      try{const result=await api('/trace-ip?'+query);if(!owns())return;ipTrace=result;renderTrace();status.textContent='';}
+      catch(error){if(owns())status.textContent=error.message;}
+      finally{if(owns())button.disabled=false;}
+    });
+  }
   function renderMap(){
+    if(spaceScope)return renderSpaceLookup();
     const conflicts=(topology.manualLinkChecks||[]).filter(c=>c.conflictingLinkIds.length).length;
     page.querySelector('#nmBody').innerHTML=`${canEdit?`<div class="nm-toolbar"><button id="nmScan" class="btn primary" ${hasPassword?'':'disabled'}>${L('Create / refresh map','ایجاد / به‌روزرسانی نقشه')}</button><button id="nmReset" class="btn" ${!topology.nodes.length||job?.status==='running'?'disabled':''}>${L('Delete current map','حذف نقشه فعلی')}</button><button id="nmManualNodes" class="btn">＋ ${L('Manual devices','تجهیزات دستی')}</button><button id="nmManualLinks" class="btn">${L('Manual links','لینک‌های دستی')}</button><button id="nmHealth" class="btn">${L('Check reachability','بررسی اتصال تجهیزات')}</button><label class="nm-check"><input id="nmMonitor" type="checkbox" ${monitor?'checked':''}>${L('Reachability every 30s','بررسی اتصال هر ۳۰ ثانیه')}</label></div>
       <p class="nm-muted">${L('Port and MAC tables update only when you explicitly refresh the map or device. Reachability checks use ICMP / TCP only.','اطلاعات پورت و MAC فقط با رفرش دستی نقشه یا دستگاه به‌روزرسانی می‌شود. پایش اتصال فقط ICMP / TCP را بررسی می‌کند.')}</p>`:`<p class="nm-notice" id="nmReadOnly">${L('Read-only Company / branch map · saved data only. Editing and device collection require an administrator.','نقشهٔ خواندنی شرکت / شعبه · فقط اطلاعات ذخیره‌شده. ویرایش و دریافت اطلاعات از تجهیزات نیازمند مدیر است.')}</p>`}
@@ -392,7 +419,7 @@ export function createUi(ctx) {
   function ipTraceHtml(){
     if(!ipTrace)return '';
     const label=({'not-found':L('No saved IP record','رکورد IP یافت نشد'),'missing-mac':L('No valid saved MAC','MAC معتبر ثبت نشده'),ambiguous:L('Multiple or incomplete matches','چند نتیجه یا اطلاعات ناقص'),'inventory-match':L('Inventory match','تطبیق با فهرست تجهیزات')})[ipTrace.resolution];
-    return `<section class="panel nm-ip-result"><h3 class="ltr">${esc(ipTrace.ip)}</h3><b>${esc(label)} · ${L('Uncertain','نامطمئن')}</b><p>${L('Saved inventory assignments are not live ARP observations. Choose a MAC to inspect its saved switch evidence; equal MACs do not select a routing domain.','این تخصیص ثبت‌شده در فهرست تجهیزات است، نه مشاهده زنده ARP. برای دیدن اطلاعات ذخیره‌شده سوئیچ، یک MAC را انتخاب کنید؛ MAC یکسان، دامنهٔ مسیریابی را مشخص نمی‌کند.')}</p>
+    return `<section class="panel nm-ip-result"><h3 class="ltr">${esc(ipTrace.ip)}</h3><b>${esc(label)} · ${L('Uncertain','نامطمئن')}</b><p>${ipTrace.topologyAccess===false?L('Saved inventory in your assigned address spaces only; this is not live ARP or a switch path.','فقط فهرست ثبت‌شده در Spaceهای مجاز شما؛ این اطلاعات مشاهدهٔ زندهٔ ARP یا مسیر سوئیچ نیست.'):L('Saved inventory assignments are not live ARP observations. Choose a MAC to inspect its saved switch evidence; equal MACs do not select a routing domain.','این تخصیص ثبت‌شده در فهرست تجهیزات است، نه مشاهده زنده ARP. برای دیدن اطلاعات ذخیره‌شده سوئیچ، یک MAC را انتخاب کنید؛ MAC یکسان، دامنهٔ مسیریابی را مشخص نمی‌کند.')}</p>
       ${ipTrace.truncated?`<p class="nm-notice">${L('Only the first 100 records are shown. Results are incomplete.','فقط ۱۰۰ رکورد نخست نمایش داده می‌شود؛ نتیجه کامل نیست.')}</p>`:''}
       <div class="nm-trace-observations">${ipTrace.records.map(r=>`<article class="nm-observation nm-ip-record" data-company-id="${esc(r.companyId||'')}" data-space-id="${esc(r.spaceId)}" data-domain-id="${esc(r.routingDomainId||'')}"><b translate="no" dir="auto">${esc(r.name||r.hostId)}</b><code translate="no">${esc(r.mac||'—')}</code><span>${L('Company / branch','شرکت / شعبه')}: <bdi translate="no" data-ip-context="company">${esc(r.companyName||r.companyId||L('Unknown','نامشخص'))}</bdi></span><span>${L('Address space','فضای آدرس')}: <bdi translate="no" data-ip-context="space">${esc(r.spaceName||r.spaceId)}</bdi> · <bdi translate="no" data-ip-context="cidr">${esc(r.cidr||'—')}</bdi></span><span>${L('Routing domain / VRF','دامنه مسیریابی / VRF')}: <bdi translate="no" data-ip-context="domain">${esc(r.routingDomainName||r.routingDomainId||L('Unknown','نامشخص'))}</bdi></span><small>${esc(r.source)} · ${L('Inventory updated','ویرایش رکورد')}: ${esc(when(r.recordUpdatedAt))}</small><small>${L('IP/MAC observation: not collected','مشاهده IP/MAC: دریافت نشده')}</small></article>`).join('')}</div>
       <div class="nm-actions">${ipTrace.matches.map(m=>`<button class="btn" type="button" data-ip-mac="${esc(m.mac)}">${L('View saved MAC path','نمایش مسیر ذخیره‌شده MAC')} · <span class="ltr mono">${esc(m.mac)}</span></button>`).join('')}</div></section>`;
