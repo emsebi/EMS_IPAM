@@ -16,6 +16,7 @@ export function createUi(ctx){
  const {state,page,request,toast}=ctx;
  const L=(english,persian)=>state.language==='fa'?persian:english;
  let input=INITIAL(),active='a',profile=null,profileKey='',scenarioName='',scenarios=[],busy=false,notice='',profileError='',referenceChoice='',terrainSequence=0;
+ let scenarioSequence=0,scenarioPending=false,scenarioError='';
  const ID='link-planner';
  const current=()=>state.view==='module'&&state.currentModuleId===ID;
  const doc=()=>document;
@@ -145,7 +146,7 @@ export function createUi(ctx){
    }
    host.append(text(L('The published table does not specify channel width, spatial streams or BER. These are provisional assumptions, not a validated MCS/throughput prediction. Verify firmware, regional variant and EIRP limits.','جدول سازنده پهنای کانال، تعداد استریم و BER را مشخص نکرده است. این مقادیر فرض موقت‌اند، نه پیش‌بینی تأییدشده MCS یا throughput. نسخه نرم‌افزار، مدل منطقه‌ای و محدودیت EIRP بررسی شود.'),'lp-notice'),
      E('button',{id:'lpApplyRfReference',type:'button',class:'btn',disabled:preview?null:true,text:L('Copy reference to both sites','انتقال مقادیر مرجع به هر دو سایت'),onClick:()=>{
-       try{input=applyRfReference(input,referenceChoice);
+       try{invalidateScenarioLoad();input=applyRfReference(input,referenceChoice);
          for(const key of ['txDbm','txBDbm','sensitivityADbm','sensitivityDbm']){const field=page.querySelector('[data-path="'+key+'"]');if(field)field.value=String(input[key]);}
          sync();
        }catch(error){toast(error.message);}
@@ -349,6 +350,7 @@ export function createUi(ctx){
    results();sendMap();renderRfReference();terrainStatus();
  }
  async function terrain(){
+   invalidateScenarioLoad();
    const v=validPlan();if(!v.value)return toast(v.error);
    const button=doc().getElementById('lpTerrainButton');
    if(busy)return;
@@ -377,10 +379,13 @@ export function createUi(ctx){
  }
  function updateScenarioSelect(){
    const input=doc().getElementById('lpScenarioSelect');if(!input)return;
+   const selected=input.value;
    input.replaceChildren(E('option',{value:'',text:L('Saved scenarios','سناریوهای ثبت‌شده')}));
    for(const s of scenarios)input.append(E('option',{value:s.id,text:s.name}));
+   input.value=scenarios.some(s=>s.id===selected)?selected:'';
  }
  async function save(){
+   invalidateScenarioLoad();
    const result=validPlan();if(!result.value)return toast(result.error);
    const name=doc().getElementById('lpScenarioName')?.value.trim()||'';
    if(!name)return toast(L('Enter a scenario name.','برای سناریو نام وارد کنید.'));
@@ -392,16 +397,35 @@ export function createUi(ctx){
      toast(L('Scenario saved to PostgreSQL.','سناریو در PostgreSQL ذخیره شد.'));
    }catch(e){toast(e.message);}
  }
+ function scenarioLoadStatus(){
+   const el=doc().getElementById('lpScenarioLoadStatus');if(!el)return;
+   el.dataset.state=scenarioPending?'loading':scenarioError?'error':'idle';
+   el.textContent=scenarioPending?L('Loading scenario; the current plan is kept until it succeeds…','در حال بازکردن سناریو؛ طرح فعلی تا موفقیت بارگذاری حفظ می‌شود…'):
+     scenarioError?L('Scenario could not be loaded: ','سناریو باز نشد: ')+scenarioError:'';
+ }
+ function invalidateScenarioLoad(){
+   scenarioSequence++;scenarioPending=false;scenarioError='';scenarioLoadStatus();
+ }
  async function load(){
-   const id=doc().getElementById('lpScenarioSelect')?.value;if(!id)return;
-   invalidateTerrainRequest();profile=null;profileKey='';sync();
+   const select=doc().getElementById('lpScenarioSelect'),id=select?.value;if(!id)return;
+   const sequence=++scenarioSequence;
+   const ownsRequest=()=>sequence===scenarioSequence&&current()&&
+     doc().getElementById('lpScenarioSelect')===select&&select.value===id;
+   scenarioPending=true;scenarioError='';scenarioLoadStatus();
+   invalidateTerrainRequest();sync();
    try{
      const data=await request('/api/link-planner/scenarios/'+encodeURIComponent(id));
-     input=structuredClone(data.item.config);referenceChoice=appliedRfReference(input)?.mode||'';scenarioName=data.item.name;profile=null;profileKey='';render();sync();
+     if(!ownsRequest())return;
+     if(data?.item?.id!==id||typeof data.item.name!=='string')throw new Error('Invalid scenario response');
+     const next=normalizeInput(data.item.config);
+     input=next;referenceChoice=appliedRfReference(input)?.mode||'';scenarioName=data.item.name;profile=null;profileKey='';render();sync();
+     doc().getElementById('lpScenarioSelect').value=id;
      toast(L('Scenario loaded. Re-fetch SRTM data to verify terrain.','سناریو بارگذاری شد؛ پروفایل SRTM را دوباره دریافت کنید.'));
-   }catch(e){toast(e.message);}
+   }catch(e){if(ownsRequest()){scenarioError=e.message;toast(e.message);}}
+   finally{if(ownsRequest()){scenarioPending=false;scenarioLoadStatus();}}
  }
  async function remove(){
+   invalidateScenarioLoad();
    const id=doc().getElementById('lpScenarioSelect')?.value;if(!id)return;
    try{await request('/api/link-planner/scenarios/'+encodeURIComponent(id),{method:'DELETE'});await refreshScenarios();toast(L('Scenario deleted.','سناریو حذف شد.'));}catch(e){toast(e.message);}
  }
@@ -424,9 +448,14 @@ export function createUi(ctx){
  }
  function render(){
    if(!current())return;
+   invalidateScenarioLoad();
    invalidateTerrainRequest();
    page.replaceChildren();
    const shell=E('div',{class:'lp-shell'});
+   // Any edit (including selecting away and back) supersedes a pending load.
+   // Capture before field handlers replace controls; listeners die with this render.
+   shell.addEventListener('input',invalidateScenarioLoad,true);
+   shell.addEventListener('change',invalidateScenarioLoad,true);
    shell.append(E('header',{class:'lp-header'},
      E('div',{},E('span',{class:'lp-eyebrow',text:'EMS_IPAM / NETWORK PLANNING'}),
        E('h1',{text:L('Link Planner','طراحی لینک رادیویی')}),
@@ -495,6 +524,7 @@ export function createUi(ctx){
    const storage=card(L('Saved plans and reports','سناریوهای ذخیره‌شده و گزارش'),
      row(E('input',{id:'lpScenarioName',type:'text',maxlength:80,placeholder:L('Scenario name','نام سناریو'),value:scenarioName}),button(L('Save','ذخیره'),save,'primary')),
      row(E('select',{id:'lpScenarioSelect'}),button(L('Load','بازکردن'),load),button(L('Delete','حذف'),remove)),
+     E('p',{id:'lpScenarioLoadStatus',class:'lp-muted',role:'status','aria-live':'polite','data-state':'idle'}),
      row(button(L('Download calculation report (JSON)','دریافت گزارش محاسبات (JSON)'),()=>exportReport()),
        button(L('Printable report / Save as PDF','گزارش چاپی / ذخیره PDF'),()=>exportReport(true))));
    main.append(left,side);
@@ -510,6 +540,7 @@ export function createUi(ctx){
      if(d.type==='ems:planner:select')activeButton(d.which);
      if(d.type==='ems:planner:pick'){
        if(!['a','b'].includes(d.which)||!Number.isFinite(d.latitude)||!Number.isFinite(d.longitude)||Math.abs(d.latitude)>90||Math.abs(d.longitude)>180)return;
+       invalidateScenarioLoad();
        if(input[d.which].latitude!==d.latitude||input[d.which].longitude!==d.longitude)invalidateTerrainRequest();
        input[d.which]={latitude:d.latitude,longitude:d.longitude};
        const fields=page.querySelectorAll('input[data-path]');

@@ -5,6 +5,7 @@ import {spawn} from 'node:child_process';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
 import {assertTerrainRequestOwnership} from '../../modules/link-planner/tests/terrain-request-browser.mjs';
+import {assertScenarioLoadOwnership} from '../../modules/link-planner/tests/scenario-load-browser.mjs';
 
 const port=String(process.env.EMS_TEST_PORT||'18884'),base='http://127.0.0.1:'+port;
 const runner=spawn(process.execPath,['tests/helpers/embedded-server.mjs'],{
@@ -309,9 +310,10 @@ try{
  assert.equal(persistedReference.config.rfReferenceRevision,'2026-12-02');
  assert.equal(persistedReference.config.txBDbm,18);assert.equal(persistedReference.config.sensitivityADbm,-70);
  await assertTerrainRequestOwnership({page,context,nav,downloadReport});
+ await assertScenarioLoadOwnership({page,context,nav,downloadReport});
  assert.deepEqual(errors,[]);
- await writeFile('../docs/test-results/link-planner-browser-result.json',JSON.stringify({status:'passed',checks:['Bilingual late terrain success/error/completion isolation across edits, scenario load and re-entry; current retry and unchanged saved data','Two-direction RF and limiting margin','Unknown reverse values never inferred','HTML/JSON export matches UI','Offline Chromium PDF generated','Independent values survive scenario save/reload','Existing map/terrain/PHY, mobile and theme regression','RF preview/apply makes no external or API requests','Published RF values/conditions/sources in UI, JSON and PDF','Manual/model/protocol/frequency/channel edits clear RF attribution','RF reference survives PostgreSQL save/reload'],errors},null,2));
- console.log('PASS Link Planner terrain response ownership in both languages; A/B map picker, two-direction RF, conditional manufacturer reference preview/apply/persistence, HTML/JSON/PDF reports, terrain chart, scenario PostgreSQL save/reload, mobile width');
+ await writeFile('../docs/test-results/link-planner-browser-result.json',JSON.stringify({status:'passed',checks:['Bilingual scenario load ownership, failure preservation, retry and unchanged saved data','Bilingual late terrain success/error/completion isolation across edits, scenario load and re-entry; current retry and unchanged saved data','Two-direction RF and limiting margin','Unknown reverse values never inferred','HTML/JSON export matches UI','Offline Chromium PDF generated','Independent values survive scenario save/reload','Existing map/terrain/PHY, mobile and theme regression','RF preview/apply makes no external or API requests','Published RF values/conditions/sources in UI, JSON and PDF','Manual/model/protocol/frequency/channel edits clear RF attribution','RF reference survives PostgreSQL save/reload'],errors},null,2));
+ console.log('PASS Link Planner scenario and terrain response ownership in both languages; A/B map picker, two-direction RF, conditional manufacturer reference preview/apply/persistence, HTML/JSON/PDF reports, terrain chart, scenario PostgreSQL save/reload, mobile width');
 }finally{
  if(browser)await browser.close();
  runner.kill('SIGTERM');

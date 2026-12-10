@@ -1,5 +1,13 @@
 # Link Planner — MVP 0.1.0-lab.1
 
+## 0.2.4-lab.3 — Scenario loads preserve newer work
+
+A scenario response belongs to its explicit Load action, selected scenario and rendered planner. A later Load, form/name/model/reference edit, map pick, terrain request, save/delete action or re-entry invalidates it. Selecting away and back does not revive an old request. Obsolete success, error and completion handlers cannot replace the current plan or clear a newer loading state.
+
+The current plan and completed terrain profile remain available while loading and after a failed or malformed response, including JSON/printable reports. Only a validated current success replaces the plan and clears terrain for the newly loaded scenario. A bilingual status explains loading/failure; explicit retry remains available and the successfully loaded scenario stays selected. Saved-list refresh preserves the selection when it still exists. No backend, scenario schema, RF mathematics, permissions or RADIUS change. This does not cancel an already-started server request or change save/delete concurrency semantics.
+
+The bilingual browser regression delays actual isolated-server scenario GET responses, tests both completion orders, edits and coordinate round trips, selection changes, map picks and re-entry, then verifies failure/malformed-response preservation and retry. Stored scenarios are equal before/after and the flow makes no write requests. CI and VM evidence remain separate in #66/#89; VM and engineering acceptance are still open.
+
 ## 0.2.4-lab.2 — Terrain responses belong to the current request
 
 Changing endpoint coordinates (typed or map-picked), starting a scenario load, or reopening the planner invalidates pending terrain requests. A late success, failure or completion cannot replace a newer profile, clear its chart/report, change the status, or unlock the newer request's button. Returning to the original coordinates does not revive an invalidated in-flight request. Existing completed profiles remain bound to their exact coordinate key; height/RF edits keep the terrain and use the latest assumptions.

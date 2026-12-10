@@ -1,3 +1,15 @@
+# Link Planner scenario load ownership — 2026-12-10
+
+Continue #99 from 08b7150 (CI 47332510531 and planner browser 47332510510 green), retaining main 5c341bc and merged #97/e672469. Latest #93/966b9c3 has green CI 48575930294; do not redo its Space lookup/port evidence or rerun unchanged green CI. #100/1fbc40d and #102/8e131b0 retain green evidence; #100/#12 report mergeable=false and Radio #12 needs separate visual acceptance. All #89 rows remain active; #66 Link Planner and Radio stay separate.
+
+Link Planner 0.2.4-lab.3 fixes delayed scenario GET responses overwriting newer loads or unsaved edits. Ownership requires request sequence, current render and unchanged selection; form/name/model edits, map picks, RF apply, terrain/save/delete actions and re-entry invalidate the pending load. Away-and-back selection/edits cannot revive it. The current plan and completed terrain remain usable during loading and after a current error or malformed response. Only validated current success replaces the plan and clears terrain. Loading/error status is bilingual, retry remains available and successful loading retains the selected scenario. Scenario-list refresh preserves a still-existing selection. Save/delete concurrency itself is unchanged.
+
+New actual-browser regression holds real isolated-server GET responses and covers both orders, obsolete errors/completion, manual edits, same-value return, selection return, map pick, re-entry, retained terrain/JSON/HTML on failure, malformed data and retry. It asserts no scenario writes and unchanged saved data. Local syntax/whitespace checks pass; local Chromium remains unavailable. Verify exact published SHA, full CI, dedicated browser and artifacts in #99/#66/#89 before reporting success.
+
+No Core/backend/schema, RADIUS, Radio, Dark Mode or real-data change; no live radio/network operation. No VM rollout: direct usable access, operational app-only configuration/mount/Compose adapter, host-writer policy and frozen-module startup compatibility remain blockers. Deployed SHA is unverified; historical mixed source 613c217 excludes this candidate. No old lab-deploy/updater or new real RADIUS test. PARTIAL, not ready-for-test/stable/DONE. Continue open #89 rows and #66 model/MCS/throughput/rain acceptance independently. Work executes; Chat handles decisions; GitHub/#89 owns status.
+
+---
+
 # Link Planner terrain request ownership — 2026-12-04
 
 Continue #99 from c16fb00, retaining its green RF-reference/two-way-budget/report work. Main 5c341bc is merged into this candidate, preserving #97/e672469 and resolving only CONTINUATION/checksum conflicts; #93/4d94336 has full green CI 47287533448; #100/1fbc40d and separate Radio #12 are unchanged. Do not rerun these green SHAs. #89 remains the status table; #66 retains the separate Link Planner acceptance.
