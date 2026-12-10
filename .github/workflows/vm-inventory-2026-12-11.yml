@@ -1,0 +1,24 @@
+name: Read-only VM inventory (owner requested)
+on:
+  push:
+    branches: ['ops/vm-inventory-2026-12-11']
+    paths: ['.github/workflows/vm-inventory-2026-12-11.yml']
+permissions:
+  contents: read
+jobs:
+  inventory:
+    if: github.repository == 'emsebi/EMS_IPAM' && github.ref == 'refs/heads/ops/vm-inventory-2026-12-11'
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 3
+    steps:
+      - name: Verify runner and list installed project containers (no environment or secrets)
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Runner: $RUNNER_NAME"
+          docker version --format 'Docker server {{.Server.Version}}'
+          docker ps -a --format '{{.Names}} | {{.Image}} | {{.Status}} | {{.Ports}}' | grep -Ei 'ems|learntype|route.manager|fiber|netconfig' || true
+          for p in 8888 8095; do
+            code=$(curl -s -o /dev/null --max-time 5 -w '%{http_code}' "http://127.0.0.1:$p/" || true)
+            printf 'HTTP %s: %s\n' "$p" "$code"
+          done
