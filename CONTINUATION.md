@@ -1,3 +1,15 @@
+# Fiber cable library — 2026-12-11
+
+Continue draft #102 from 8e131b0, retaining its pure engine and main 5c341bc. Fresh #89/#101 require practical Fiber UI and separate route/cable identity. #99/fe69556 is green in 48646979211 + 48646979129; #93/966b9c3 is green in 48575930294. #100/1fbc40d and #12 remain mergeable=false in GitHub; #66 engineering acceptance and Radio remain independent. Do not restart finished increments or rerun unchanged green CI.
+
+Fiber Planner 0.1.0-lab.1 adds SDK navigation, a company-scoped persisted cable library, explicit tube/core profiles and markings, a lazy expandable colored tree/global core lookup, code/name search and revision-checked metadata editing. Preserve existing company IDs; duplicate code is scoped per company. Profile/company are immutable to preserve core IDs. Read requires module + explicit company grant; Space-only/parent grants do not imply physical ownership. Writes are administrator-only for now. No connection/free/live state is invented. New module-owned migration only; no Core/other module/RADIUS changes.
+
+Nine local targeted tests passed after correcting the test pool adapter and using an existing panel role. The local Chromium launcher points to a missing executable, so browser verification uses the dedicated CI workflow with PostgreSQL 16 and actual Chromium fixtures. Verify exact published SHA, general/fiber CI and artifacts in #102/#101/#89. UI supports English/Persian/theme/mobile; maps/routes/splices/panels and assignable Edit/Space scope remain open. Keep the approved broader map design separate; no fake map or optional optical engineering fields.
+
+No VM contact, deployment, actual-data mutation or device/network calls. Operational app-only adapter, installed configuration/mount/Compose capture, host writer policy and frozen-module startup compatibility still block rollout; direct usable VM access is unestablished. Current uniform deployed SHA is unverified; historical mixed source 613c217 excludes this candidate. No lab-deploy/updater, RADIUS lifecycle changes or new real RADIUS test. Continue every open #89 row independently. Work executes; Chat handles decisions; GitHub/#89 owns status. PARTIAL, not ready for VM testing/stable/DONE.
+
+---
+
 # Reject changed retained sources before app replacement / rollback — 2026-12-03
 
 Continue #97 from 496d722623f7c7c726a979947d9ba1585a9a4bed, whose CI and isolated rehearsal are green. Fresh main remains 78848c96ab11b686310658d7af03d129556daf74; its parent 53a696d has green CI. #93 now 0c366d2 (explicit manual/discovery association), #100 1fbc40d and #99 c16fb00 have green CI. Do not restart their finished increments or rerun their unchanged gates. #89/#66 and both acceptance contracts remain binding; all open rows stay active.
