@@ -95,7 +95,9 @@ export async function assertScenarioLoadOwnership({page,context,nav,downloadRepo
      // A failed/malformed *current* load keeps the complete current plan,
      // including a completed terrain profile and its JSON/printable report.
      await reload(b);await page.locator('#lpTerrainButton').click();
-     await page.locator('[data-line="ground"]').waitFor();
+     // A flat elevation path has a zero-height SVG box even when painted.
+     await page.locator('[data-line="ground"]').waitFor({state:'attached'});
+     await page.locator('.lp-terrain-profile-header h4').waitFor({state:'visible'});
      const withTerrain=await snapshot();assert.ok(withTerrain.terrain?.samples.length);
      const failure=await begin(a);assert.deepEqual(await snapshot(),withTerrain);
      await finish(failure,'current-scenario-failure');
