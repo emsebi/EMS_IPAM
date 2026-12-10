@@ -1,3 +1,45 @@
+# Link Planner scenario load ownership — 2026-12-10
+
+Continue #99 from 08b7150 (CI 47332510531 and planner browser 47332510510 green), retaining main 5c341bc and merged #97/e672469. Latest #93/966b9c3 has green CI 48575930294; do not redo its Space lookup/port evidence or rerun unchanged green CI. #100/1fbc40d and #102/8e131b0 retain green evidence; #100/#12 report mergeable=false and Radio #12 needs separate visual acceptance. All #89 rows remain active; #66 Link Planner and Radio stay separate.
+
+Link Planner 0.2.4-lab.3 fixes delayed scenario GET responses overwriting newer loads or unsaved edits. Ownership requires request sequence, current render and unchanged selection; form/name/model edits, map picks, RF apply, terrain/save/delete actions and re-entry invalidate the pending load. Away-and-back selection/edits cannot revive it. The current plan and completed terrain remain usable during loading and after a current error or malformed response. Only validated current success replaces the plan and clears terrain. Loading/error status is bilingual, retry remains available and successful loading retains the selected scenario. Scenario-list refresh preserves a still-existing selection. Save/delete concurrency itself is unchanged.
+
+New actual-browser regression holds real isolated-server GET responses and covers both orders, obsolete errors/completion, manual edits, same-value return, selection return, map pick, re-entry, retained terrain/JSON/HTML on failure, malformed data and retry. It asserts no scenario writes and unchanged saved data. Local syntax/whitespace checks pass; local Chromium remains unavailable. Verify exact published SHA, full CI, dedicated browser and artifacts in #99/#66/#89 before reporting success.
+
+No Core/backend/schema, RADIUS, Radio, Dark Mode or real-data change; no live radio/network operation. No VM rollout: direct usable access, operational app-only configuration/mount/Compose adapter, host-writer policy and frozen-module startup compatibility remain blockers. Deployed SHA is unverified; historical mixed source 613c217 excludes this candidate. No old lab-deploy/updater or new real RADIUS test. PARTIAL, not ready-for-test/stable/DONE. Continue open #89 rows and #66 model/MCS/throughput/rain acceptance independently. Work executes; Chat handles decisions; GitHub/#89 owns status.
+
+---
+
+# Link Planner terrain request ownership — 2026-12-04
+
+Continue #99 from c16fb00, retaining its green RF-reference/two-way-budget/report work. Main 5c341bc is merged into this candidate, preserving #97/e672469 and resolving only CONTINUATION/checksum conflicts; #93/4d94336 has full green CI 47287533448; #100/1fbc40d and separate Radio #12 are unchanged. Do not rerun these green SHAs. #89 remains the status table; #66 retains the separate Link Planner acceptance.
+
+Version 0.2.4-lab.2 fixes late terrain responses after endpoint changes, scenario loading or planner re-entry. Only the current request/render can commit a profile/error or release its busy state. Old responses cannot overwrite newer map/chart/report data; changing away and back does not revive a pending response. Completed cached profiles retain their coordinate binding; RF/height edits use the latest assumptions without unnecessary terrain reload. New browser regression controls response ordering in Persian/English, checks current error/retry and no scenario writes; exact published SHA/CI/artifact evidence belongs in #99/#89.
+
+No Core/backend/schema, RADIUS, Radio, Dark Mode or real-data change; no real terrain/equipment/network operation in tests. No VM rollout: direct usable access and the operational app-only configuration/mount/Compose adapter, host-writer policy and frozen-module startup compatibility remain blockers. Deployed SHA is unverified; historical mixed source 613c217 excludes this candidate. No old lab-deploy/updater or new real RADIUS test. Not ready-for-test/stable/DONE. Continue open #89 rows and #66 model/MCS/throughput/rain acceptance independently. Work executes; Chat handles decisions; GitHub/#89 owns status.
+
+---
+
+# Link Planner conditional manufacturer RF reference — 2026-12-02
+
+Continue #99 from be09f007bda3ca9cf92aab0a70b55eb7cf4d9ab1 (four-gate CI 46866717475 and planner browser 46866717390 green). Fresh main is 78848c9; #93 remains 5c1d931 with green 46815552048; #97 remains green and blocked on the operational VM adapter. Do not rerun these unchanged gates or restart merged Import/color work.
+
+Add a local RF reference preview/apply for exact MikroTik LHG 5 ac / LHG XL 5 ac models, transcribed from their official Wireless Specification pages checked 2026-12-02. Copy the common published mode's TX/RX pair to both sites only on explicit action. Do not mix modes, overwrite on preview, infer proprietary-mode compatibility, or turn the table into a validated channel-specific sensitivity/MCS/throughput prediction: width, NSS and BER conditions are unspecified. Manual/model/channel edits clear attribution while preserving numeric values. Persist mode/revision in existing scenario JSON; JSON and offline HTML/PDF include model/product/source/date/limitations only while values match. Version 0.2.4-lab.1. Fourteen targeted local tests pass, including normalization/persistence and invalid combinations; new browser checks cover preview/no requests, apply, attribution invalidation, mobile, PostgreSQL reload and actual PDF generation. Exact new SHA, CI and evidence are recorded in #99/#89 after publication.
+
+No VM installation or direct VM access, no real device/network contact, no new real RADIUS test. RADIUS, Radio, Core, schema and runtime lifecycle remain untouched. Existing data and Dark Mode are preserved. The guarded app-only VM adapter/installed-mount compatibility is still a separate blocker; current deployed SHA is unverified and historical mixed source 613c217 is not this candidate. No ready-for-test/stable/DONE. Next independent work remains broader verified model/MCS data and climate-based rain availability, alongside all other open #89 rows. Work executes; Chat handles decisions/feedback; GitHub/#89 owns status.
+
+---
+
+# Link Planner asymmetric RF budgets — 2026-12-02
+
+Continue #99 head 3851c1ddc069d72832cc25c199a1a80534bedd24, whose report implementation and CI/browser gates are already green. Fresh main remains 78848c9 (screenshot-only child of green 53a696d); #93 head 5c1d931 has green four-gate CI 46815552048 and is not rerun or edited here. #97 remains green but the protected operational VM adapter is still incomplete. #66 and the separate Radio row remain open in #89.
+
+The planner previously exposed only A→B RF budget. Add independent optional B transmit power and A receive sensitivity, B→A EIRP/received power/margin, and the lower of the two margins with its direction. Preserve the old fields and calculations as A→B; omitted reverse inputs in legacy JSON remain unknown. Both UI and HTML/JSON reports state the reciprocal-path/same-frequency assumption; no invented MCS/throughput/rain availability. Scenario JSON holds the new inputs without a schema migration. Twelve targeted local planner tests pass, including asymmetric/reciprocal numeric cases, missing/partial/invalid values, persistence and report output. Browser coverage adds unknown-to-complete/cleared inputs, negative reverse margin, save/load, offline HTML/JSON and actual Chromium PDF generation; exact published SHA/CI/artifact results belong in #99/#89.
+
+No VM access/install or real network/device operation. RADIUS is completely frozen with no related change/restart/redeploy or new real test; Radio, Core, existing data and Dark Mode remain unchanged. Current deployed SHA is unverified; historical mixed source 613c217 is not this candidate. No ready-for-test/stable/DONE. Next independent work: model/datasheet-backed MCS/throughput, climate-based rain availability, broader map reconciliation/scope and other #89 rows; guarded operational VM install remains a separate blocked gate. Work executes, Chat handles decisions/feedback, GitHub/#89 owns status.
+
+---
+
 # Reject changed retained sources before app replacement / rollback — 2026-12-03
 
 Continue #97 from 496d722623f7c7c726a979947d9ba1585a9a4bed, whose CI and isolated rehearsal are green. Fresh main remains 78848c96ab11b686310658d7af03d129556daf74; its parent 53a696d has green CI. #93 now 0c366d2 (explicit manual/discovery association), #100 1fbc40d and #99 c16fb00 have green CI. Do not restart their finished increments or rerun their unchanged gates. #89/#66 and both acceptance contracts remain binding; all open rows stay active.
