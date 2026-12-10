@@ -1,0 +1,141 @@
+name: Route Manager update from pinned source
+on:
+  push:
+    branches: ['ops/vm-inventory-2026-12-11']
+    paths: ['.github/workflows/route-manager-lab-update-2026-12-11.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ems-standalone-lab-updates
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.repository == 'emsebi/EMS_IPAM' && github.ref == 'refs/heads/ops/vm-inventory-2026-12-11'
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+
+          - {repo: MikroTik-Route-Manager, sha: 98c248afb96fe88bce68c2f330d6a13b5888e3a0, container: mikrotik-route-manager, service: route-manager, database: route-manager.sqlite3, port: 8088, endpoint: /login}
+    steps:
+      - name: Backup and update only the existing standalone Compose service
+        shell: bash
+        env:
+          REPO: ${{ matrix.repo }}
+          SHA: ${{ matrix.sha }}
+          C: ${{ matrix.container }}
+          SVC: ${{ matrix.service }}
+          DBFILE: ${{ matrix.database }}
+          PORT: ${{ matrix.port }}
+          ENDPOINT: ${{ matrix.endpoint }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test "$(hostname)" = ubntu-docker
+          test "$(docker inspect -f '{{.State.Running}}' "$C")" = true
+          ROOT="$HOME/ems-standalone-backups/$REPO/$GITHUB_RUN_ID"
+          mkdir -p "$ROOT"
+          exec 9>"$HOME/.ems-standalone-$REPO.lock"
+          flock -n 9
+          docker inspect "$C" > "$ROOT/before.json"
+          DIR="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' "$C")"
+          PROJECT="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$C")"
+          FILE="$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.config_files"}}' "$C")"
+          test -n "$DIR" && test -n "$PROJECT" && test "$FILE" = "$DIR/compose.yaml"
+          test -f "$FILE"
+          cd "$DIR"
+          git clone --quiet --no-checkout https://github.com/emsebi/MikroTik-Route-Manager.git "$ROOT/source"
+          git -C "$ROOT/source" checkout --quiet --detach "$SHA"
+          test "$(git -C "$ROOT/source" rev-parse HEAD)" = "$SHA"
+          git -C "$ROOT/source" merge-base --is-ancestor "$SHA" origin/main
+          # Preserve the installed Compose file and local configuration. Verify the candidate uses the same Compose definition.
+          cmp -s "$FILE" "$ROOT/source/compose.yaml" || { echo "Compose definition differs; blocked before replacement"; exit 1; }
+          COMPOSE=(docker compose --project-directory "$DIR" -f "$FILE" -p "$PROJECT")
+          "${COMPOSE[@]}" config --format json > "$ROOT/compose.json"
+          python3 - "$ROOT" "$SVC" "$PORT" <<'PY'
+          import json,sys,os
+          r,s,p=sys.argv[1:]
+          a=json.load(open(r+'/before.json'))[0]
+          cfg=json.load(open(r+'/compose.json'))
+          spec=cfg['services'][s]
+          assert a['Config']['Labels']['com.docker.compose.service']==s
+          data=[x for x in a['Mounts'] if x['Destination']=='/data']
+          assert len(data)==1 and data[0]['Type']=='volume' and data[0]['RW']
+          assert all(m['Destination'] in ('/data','/tmp') for m in a['Mounts'])
+          mounts=spec.get('volumes',[])
+          assert len(mounts)==1 and mounts[0]['target']=='/data'
+          assert cfg['volumes'][mounts[0]['source']]['name']==data[0]['Name']
+          env=dict(x.split('=',1) for x in a['Config']['Env'] if '=' in x)
+          assert all(env.get(k)==str(v) for k,v in spec.get('environment',{}).items())
+          ports=a['HostConfig']['PortBindings']['8080/tcp']
+          assert ports and all(x['HostPort']==p for x in ports)
+          assert len(spec['ports'])==1 and str(spec['ports'][0]['published'])==p
+          assert spec['ports'][0]['target']==8080
+          assert spec['ports'][0].get('host_ip','0.0.0.0')==ports[0]['HostIp'] or (not spec['ports'][0].get('host_ip') and ports[0]['HostIp'] in ('','0.0.0.0'))
+          image=spec.get('image') or cfg['name']+'-'+s
+          assert image==a['Config']['Image']
+          open(r+'/image-name','w').write(image)
+          PY
+          IMG="$(cat "$ROOT/image-name")"
+          OLD_IMAGE="$(docker inspect -f '{{.Image}}' "$C")"
+          docker tag "$OLD_IMAGE" "ems-lab-rollback:${REPO,,}-$GITHUB_RUN_ID"
+          # The SQLite online backup API captures a consistent database without stopping the service.
+          docker exec -i "$C" python - "$DBFILE" > "$ROOT/database.sqlite3" <<'PY'
+          import sqlite3,sys,tempfile,os
+          with tempfile.TemporaryDirectory() as d:
+              path=d+'/backup.db'
+              src=sqlite3.connect('file:/data/'+sys.argv[1]+'?mode=ro',uri=True)
+              dst=sqlite3.connect(path)
+              src.backup(dst)
+              assert dst.execute('pragma integrity_check').fetchone()[0]=='ok'
+              dst.close();src.close()
+              sys.stdout.buffer.write(open(path,'rb').read())
+          PY
+          python3 - "$ROOT/database.sqlite3" <<'PY'
+          import sqlite3,sys
+          c=sqlite3.connect('file:'+sys.argv[1]+'?mode=ro',uri=True)
+          assert c.execute('pragma integrity_check').fetchone()[0]=='ok'
+          assert c.execute("select count(*) from sqlite_master where type='table'").fetchone()[0]>0
+          PY
+          # Keep session keys private alongside the database backup if present.
+          for key in session.key .session-secret; do
+            if docker exec "$C" test -f "/data/$key"; then docker cp "$C:/data/$key" "$ROOT/$key"; fi
+          done
+          curl -fsS --max-time 5 "http://10.1.1.5:$PORT$ENDPOINT" > /dev/null
+          if ! docker build -t "$IMG" "$ROOT/source"; then
+            docker tag "$OLD_IMAGE" "$IMG"
+            exit 1
+          fi
+          NEW_IMAGE="$(docker image inspect -f '{{.Id}}' "$IMG")"
+          rollback(){
+            set +e
+            docker tag "$OLD_IMAGE" "$IMG"
+            "${COMPOSE[@]}" up -d --no-deps --no-build --force-recreate "$SVC" >/dev/null
+            test "$(docker inspect -f '{{.Image}}' "$C")" = "$OLD_IMAGE" && curl -fsS --retry 10 --retry-connrefused --max-time 5 "http://10.1.1.5:$PORT$ENDPOINT" >/dev/null
+          }
+          if ! "${COMPOSE[@]}" up -d --no-deps --no-build "$SVC"; then
+            rollback && echo "Rollback verified" || echo "Rollback not verified"
+            exit 1
+          fi
+          ok=0
+          for i in $(seq 1 25); do
+            if curl -fsS --max-time 5 "http://10.1.1.5:$PORT$ENDPOINT" >/dev/null; then ok=1; break; fi
+            sleep 2
+          done
+          docker inspect "$C" > "$ROOT/after.json"
+          if [ "$ok" != 1 ] || ! python3 - "$ROOT" "$NEW_IMAGE" <<'PY'
+          import json,sys
+          p,img=sys.argv[1:]
+          a,b=(json.load(open(p+'/'+f+'.json'))[0] for f in ('before','after'))
+          assert b['Image']==img and b['State']['Running']
+          def mounts(x): return sorted((i['Type'],i.get('Name'),i['Destination'],i['RW']) for i in x['Mounts'])
+          assert mounts(a)==mounts(b)
+          assert a['HostConfig']['PortBindings']==b['HostConfig']['PortBindings']
+          PY
+          then
+            rollback && echo "Rollback verified" || echo "Rollback not verified"
+            exit 1
+          fi
+          echo "PASS $REPO source=$SHA port=$PORT: same data volume and port, new image, HTTP healthy"
