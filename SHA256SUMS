@@ -1,6 +1,6 @@
 08b2f3e795b1500e4bbd75394da1ce3b3b1b81c7e3e5c7fb7f4894b1c65ab1fd  .github/workflows/app-only-rollback-rehearsal.yml
 a9891646f6376a4dee8dab4dc438fa0bdd32a16b592ed9838664b46e0cfe17f0  .github/workflows/ci.yml
-39b04da293cd575645a74eeb160f7d47be2102d3fe3d4910506c660dffe42ad2  .github/workflows/fiber-planner.yml
+adc69ebf588db81b46f21aaa4bad0e8ed1149a9c5ef6d7ccfd1574c35af126a2  .github/workflows/fiber-planner.yml
 b8b5474f205ff7af402aa4994add5d8994a824c384c62c9290852c4423458e4c  .github/workflows/import-readonly-preflight.yml
 23e0f132018ee010476c709532fbb12164881f5b81a309501c78aeed46b4a3b7  .github/workflows/installed-modules.yml
 f8a92d3f114ccf56efd17e158b9676c1fc4b56753a170b9ec47ec2b3855f56ea  .github/workflows/lab-deploy.yml
@@ -62,7 +62,7 @@ f85c20fe91b91f0cd214fca75b09251fabc0f7caed54b884da40eb2597cff514  docker-app/tes
 c214b09dc88ac07fdee4a1d4e710d1f8cdce4bc82822bec8b74a5e95751492f3  docker-app/tests/browser.part1.mjs
 ba8b3d5e6172968276fe7117c0b368e744898eb868a3058d65e7af6b5aadff18  docker-app/tests/current-defects.test.mjs
 54c95ebee8563df83f52b7d8aebb08ee73b7e060f38e73233bdc96a315b5553e  docker-app/tests/features.test.mjs
-f7679f4c5b084233602ed3077ab7d9e1baf74fb6a1aeb242abb9b38fcd75b7e6  docker-app/tests/fiber-cables-browser.mjs
+879bd6b968ba2424df20fecb760366af95e7d99bb0c25f684fdef547674427b5  docker-app/tests/fiber-cables-browser.mjs
 64fddc680fc84efd9063f1344c074405fddc2bc84470968e7dfa5cafde52eec6  docker-app/tests/fiber-cables.test.mjs
 f831b75247cf2fded0bbf602ce2d57c018953b88de5d0ae222b8ba29ff2dbfc8  docker-app/tests/fiber-planner.test.mjs
 0ac904222d2f38e25b452d2032819336c78dfe87fa44b1d3c2edd6231d03fd21  docker-app/tests/fixture-company-isolation.test.mjs
