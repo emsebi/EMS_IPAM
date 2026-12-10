@@ -1216,6 +1216,7 @@ try {
   check('MAC path distinguishes missing root, absent root, disconnected observation and root-local observation without discovery');
 
   await assertScopedMapBrowser({browser,api,baseURL,outputDir});
+  check('Bilingual saved-port details highlight exact cables, keep bond MACs separate and open authorized paths without writes');
   check('Company-scoped map reads and bilingual Space-only IP lookup enforce grants, preserve inventory and never reveal Company topology or probe devices');
 
   // Restore the inventory fixture before unrelated module and viewer checks.

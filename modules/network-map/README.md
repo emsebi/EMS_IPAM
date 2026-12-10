@@ -1,4 +1,10 @@
-# Smart Network Map — 0.2.0-lab.12
+# Smart Network Map — 0.2.0-lab.13
+
+## Selected-port cable and MAC evidence
+
+Selecting a collected port now highlights its exact saved cables and shows each peer/remote port, recorded or observed origin, saved state and timestamp. Open a cable to inspect the existing endpoint and bundle/member details. The port panel also lists only that device/interface's saved MAC rows, retaining VLAN-specific duplicates, and offers the authorized saved MAC path action. Missing data is not presented as an empty physical port; old collection time remains visible. MAC rows on a logical Port-Channel/bond are not attributed to physical members, and member cables are not invented on the logical port. Collection parsers and UI share the unchanged port-name normalization.
+
+The bilingual read-only flow clears prior highlights and MAC paths on port selection, resets the selected port on keyboard device changes, escapes stored labels and fits narrow screens. It uses existing authorized Company topology and trace reads only; Space-only users still have no switch evidence. No schema, permission, live collection or connection change. General View/Edit, Space-filtered physical topology and VM acceptance remain open.
 
 ## Space-only inventory lookup
 

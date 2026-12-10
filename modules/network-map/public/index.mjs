@@ -1,4 +1,5 @@
 import {savedSerial,associationReview} from './association.mjs';
+import {savedPortEvidence} from './ports.mjs';
 
 export function createUi(ctx) {
   const {state,page,request,escapeHtml:esc,toast,formatDateTime:date,openToolMenu}=ctx;
@@ -338,7 +339,7 @@ export function createUi(ctx) {
       el.addEventListener('pointermove',e=>{if(!start||!canEdit)return;const rect=svg.getBoundingClientRect(),dx=(e.clientX-start.x)*2000/rect.width,dy=(e.clientY-start.y)*1200/rect.height;if(Math.abs(dx)+Math.abs(dy)>5)moved=true;if(!moved)return;
         const p={x:Math.max(110,Math.min(1890,origin.x+dx)),y:Math.max(50,Math.min(1150,origin.y+dy))};layout.positions[el.dataset.id]=p;el.setAttribute('transform',`translate(${p.x},${p.y})`);});
       el.addEventListener('pointerup',()=>{if(!start)return;start=null;if(moved){drawGraph();return;}selected=el.dataset.id;selectedLink='';selectedPort='';highlightLinks.clear();highlightNodes.clear();renderDetail();drawGraph();});
-      el.addEventListener('keydown',e=>{if(e.key==='Enter'){selected=el.dataset.id;selectedLink='';highlightLinks.clear();highlightNodes.clear();renderDetail();drawGraph();}});
+      el.addEventListener('keydown',e=>{if(e.key==='Enter'){selected=el.dataset.id;selectedLink='';selectedPort='';highlightLinks.clear();highlightNodes.clear();renderDetail();drawGraph();}});
     });
     svg.querySelectorAll('[data-link]').forEach(el=>{const choose=()=>{selectedLink=el.dataset.link;selected='';selectedPort='';impactResult=null;highlightNodes.clear();highlightLinks=new Set([selectedLink]);renderDetail();drawGraph();};el.addEventListener('click',choose);el.addEventListener('keydown',e=>{if(e.key==='Enter')choose();});});renderImpact();
   }
@@ -406,8 +407,31 @@ export function createUi(ctx) {
     listen('#nmConnect','click',e=>openToolMenu(e,n.address,[{type:'SSH',port:settings.port},{type:'MIK',port:8291}],{}));
     listen('#nmDeviceRefresh','click',()=>startScan(n.id));
     listen('#nmDeviceImpact','click',async()=>{impactResult=await api('/impact?nodeId='+encodeURIComponent(n.id));highlightNodes=new Set(impactResult.affected);highlightLinks.clear();drawGraph();});
-    el.querySelectorAll('[data-port]').forEach(b=>b.addEventListener('click',()=>{selectedPort=b.dataset.port;renderDetail();}));
-    const p=n.ports?.find(p=>p.name===selectedPort);if(p)page.querySelector('#nmPortDetail').innerHTML=`<h4 class="ltr">${esc(p.name)}</h4><dl class="nm-facts">${Object.entries(p).map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${esc(v||'—')}</dd></div>`).join('')}</dl><p class="nm-muted">${L('A = access · T = trunk · ? = unknown. Green = up, gray = down, amber = administratively disabled.','A = اکسس · T = ترانک · ? = نامشخص. سبز = متصل، خاکستری = بدون لینک، نارنجی = خاموش مدیریتی.')}</p>`;
+    el.querySelectorAll('[data-port]').forEach(b=>b.addEventListener('click',()=>{
+      selectedPort=b.dataset.port;impactResult=null;traceSequence++;trace=null;ipTrace=null;
+      const {links}=savedPortEvidence(topology,n.id,selectedPort);
+      highlightLinks=new Set(links.map(l=>l.id));highlightNodes=new Set([n.id,...links.flatMap(l=>[l.source,l.target])]);
+      renderTrace();renderDetail();drawGraph();
+    }));
+    const p=n.ports?.find(p=>p.name===selectedPort);if(p)renderPortDetail(n,p);
+  }
+  function renderPortDetail(n,p){
+    const el=page.querySelector('#nmPortDetail'),{links,macs}=savedPortEvidence(topology,n.id,p.name);
+    const labels={name:L('Port','پورت'),description:L('Description','توضیحات'),status:L('Saved carrier state','وضعیت اتصال ذخیره‌شده'),mode:L('Mode','حالت'),vlan:'VLAN',duplex:'Duplex',speed:L('Speed','سرعت'),media:L('Media','رسانه'),adminMode:L('Administrative mode','حالت تنظیم‌شده'),nativeVlan:'Native VLAN',allowedVlans:L('Allowed VLANs','VLANهای مجاز'),bundle:L('Bundle','تجمیع')};
+    el.innerHTML=`<h4 class="ltr" translate="no">${esc(p.name)}</h4><dl class="nm-facts">${Object.entries(p).map(([k,v])=>`<div><dt>${esc(labels[k]||k)}</dt><dd><bdi translate="no">${esc(v===null||v===undefined||v===''?'—':v)}</bdi></dd></div>`).join('')}</dl>
+      <p class="nm-muted">${L('Data collected','دریافت اطلاعات')}: ${esc(when(n.collectedAt))} · ${stale(n)?L('Old or unavailable collection','اطلاعات قدیمی یا ناموجود'):L('Saved observations; not live','شواهد ذخیره‌شده؛ زنده نیست')}</p>
+      <h4>${L('Cables on this port','کابل‌های این پورت')} (${links.length})</h4><div class="nm-manual-ports">${links.map(l=>{
+        const from=l.source===n.id,peer=topology.nodes.find(other=>other.id===(from?l.target:l.source));
+        return `<button type="button" class="nm-observation" data-port-link="${esc(l.id)}"><bdi translate="no">${esc(peer?.name||L('Absent device','تجهیز غایب'))}</bdi><span dir="ltr" translate="no">${esc(from?l.sourcePort:l.targetPort)} ↔ ${esc(from?l.targetPort:l.sourcePort)}</span><small>${l.origin==='manual'?L('Manually recorded; unverified','ثبت دستی؛ تأییدنشده'):esc(pathState(l.state))+' · '+esc(l.protocol||'—')}</small>${l.label?`<small translate="no">${esc(l.label)}</small>`:''}<small>${esc(when(l.observedAt))}</small></button>`;
+      }).join('')||`<p class="nm-muted">${L('No cable recorded on this port.','کابلی روی این پورت ثبت نشده است.')}</p>`}</div>
+      <h4>${L('Saved MAC rows on this port','ردیف‌های MAC ذخیره‌شده روی این پورت')} (${macs.length})</h4>
+      <p class="nm-muted">${L('Forwarding-table rows do not prove a directly attached endpoint. Bundle-level MAC rows stay on the logical port; member cables are not inferred.','ردیف جدول MAC اثبات اتصال مستقیم دستگاه نیست. MAC تجمیع روی پورت منطقی باقی می‌ماند؛ کابل عضو حدس زده نمی‌شود.')}</p>
+      <div class="nm-manual-ports">${macs.map(m=>`<article class="nm-observation" data-port-mac-row><bdi translate="no">${esc(m.mac||'—')}</bdi><span translate="no">VLAN ${esc(m.vlan??'—')} · ${esc(m.kind||'—')}</span>${m.traceMac?`<button type="button" class="btn sm" data-port-mac="${esc(m.traceMac)}">${L('View saved MAC path','نمایش مسیر ذخیره‌شده MAC')}</button>`:`<small>${L('Invalid saved MAC; path unavailable','MAC ذخیره‌شده نامعتبر؛ مسیر ناموجود')}</small>`}</article>`).join('')||`<p class="nm-muted">${L('No MAC rows collected for this port; this does not prove that no device is connected.','ردیف MAC برای این پورت دریافت نشده؛ این به معنی نبود دستگاه متصل نیست.')}</p>`}</div>
+      <p class="nm-muted">${L('A = access · T = trunk · ? = unknown. Green = up, gray = down, amber = administratively disabled.','A = اکسس · T = ترانک · ? = نامشخص. سبز = متصل، خاکستری = بدون لینک، نارنجی = خاموش مدیریتی.')}</p>`;
+    el.querySelectorAll('[data-port-link]').forEach(b=>b.addEventListener('click',()=>{
+      selectedLink=b.dataset.portLink;selected='';selectedPort='';impactResult=null;highlightNodes.clear();highlightLinks=new Set([selectedLink]);renderDetail();drawGraph();
+    }));
+    el.querySelectorAll('[data-port-mac]').forEach(b=>b.addEventListener('click',()=>showMacTrace(b.dataset.portMac).catch(error=>toast(error.message))));
   }
   async function showMacTrace(mac){
     const token=generation,sequence=++traceSequence;

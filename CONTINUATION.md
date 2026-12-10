@@ -1,3 +1,15 @@
+# Selected-port evidence and drill-down — 2026-12-10
+
+Continue #93 from ae1fe01 (CI 48510274210 fully green), on fresh main 5c341bc. Keep its scoped Company readers and Space-only inventory lookup. Open #99/08b7150, #100/1fbc40d and #102/8e131b0 retain their recorded green CI; #100 and #12 still have merge conflicts, and #12 needs separate visual acceptance. #66 Link Planner and Radio remain independent. Do not rerun their unchanged CI or restart merged work. All #89 rows remain active.
+
+Map 0.2.0-lab.13 makes the collected-port detail usable: selecting a port highlights its exact saved cables, lists peers/remote ports and saved origin/state/time, opens cable and bundle details, and lists that interface's MAC/VLAN rows with a saved-path action. Logical Port-Channel/bond MACs are never assigned to physical members; an empty table does not prove an empty physical port. Previous highlights/MAC paths clear, keyboard device selection resets the old port, false/zero field values are preserved and stored labels are escaped. The unchanged port-name normalizer is shared with collection parsers. Company/module guards and Space-only restrictions remain intact; no new API or device access.
+
+Eight focused offline model/parser tests passed. Browser coverage extends the actual scoped-reader flow in Persian/English with manual and observed cables, a suspended NX-OS member, RouterOS bond/member separation, stale evidence, MAC path navigation, escaped labels, keyboard reset and a narrow screen. It also retains pre/post map/settings/archive equality and GET-only/no-probe checks. Exact published-SHA CI/browser/artifact results must be recorded in #89/#93 after verification; local Chromium remains unavailable.
+
+No Core/auth/schema, RADIUS, Radio or Dark Mode code change; no live equipment/network contact, scan or Config Push. No VM rollout: direct usable access, operational app-only config/mount/Compose adapter, ownership/exclusive-writer policy and frozen-module startup compatibility remain blockers. Current uniform deployed SHA is unverified; historical mixed source 613c217 excludes this change. No old lab-deploy/updater or new real RADIUS test. PARTIAL, not ready-for-test/stable/DONE. Next independent work includes View/Edit, physical Space scope, complete map/device features and the remaining #66/#101 rows. Work executes; Chat handles decisions; GitHub/#89 owns status.
+
+---
+
 # Space-only Network Map inventory lookup — 2026-12-10
 
 Continue #93 from 4d94336 (four gates green in 47287533448), on current main 5c341bc with merged #97/e672469 retained. #99/08b7150 and #100/1fbc40d remain green; #12 requires its separate visual acceptance. New independent #102/8e131b0 has CI 47381011040 green. Do not redo these increments or their unchanged CI. #89 remains the complete status table; #66 Link Planner and Radio stay separate.

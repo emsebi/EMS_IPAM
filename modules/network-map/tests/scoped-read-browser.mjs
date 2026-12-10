@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import {assertSpaceMapBrowser} from './space-read-browser.mjs';
+import {assertPortEvidenceBrowser} from './port-evidence-browser.mjs';
 
 export async function assertScopedMapBrowser({browser,api,baseURL,outputDir}) {
   const suffix='?companyId=test-co',state=()=>api('/api/network-map/state'+suffix);
   const initial=await state(),target=initial.topology.nodes.find(n=>n.origin!=='manual'&&n.ports?.length);
   assert.ok(target,'saved fixture device is required');
   const manual=await api('/api/network-map/manual-nodes'+suffix,'POST',{revision:initial.topology.manualRevision||0,name:'Read-only manual fixture',deviceKind:'switch',portNames:['Port 1','Port 2']});
-  const cable=await api('/api/network-map/manual-links'+suffix,'POST',{revision:manual.topology.manualRevision,source:manual.id,target:target.id,sourcePort:'Port 1',targetPort:target.ports[0].name,label:'Read-only cable fixture'});
+  const cable=await api('/api/network-map/manual-links'+suffix,'POST',{revision:manual.topology.manualRevision,source:manual.id,target:target.id,sourcePort:'Port 1',targetPort:target.ports[0].name,label:'Read-only cable fixture <uplink>'});
   const saved=await state(),settings=await api('/api/network-map/settings'+suffix),archives=await api('/api/network-map/snapshots'+suffix);
   const domains=(await api('/api/bootstrap')).companies.find(c=>c.id==='test-co').routingDomains;
   const selectedDomains=[domains.find(d=>d.isDefault),domains.find(d=>!d.isDefault)];
@@ -40,6 +41,7 @@ export async function assertScopedMapBrowser({browser,api,baseURL,outputDir}) {
       assert.equal(await page.locator('#nmConnect,#nmDeviceRefresh').count(),0);
       await page.locator(`[data-port="${target.ports[0].name}"]`).click();
       assert.match(await page.locator('#nmPortDetail').textContent(),new RegExp(target.ports[0].name));
+      await assertPortEvidenceBrowser({page,select,target,cable,language,outputDir});
       await page.locator('#nmDeviceImpact').click();await page.locator('#nmImpact b').waitFor();
       await page.locator('#nmMac').fill('00:11:22:33:44:55');await page.locator('#nmTraceForm button[type="submit"]').click();
       await page.locator('.nm-trace-result').waitFor();assert.equal(await page.locator('#nmTraceRegister').count(),0);
