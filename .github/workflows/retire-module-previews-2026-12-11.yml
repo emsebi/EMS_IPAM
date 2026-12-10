@@ -1,0 +1,70 @@
+name: Retire temporary module previews
+on:
+  push:
+    branches: ['ops/vm-inventory-2026-12-11']
+    paths: ['.github/workflows/retire-module-previews-2026-12-11.yml']
+permissions:
+  contents: read
+jobs:
+  stop-preview-run:
+    if: github.repository == 'emsebi/EMS_IPAM' && github.ref == 'refs/heads/ops/vm-inventory-2026-12-11'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Cancel only the temporary preview run
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os,time,urllib.request,urllib.error
+          base='https://api.github.com/repos/emsebi/EMS_IPAM/actions/runs/48665638032'
+          headers={'Authorization':'Bearer '+os.environ['GH_TOKEN'],'Accept':'application/vnd.github+json'}
+          def call(url,method='GET'):
+              with urllib.request.urlopen(urllib.request.Request(url,method=method,headers=headers),timeout=15) as res:
+                  return json.load(res) if method=='GET' else None
+          d=call(base)
+          assert d['head_sha']=='a61d734231a27f715b91465440f45b4f31fb4267'
+          assert d['name']=='Independent module previews on VM'
+          if d['status']!='completed':
+              try: call(base+'/cancel','POST')
+              except urllib.error.HTTPError as e:
+                  if e.code!=409: raise
+          for i in range(30):
+              if call(base)['status']=='completed':
+                  print('Preview run is no longer active')
+                  break
+              time.sleep(5)
+          else: raise RuntimeError('Preview run remains active')
+          PY
+  cleanup:
+    needs: stop-preview-run
+    if: github.repository == 'emsebi/EMS_IPAM' && github.ref == 'refs/heads/ops/vm-inventory-2026-12-11'
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 5
+    steps:
+      - name: Remove only this run's temporary containers and networks; retain data volumes
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          test "$(hostname)" = ubntu-docker
+          for module in fiber-planner network-map link-planner ipam; do
+            prefix="ems-module-preview-$module-48665638032"
+            for name in "$prefix-app" "$prefix-db"; do
+              if docker container inspect "$name" >/dev/null 2>&1; then
+                docker rm -f "$name"
+              fi
+            done
+            for name in "$prefix-net" "$prefix-web"; do
+              if docker network inspect "$name" >/dev/null 2>&1; then
+                docker network rm "$name"
+              fi
+            done
+          done
+          echo 'PASS temporary preview containers retired'
+          curl -fsS --max-time 5 http://127.0.0.1:8888/health
+          docker inspect --format '{{range .Mounts}}{{if eq .Destination "/modules"}}Module directory: {{.Source}} (writable={{.RW}}){{end}}{{end}}' ems-ipam-app-1
