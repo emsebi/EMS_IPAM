@@ -27,7 +27,18 @@ try{
  const cable=(await api('POST',apiRoot+'/cables?companyId=test-co',{code:'C-24',name:'Existing cable',fiberType:'SM',routeColor:'#3157d5',notes:'',tubes:[12,12]},201)).item;
  const route=(await api('POST',apiRoot+'/routes?companyId=test-co',{code:'R-1',name:'Existing route',notes:'',steps:[{pointId:entry.id},{pointId:rack.id}],cableIds:[cable.id],allowRepeatedPoints:false},201)).item;
  await page.locator('#fpMapPointSearch').fill('RACK');await page.locator('#fpMapFindPoints').click();await page.locator('#fpMapPointPicker option[value="'+rack.id+'"]').waitFor({state:'attached'});await page.locator('#fpPlacePoint').click();await placeAt(.75,.65);first=await savePositions();
+ // Projection uses only consecutive placed route visits, never a cross-map shortcut.
+ await page.locator('#fpMapRoutePicker option[value="'+route.id+'"]').waitFor({state:'attached'});
+ await page.locator('#fpMapRoutePicker').selectOption(route.id);
+ await page.locator('#fpMapRouteOverlay [data-route-segment]').waitFor();
+ assert.equal(await page.locator('#fpMapRouteOverlay line').count(),1);
+ assert.equal(await page.locator('#fpMapRouteOverlay line').getAttribute('stroke'),cable.routeColor);
+ await page.screenshot({path:'../docs/test-results/fiber-maps-route-en.png',fullPage:true});
  let second=await createMap('FLOOR',otherPng);await page.locator('#fpMapPointPicker option[value="'+entry.id+'"]').waitFor({state:'attached'});await page.locator('#fpMapPointPicker').selectOption(entry.id);await page.locator('#fpPlacePoint').click();await placeAt(.8,.2);second=await savePositions();
+ await page.locator('#fpMapRoutePicker option[value="'+route.id+'"]').waitFor({state:'attached'});
+ await page.locator('#fpMapRoutePicker').selectOption(route.id);
+ await page.waitForFunction(()=>document.querySelector('#fpMapRouteStatus')?.textContent.includes('0/1'));
+ assert.equal(await page.locator('#fpMapRouteOverlay line').count(),0);
  assert.notEqual(firstPlacement.id,second.placements[0].id);assert.equal(second.placements[0].pointId,entry.id);assert.equal((await api('GET',apiRoot+'/points?companyId=test-co')).items.length,2);
  // Shared identity and cross-map navigation, with a global rename made through the real point editor.
  await page.locator('[data-map-point="'+entry.id+'"]').click();await page.getByRole('button',{name:'Open shared point',exact:true}).click();await page.locator('#fpPlantEdit').click();await page.locator('#fpPlantName').fill('Renamed entrance');await saveDialog().click();await page.locator('.fp-dialog').waitFor({state:'detached'});await page.locator('[data-point-map]').nth(1).waitFor();assert.equal(await page.locator('[data-point-map]').count(),2);
