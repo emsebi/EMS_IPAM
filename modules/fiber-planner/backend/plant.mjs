@@ -22,8 +22,8 @@ export function createPlantHandler({pool,json,readBody,audit},{scope,fail}){
     FROM fiber_planner_route_steps s JOIN fiber_planner_points p ON p.id=s.point_id AND p.company_id=s.company_id WHERE s.route_id=$1 ORDER BY s.position`,[id])).rows;
    item.cables=(await db.query(`SELECT f.id::text,f.code,f.name,f.route_color AS "routeColor" FROM fiber_planner_route_cables l
     JOIN fiber_planner_cables f ON f.id=l.cable_id AND f.company_id=l.company_id WHERE l.route_id=$1 ORDER BY f.code,f.id`,[id])).rows;
-  }else item.routes=(await db.query(`SELECT r.id::text,r.code,r.name FROM fiber_planner_routes r WHERE EXISTS
-   (SELECT 1 FROM fiber_planner_route_steps s WHERE s.route_id=r.id AND s.company_id=r.company_id AND s.point_id=$1) ORDER BY r.code,r.id`,[id])).rows;
+  }else{item.maps=(await db.query(`SELECT m.id::text,m.code,m.name FROM fiber_planner_maps m JOIN fiber_planner_placements p ON p.map_id=m.id AND p.company_id=m.company_id WHERE p.point_id=$1 ORDER BY m.code,m.id`,[id])).rows;item.routes=(await db.query(`SELECT r.id::text,r.code,r.name FROM fiber_planner_routes r WHERE EXISTS
+   (SELECT 1 FROM fiber_planner_route_steps s WHERE s.route_id=r.id AND s.company_id=r.company_id AND s.point_id=$1) ORDER BY r.code,r.id`,[id])).rows;}
   return item;
  }
  return async function handle(req,res,url,user,args){

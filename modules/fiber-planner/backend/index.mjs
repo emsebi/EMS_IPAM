@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {metadata,cableProfile} from '../public/cable.mjs';
 import {createPlantHandler} from './plant.mjs';
+import {createMapHandler} from './maps.mjs';
 const PREFIX='/api/fiber-planner/';
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 const fields=`f.id::text,f.company_id AS "companyId",f.code,f.name,f.fiber_type AS "fiberType",f.route_color AS "routeColor",f.notes,f.profile,f.revision,f.updated_at AS "updatedAt"`;
@@ -9,11 +10,13 @@ const fields=`f.id::text,f.company_id AS "companyId",f.code,f.name,f.fiber_type 
 const scope=`c.deleted_at IS NULL AND ($1::boolean OR EXISTS
  (SELECT 1 FROM user_company_access a WHERE a.company_id=c.id AND a.user_id=$2))`;
 export function createModule({pool,json,readBody,requireAdmin,requireModuleAccess,audit}){
+ const maps=createMapHandler({pool,json,readBody,audit},{scope,fail});
  const plant=createPlantHandler({pool,json,readBody,audit},{scope,fail});
  return {match:(_req,url)=>url.pathname.startsWith(PREFIX),async handle(req,res,url,user){
   await requireModuleAccess(user,'fiber-planner');
   const admin=user?.role==='admin',args=[admin,user?.id||''],method=req.method,path=url.pathname;
   if(method!=='GET')requireAdmin(user);
+  if(/^\/api\/fiber-planner\/maps(\/|$)/.test(path))return maps(req,res,url,user,args);
   if(/^\/api\/fiber-planner\/(points|routes)(\/|$)/.test(path))return plant(req,res,url,user,args);
   if(path===PREFIX+'companies'&&method==='GET'){
    const rows=await pool.query(`SELECT c.id,c.name,c.kind FROM companies c WHERE ${scope} ORDER BY c.name,c.id`,args);

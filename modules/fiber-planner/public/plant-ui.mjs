@@ -1,6 +1,6 @@
 import {pointKinds,pointStatuses,pointInput,routeInput} from './plant.mjs';
 const faKinds=['منهول','مفصل','ODC','ODF','رک','ساختمان','نقطهٔ مسیر','تیر','داکت','ذخیرهٔ کابل','انتهای مسیر','اسپلیتر','سایر'];
-export function createPlantUi({state,page,request,E,btn,L,openCables}){
+export function createPlantUi({state,page,request,E,btn,L,openCables,openMaps}){
  let root,kind='points',companyId='',canEdit=false,sequence=0,list,detail,status,search,type,add;
  const name=k=>k==='points'?L('Points','نقاط'):L('Routes','مسیرها');
  const pointName=k=>L(k,faKinds[pointKinds.indexOf(k)]||k);
@@ -8,7 +8,7 @@ export function createPlantUi({state,page,request,E,btn,L,openCables}){
  const active=()=>root?.isConnected&&state.currentModuleId==='fiber-planner';
  const message=s=>{if(active())status.textContent=s;};
  function tabs(){return E('nav',{class:'fp-toolbar','aria-label':L('Fiber sections','بخش‌های فیبر')},
-  btn(L('Fibers','فیبرها'),()=>openCables(companyId)),...['points','routes'].map(k=>btn(name(k),()=>open(k,companyId),{'aria-current':kind===k?'page':'false','data-fp-tab':k})));}
+  btn(L('Maps','نقشه‌ها'),()=>openMaps(companyId),{'data-fp-tab':'maps'}),btn(L('Fibers','فیبرها'),()=>openCables(companyId)),...['points','routes'].map(k=>btn(name(k),()=>open(k,companyId),{'aria-current':kind===k?'page':'false','data-fp-tab':k})));}
  async function refresh(){
   const ticket=++sequence,owner=root,scope=companyId;
   list.replaceChildren();detail.replaceChildren();add.disabled=!canEdit||!scope;
@@ -34,6 +34,8 @@ export function createPlantUi({state,page,request,E,btn,L,openCables}){
      E('p',{text:item.location||L('Location not recorded','موقعیت ثبت نشده')}),E('h4',{text:L('Routes using this point','مسیرهای این نقطه')}));
     for(const route of item.routes)detail.append(btn(route.code+' · '+route.name,async()=>{if(await open('routes',scope))await select(route.id);},{'data-point-route':route.id}));
     if(!item.routes.length)detail.append(E('p',{text:L('No saved route references.','در مسیر ثبت‌شده‌ای استفاده نشده است.')}));
+    detail.append(E('h4',{text:L('Maps containing this point','نقشه‌های این نقطه')}));
+    for(const map of item.maps)detail.append(btn(map.code+' · '+map.name,()=>openMaps(scope,map.id),{'data-point-map':map.id}));
    }else{
     const rows=E('ol',{id:'fpSavedSteps',class:'fp-route-steps'});
     for(const s of item.steps)rows.append(E('li',{'data-step-id':s.id,'data-point-id':s.pointId},btn(s.code+' · '+s.name,async()=>{if(await open('points',scope))await select(s.pointId);}),E('span',{text:pointName(s.kind)})));
@@ -152,5 +154,5 @@ export function createPlantUi({state,page,request,E,btn,L,openCables}){
    companyId=data.items.some(c=>c.id===scope)?scope:'';company.value=companyId;return await refresh();
   }catch(e){if(ticket===sequence&&owner===root&&active())message(e.message);return false;}
  }
- return {open};
+ return {open,select};
 }

@@ -1,3 +1,11 @@
+## Named image maps and shared placements (0.3.0-lab.4)
+
+The Maps section stores a named PNG background and normalized image-local placements referencing canonical point IDs. Create or reuse a point from a map; reuse it on another map without copying its identity. Drag or use arrow keys/percent coordinates, pan/zoom/fit the image, explicitly save or reload positions. Point detail links back to every containing map. Map deletion removes only that image map and its placements, preserving shared points, other maps, routes and cables. Removing a physical point still uses guarded deletion.
+
+PNG upload/preview is local and bounded (2 MiB, 8192 per side, 16 megapixels). The backend verifies the PNG signature, chunk bounds/CRC, header and ending; external URLs and SVG are rejected. Replacing a background with placements requires explicit confirmation, retains normalized positions and increments the map revision. No geographic coordinates, physical scale, optical continuity or geographic provider is inferred. Geographic maps, calibrated scale, route geometry, detail-map hierarchy, minimap/layers and complete visual/VM acceptance remain open. Admin writes and explicit module/company reads retain the current permission contract; assignable Edit/physical Space are still open.
+
+Migration 003 is module-owned. Composite foreign keys enforce same-company map/point ownership. All placement batches lock the map, compare its revision and commit atomically; partial failures roll back. Test files `fiber-maps.test.mjs` and `fiber-maps-browser.mjs` cover independent maps, global rename, guarded background replacement, concurrency, storage failure, scoped access and actual UI persistence. They use synthetic raster fixtures, not a VM screenshot or real site image.
+
 # Fiber Planner — physical documentation 0.2.0-lab.3
 
 Tracked by [#101](https://github.com/emsebi/EMS_IPAM/issues/101) and master acceptance [#89](https://github.com/emsebi/EMS_IPAM/issues/89).

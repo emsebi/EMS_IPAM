@@ -1,6 +1,7 @@
 import {buildLayout,colors} from './engine.mjs';
 import {parseTubes,cableProfile} from './cable.mjs';
 import {createPlantUi} from './plant-ui.mjs';
+import {createMapsUi} from './maps-ui.mjs';
 const HEX=['#1677e8','#ef8518','#239f53','#874c2a','#77838f','#ffffff','#e43838','#161616','#f2d53c','#9256cc','#ee8faf','#4fd6d6'];
 const FA=['آبی','نارنجی','سبز','قهوه‌ای','خاکستری','سفید','قرمز','مشکی','زرد','بنفش','صورتی','فیروزه‌ای'];
 export function createUi({state,page,request}){
@@ -158,9 +159,9 @@ export function createUi({state,page,request}){
   list=E('nav',{class:'fp-list','aria-label':L('Cables','کابل‌ها')});detail=E('section',{id:'fpDetails',class:'fp-detail'});
   const add=btn(L('New cable','کابل جدید'),()=>editor(),{id:'fpNew',disabled:true});
   root.append(E('h2',{text:L('Fiber Planner · Cables','طراحی فیبر · کابل‌ها')}),
-   E('nav',{class:'fp-toolbar','aria-label':L('Fiber sections','بخش‌های فیبر')},btn(L('Fibers','فیبرها'),openPage,{'aria-current':'page'}),
+   E('nav',{class:'fp-toolbar','aria-label':L('Fiber sections','بخش‌های فیبر')},btn(L('Maps','نقشه‌ها'),()=>maps.open(companyId),{'data-fp-tab':'maps'}),btn(L('Fibers','فیبرها'),openPage,{'aria-current':'page'}),
     btn(L('Points','نقاط'),()=>plant.open('points',companyId),{'data-fp-tab':'points'}),btn(L('Routes','مسیرها'),()=>plant.open('routes',companyId),{'data-fp-tab':'routes'})),
-   E('p',{class:'fp-muted',text:L('Saved cables and physical routes · Maps and optical connections remain under development.','کابل‌ها و مسیرهای ثبت‌شده · نقشه و اتصال نوری هنوز در حال توسعه است.')}),
+   E('p',{class:'fp-muted',text:L('Saved cables and physical routes · Image maps are available; optical connections remain under development.','کابل‌ها و مسیرهای ثبت‌شده · نقشهٔ تصویری موجود است؛ اتصال نوری هنوز در حال توسعه است.')}),
    E('form',{class:'fp-toolbar',onSubmit:e=>{e.preventDefault();refresh();}},company,search,E('button',{type:'submit',class:'btn',text:L('Search / refresh','جست‌وجو / بازخوانی')}),add),status,
    E('div',{class:'fp-workspace'},list,detail));
   company.addEventListener('change',()=>{companyId=company.value;search.value='';add.disabled=!canEdit||!companyId;refresh();});
@@ -170,6 +171,7 @@ export function createUi({state,page,request}){
    await refresh();
   }catch(e){if(ticket===sequence&&active())msg(e.message);}
  }
- const plant=createPlantUi({state,page,request,E,btn,L,openCables:scope=>{companyId=scope;return openPage();}});
+ const maps=createMapsUi({state,page,request,E,btn,L,openCables:scope=>{companyId=scope;return openPage();},openPlant:async(k,scope,id)=>{if(await plant.open(k,scope))if(id)await plant.select(id);}});
+ const plant=createPlantUi({state,page,request,E,btn,L,openMaps:(scope,id)=>maps.open(scope,id),openCables:scope=>{companyId=scope;return openPage();}});
  return {openPage};
 }
