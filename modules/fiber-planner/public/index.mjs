@@ -77,14 +77,42 @@ export function createUi({state,page,request}){
   fields.code.required=fields.name.required=true;fields.code.maxLength=64;fields.name.maxLength=120;
   fields.fiberType=E('select',{id:'fpField-fiberType'},E('option',{value:'SM',text:'SM'}),E('option',{value:'MM',text:'MM'}));fields.fiberType.value=item?.fiberType||'SM';
   form.append(E('label',{class:'field'},E('span',{text:L('Fiber type','نوع فیبر')}),fields.fiberType),field('routeColor',L('Route drawing color (not core color)','رنگ ترسیم مسیر (جدا از رنگ کور)'),'color',item?.routeColor||'#3157d5'));
-  let markersBox,markerFields={tube:[],core:[]};
+  const save=E('button',{type:'submit',class:'btn primary',text:L('Save','ذخیره')});
+  let markersBox,markerFields={tube:[],core:[]},reviewed='',preview,confirmation,saving=false;
+  const saveState=()=>{save.disabled=saving||(!item&&(!reviewed||!confirmation?.checked));};
+  const profileInput=()=>({tubes:parseTubes(fields.tubes.value),...Object.fromEntries(['tube','core'].map(kind=>[kind+'Markers',markerFields[kind].map(m=>({default:m.default.value,black:m.black.value}))]))});
+  const invalidateReview=()=>{reviewed='';if(preview)preview.replaceChildren();if(confirmation){confirmation.checked=false;confirmation.disabled=true;}saveState();};
   if(!item){
    const preset=E('select',{id:'fpPreset'},E('option',{value:'',text:L('Choose an explicit profile','انتخاب پروفایل صریح')}),
     ...[[[12,12],'24F · 2×12'],[Array(8).fill(12),'96F · 8×12'],[Array(4).fill(24),'96F · 4×24'],[Array(12).fill(24),'288F · 12×24']].map(([t,label])=>E('option',{value:t.join(','),text:label})));
    form.append(E('label',{class:'field'},E('span',{text:L('Profile shortcut','الگوی پروفایل')}),preset),field('tubes',L('Cores per tube, in order (comma-separated)','تعداد کور هر تیوب به‌ترتیب، جداشده با کاما')));
    fields.tubes.required=true;fields.tubes.maxLength=50000;
    markersBox=E('div',{class:'fp-markers'});form.append(markersBox);
+   preview=E('section',{id:'fpProfilePreview',class:'fp-profile-preview','aria-label':L('Profile preview','پیش‌نمایش پروفایل')});
+   confirmation=E('input',{id:'fpConfirmProfile',type:'checkbox',required:'',disabled:true});
+   confirmation.addEventListener('change',saveState);
+   const showPreview=()=>{
+    invalidateReview();
+    try{
+     const profile=cableProfile(profileInput()),layout=buildLayout({cableId:'preview',...profile});
+     const number=E('input',{id:'fpPreviewCoreNumber',type:'number',min:1,max:profile.total,value:1});
+     const coreInfo=E('p',{id:'fpPreviewCoreInfo','aria-live':'polite'});
+     const showCore=()=>{
+      const n=Number(number.value),tube=layout.find(t=>t.cores.some(c=>c.number===n)),core=tube?.cores.find(c=>c.number===n);
+      coreInfo.replaceChildren(...(core?[swatch(core.color),L('Core ','کور ')+core.number+' · '+L('Tube ','تیوب ')+tube.number+' · '+marked(tube)+' · '+L('Local core ','کور محلی ')+core.local+' · '+marked(core)]:[L('Enter a core number from 1 to ','شمارهٔ کور را از ۱ تا ')+profile.total+L('.',' وارد کنید.')]));
+     };
+     number.addEventListener('input',showCore);showCore();
+     const rows=E('tbody',{},...layout.map(t=>E('tr',{'data-preview-tube':t.number},E('td',{},swatch(t.color),L('Tube ','تیوب ')+t.number+' · '+marked(t)),E('td',{text:t.cores[0].number+'–'+t.cores.at(-1).number}),E('td',{text:t.cores.length}))));
+     preview.append(E('strong',{id:'fpPreviewSummary',text:profile.total+' '+L('cores','کور')+' · '+profile.tubes.length+' '+L('tubes','تیوب')}),
+      E('label',{class:'field'},E('span',{text:L('Inspect a core before saving','بررسی کور پیش از ذخیره')}),number),coreInfo,
+      E('div',{class:'fp-preview-table'},E('table',{},E('thead',{},E('tr',{},...['Tube / marking','Global core range','Count'].map((en,i)=>E('th',{scope:'col',text:L(en,['تیوب / نشانه','بازهٔ کور سراسری','تعداد'][i])})))),rows)));
+     reviewed=JSON.stringify(profile);confirmation.disabled=false;error.textContent='';
+    }catch(e){error.textContent=L('Check the tube counts and all repeat markings: '+e.message,'تعداد کور تیوب‌ها و تمام نشانه‌های گروه تکراری، از جمله نشانهٔ روی مشکی، را کامل و معتبر وارد کنید.');}
+   };
+   form.append(btn(L('Preview profile','پیش‌نمایش پروفایل'),showPreview,{id:'fpPreviewProfile'}),preview,
+    E('label',{class:'fp-confirm'},confirmation,E('span',{text:L('I confirm this tube/core grouping and manufacturer markings.','این گروه‌بندی تیوب/کور و نشانه‌های سازنده را تأیید می‌کنم.')})));
    const markers=()=>{
+    invalidateReview();
     const old=markerFields;markerFields={tube:[],core:[]};markersBox.replaceChildren();
     try{const counts=parseTubes(fields.tubes.value),groups={tube:Math.floor((counts.length-1)/12),core:Math.floor((Math.max(...counts)-1)/12)};
      // Large custom profiles are accepted by the API, but the form stays bounded.
@@ -93,30 +121,31 @@ export function createUi({state,page,request}){
       const a=E('input',{required:'',maxLength:80,value:old[kind][i]?.default.value||'','aria-label':kind+' group '+(i+2)+' marking'});
       const b=E('input',{required:'',maxLength:80,value:old[kind][i]?.black.value||'','aria-label':kind+' group '+(i+2)+' black marking'});
       markerFields[kind].push({default:a,black:b});
+      a.addEventListener('input',invalidateReview);b.addEventListener('input',invalidateReview);
       markersBox.append(E('fieldset',{},E('legend',{text:(kind==='tube'?L('Tube','تیوب'):L('Core','کور'))+' '+L('group ','گروه ')+(i+2)}),
        E('label',{class:'field'},E('span',{text:L('Manufacturer marking','نشانهٔ سازنده')}),a),E('label',{class:'field'},E('span',{text:L('Marking on black (contrast)','نشانه روی مشکی (با کنتراست)')}),b)));
      }
      error.textContent='';
     }catch(e){error.textContent=e.message;}
    };
-   fields.tubes.addEventListener('change',markers);preset.addEventListener('change',()=>{if(preset.value){fields.tubes.value=preset.value;markers();}});
+   fields.tubes.addEventListener('input',()=>{preset.value='';invalidateReview();});fields.tubes.addEventListener('change',markers);preset.addEventListener('change',()=>{fields.tubes.value=preset.value;markers();});
   }else form.append(E('p',{class:'fp-muted',text:L('Company and tube/core profile cannot be changed.','شرکت و پروفایل تیوب/کور قابل تغییر نیستند.')}));
   form.append(field('notes',L('Notes','یادداشت'),'textarea',item?.notes||''));fields.notes.maxLength=4000;
-  const save=E('button',{type:'submit',class:'btn primary',text:L('Save','ذخیره')});
+  saveState();
   form.append(error,E('div',{class:'fp-toolbar'},save,btn(L('Cancel','انصراف'),()=>dialog.close())));dialog.append(form);root.append(dialog);
   dialog.addEventListener('close',()=>dialog.remove());
   form.addEventListener('submit',async event=>{
-   event.preventDefault();if(save.disabled)return;
+   event.preventDefault();if(save.disabled||saving)return;
    error.textContent='';
    try{
     const body=Object.fromEntries(['code','name','fiberType','routeColor','notes'].map(k=>[k,fields[k].value]));
     if(item)body.revision=item.revision;
-    else{body.tubes=parseTubes(fields.tubes.value);for(const kind of ['tube','core'])body[kind+'Markers']=markerFields[kind].map(m=>({default:m.default.value,black:m.black.value}));cableProfile(body);}
-    save.disabled=true;const intent=sequence;
+    else{Object.assign(body,profileInput());if(!confirmation.checked||JSON.stringify(cableProfile(body))!==reviewed){invalidateReview();throw new Error(L('Preview and confirm the current profile before saving.','پیش از ذخیره، پروفایل فعلی را پیش‌نمایش و تأیید کنید.'));}}
+    saving=true;saveState();const intent=sequence;
     const result=await request(item?path(item.id):'/api/fiber-planner/cables?'+new URLSearchParams({companyId:scope}),{method:item?'PUT':'POST',body:JSON.stringify(body)});
     if(!active()||root!==owner||companyId!==scope||sequence!==intent)return;
     dialog.close();search.value='';const refreshed=await refresh();if(refreshed&&active()&&root===owner&&companyId===scope){inspect(result.item);renderList();}
-   }catch(e){if(dialog.isConnected)error.textContent=e.message;}finally{save.disabled=false;}
+   }catch(e){if(dialog.isConnected)error.textContent=e.message;}finally{saving=false;saveState();}
   });
   dialog.showModal();fields.code.focus();
  }

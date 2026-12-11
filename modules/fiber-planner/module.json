@@ -1,7 +1,7 @@
 {
   "id": "fiber-planner",
   "name": "Fiber Planner",
-  "version": "0.1.0-lab.1",
+  "version": "0.1.1-lab.2",
   "description": "Scoped cable library with explicit tube/core profiles. Maps and connections remain under development.",
   "enabled": true,
   "apiVersion": 1,
