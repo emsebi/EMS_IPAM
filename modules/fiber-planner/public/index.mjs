@@ -1,5 +1,6 @@
 import {buildLayout,colors} from './engine.mjs';
 import {parseTubes,cableProfile} from './cable.mjs';
+import {createPlantUi} from './plant-ui.mjs';
 const HEX=['#1677e8','#ef8518','#239f53','#874c2a','#77838f','#ffffff','#e43838','#161616','#f2d53c','#9256cc','#ee8faf','#4fd6d6'];
 const FA=['آبی','نارنجی','سبز','قهوه‌ای','خاکستری','سفید','قرمز','مشکی','زرد','بنفش','صورتی','فیروزه‌ای'];
 export function createUi({state,page,request}){
@@ -157,7 +158,9 @@ export function createUi({state,page,request}){
   list=E('nav',{class:'fp-list','aria-label':L('Cables','کابل‌ها')});detail=E('section',{id:'fpDetails',class:'fp-detail'});
   const add=btn(L('New cable','کابل جدید'),()=>editor(),{id:'fpNew',disabled:true});
   root.append(E('h2',{text:L('Fiber Planner · Cables','طراحی فیبر · کابل‌ها')}),
-   E('p',{class:'fp-muted',text:L('Cable library · Maps, routes and connections are not available in this increment.','فهرست کابل‌ها · نقشه، مسیر و اتصال در این مرحله هنوز در دسترس نیست.')}),
+   E('nav',{class:'fp-toolbar','aria-label':L('Fiber sections','بخش‌های فیبر')},btn(L('Fibers','فیبرها'),openPage,{'aria-current':'page'}),
+    btn(L('Points','نقاط'),()=>plant.open('points',companyId),{'data-fp-tab':'points'}),btn(L('Routes','مسیرها'),()=>plant.open('routes',companyId),{'data-fp-tab':'routes'})),
+   E('p',{class:'fp-muted',text:L('Saved cables and physical routes · Maps and optical connections remain under development.','کابل‌ها و مسیرهای ثبت‌شده · نقشه و اتصال نوری هنوز در حال توسعه است.')}),
    E('form',{class:'fp-toolbar',onSubmit:e=>{e.preventDefault();refresh();}},company,search,E('button',{type:'submit',class:'btn',text:L('Search / refresh','جست‌وجو / بازخوانی')}),add),status,
    E('div',{class:'fp-workspace'},list,detail));
   company.addEventListener('change',()=>{companyId=company.value;search.value='';add.disabled=!canEdit||!companyId;refresh();});
@@ -167,5 +170,6 @@ export function createUi({state,page,request}){
    await refresh();
   }catch(e){if(ticket===sequence&&active())msg(e.message);}
  }
+ const plant=createPlantUi({state,page,request,E,btn,L,openCables:scope=>{companyId=scope;return openPage();}});
  return {openPage};
 }
