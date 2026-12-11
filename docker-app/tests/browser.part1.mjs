@@ -1803,8 +1803,9 @@ try {
     assert.ok((await tab.locator('#page').innerText()).includes('198.18.94.0/24'));
     await tab.goto('/#/company/' + directoryCompany.id);
     await Promise.all([tab.waitForEvent('load'), tab.locator('#languageSelect').selectOption('fa')]);
-    assert.equal(await tab.locator('#languageSelect').inputValue(), 'fa');
+    // The document load precedes the async language catalog and application bootstrap.
     await tab.locator('.company-scope-notice').waitFor();
+    assert.equal(await tab.locator('#languageSelect').inputValue(), 'fa');
     assert.ok((await tab.locator('.company-scope-notice').innerText()).includes('محدود به رنج‌های تخصیص‌یافته'));
     await tab.screenshot({ path: path.join(outputDir, 'panel-company-scope-fa.png'), fullPage: true });
     await api('/api/companies/' + directoryCompany.id, 'PUT', { name: 'Forbidden edit' }, 403, directoryViewer.request);
