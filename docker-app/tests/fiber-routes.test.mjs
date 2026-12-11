@@ -23,7 +23,7 @@ test('Shared point identity, reusable route transactions and scope protection',a
  let a,b,c,foreign,f1,f2,r1,r2;
  try{
   await migrateDatabase(pool);
-  await pool.query("INSERT INTO companies(id,name,parent_company_id) VALUES('fr-a','A',NULL),('fr-b','B','fr-a')");
+  await pool.query("INSERT INTO companies(id,name,parent_company_id) VALUES('fr-a','Route fixture A',NULL),('fr-b','Route fixture B','fr-a')");
   for(const u of [admin,reader,space,none])await pool.query('INSERT INTO users(id,username,password_hash,role) VALUES($1,$1,$2,$3)',[u.id,'fixture-only',u.role]);
   await pool.query("INSERT INTO user_company_access(user_id,company_id) VALUES('fr-reader','fr-a'),('fr-none','fr-a')");
   await pool.query("INSERT INTO address_spaces(id,company_id,name,cidr) VALUES('fr-space-a','fr-a','LAN','192.0.2.0/24')");
