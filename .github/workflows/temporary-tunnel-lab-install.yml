@@ -1,3 +1,4 @@
+# Retry the previously approved, unchanged cleanup after runner recovery.
 name: Retire standalone Tunnel Manager lab service
 on:
   push:
