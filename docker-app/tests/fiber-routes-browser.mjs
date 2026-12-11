@@ -18,6 +18,11 @@ try{
   const r=await client.fetch(path,{method,headers:{'X-EMS-CSRF':'1'},...(body?{data:body}:{})});assert.equal(r.status(),status,method+' '+path+' '+await r.text());return r.json();
  };
  const prefix='/api/fiber-planner',save=()=>page.locator('.fp-plant-dialog button[type=submit]');
+ // Plain point/route labels must use the card width, not the cable swatch column.
+ const compactList=async()=>assert.ok(await page.locator('[data-plant-id]').evaluateAll(nodes=>nodes.length>0&&nodes.every(node=>{
+  const range=document.createRange();range.selectNodeContents(node);
+  return range.getClientRects().length<=2&&node.getBoundingClientRect().height<=85;
+ })),'Short point/route labels must remain readable within two lines');
  const meta=item=>({code:item.code,name:item.name,notes:item.notes,revision:item.revision,allowRepeatedPoints:item.allowRepeatedPoints,steps:item.steps.map(s=>({id:s.id,pointId:s.pointId})),cableIds:item.cables.map(c=>c.id)});
  await page.goto('/');await page.locator('#loginUsername').fill('test-admin');await page.locator('#loginPassword').fill('Test-Password-01');await page.locator('#loginForm [type=submit]').click();
  const nav=page.locator('button.module-nav-link[data-module-id="fiber-planner"]');await nav.waitFor();
@@ -31,6 +36,7 @@ try{
  const a=await createPoint('P-A','manhole'),b=await createPoint('P-B','closure'),c=await createPoint('P-C','building');
  await page.locator('#fpPlantFilter').selectOption('closure');await page.locator('.fp-shell > form button[type=submit]').click();
  await page.waitForFunction(()=>document.querySelectorAll('[data-plant-id]').length===1);assert.match(await page.locator('[data-plant-id]').innerText(),/P-B/);
+ await compactList();
  const cables=[];for(const code of ['F-A','F-B'])cables.push((await api('POST',prefix+'/cables?companyId=test-co',{code,name:'Cable '+code,fiberType:'SM',routeColor:'#3157d5',notes:'',tubes:Array(8).fill(12)},201)).item);
  const cableBefore=await api('GET',prefix+'/cables?companyId=test-co');
  await page.locator('[data-fp-tab=routes]').click();await page.locator('#fpPlantCompany option[value="test-co"]').waitFor({state:'attached'});
@@ -50,10 +56,12 @@ try{
  assert.match(await page.locator('.fp-plant-dialog [role=alert]').innerText(),/intentional repeated/);assert.equal((await api('GET',prefix+'/routes?companyId=test-co')).items.length,0);
  await page.locator('#fpRouteSteps li').nth(2).getByRole('button',{name:'Remove P-B',exact:true}).click();
  for(const cable of cables)await page.locator('[data-add-cable="'+cable.id+'"]').click();
- assert.equal(await page.locator('[data-chosen-cable]').count(),2);await save().click();await page.locator('.fp-plant-dialog').waitFor({state:'detached'});
+ assert.equal(await page.locator('[data-chosen-cable]').count(),2);await page.locator('.fp-plant-dialog').evaluate(el=>{el.scrollTop=0;});
+ await page.screenshot({path:'../docs/test-results/fiber-routes-editor-en.png',fullPage:true});
+ await save().click();await page.locator('.fp-plant-dialog').waitFor({state:'detached'});
  await page.locator('#fpSavedSteps li').nth(2).waitFor();let route=(await api('GET',prefix+'/routes?companyId=test-co')).items[0];route=(await api('GET',prefix+'/routes/'+route.id)).item;
  assert.deepEqual(route.steps.map(s=>s.pointId),[b.id,a.id,c.id]);assert.equal(route.cables.length,2);
- await page.screenshot({path:'../docs/test-results/fiber-routes-en.png',fullPage:true});
+ await compactList();await page.screenshot({path:'../docs/test-results/fiber-routes-en.png',fullPage:true});
  // The same physical point is referenced by two routes and renamed once.
  await api('POST',prefix+'/routes?companyId=test-co',{code:'R-02',name:'Shared branch',notes:'',steps:[{pointId:b.id},{pointId:c.id}],cableIds:[],allowRepeatedPoints:false},201);
  await page.locator('[data-fp-tab=points]').click();await page.locator('[data-plant-id="'+b.id+'"]').click();await page.locator('#fpPlantEdit').click();
@@ -75,9 +83,9 @@ try{
  await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('fa')]);await nav.click();await page.locator('[data-fp-tab=routes]').click();
  await page.locator('#fpPlantCompany option[value="test-co"]').waitFor({state:'attached'});await page.locator('#fpPlantCompany').selectOption('test-co');await page.locator('[data-plant-id="'+route.id+'"]').click();
  await page.locator('#fpSavedSteps li').nth(2).waitFor();assert.match(await page.locator('#fpPlantDetails').innerText(),/نقاط مشترک به‌ترتیب/);
- await page.screenshot({path:'../docs/test-results/fiber-routes-fa.png',fullPage:true});
+ await compactList();await page.screenshot({path:'../docs/test-results/fiber-routes-fa.png',fullPage:true});
  await page.evaluate(()=>document.documentElement.setAttribute('data-theme','dark'));await page.setViewportSize({width:430,height:920});
- assert.ok(await page.locator('.fp-shell').evaluate(el=>el.scrollWidth<=el.clientWidth+1));await page.screenshot({path:'../docs/test-results/fiber-routes-fa-dark-mobile.png',fullPage:true});await page.setViewportSize({width:1360,height:1000});
+ assert.ok(await page.locator('.fp-shell').evaluate(el=>el.scrollWidth<=el.clientWidth+1));await compactList();await page.screenshot({path:'../docs/test-results/fiber-routes-fa-dark-mobile.png',fullPage:true});await page.setViewportSize({width:1360,height:1000});
  // Scope changes invalidate a delayed detail response, including names and cable references.
  const other=await api('POST','/api/companies',{name:'Private route company'},201);
  await page.reload();await nav.click();await page.locator('[data-fp-tab=routes]').click();await page.locator('#fpPlantCompany option[value="test-co"]').waitFor({state:'attached'});await page.locator('#fpPlantCompany').selectOption('test-co');

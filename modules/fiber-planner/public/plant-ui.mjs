@@ -17,7 +17,7 @@ export function createPlantUi({state,page,request,E,btn,L,openCables}){
   try{
    const data=await request(url(kind)+'?'+new URLSearchParams({companyId:scope,q:search.value,...(kind==='points'?{kind:type.value}:{})}));
    if(ticket!==sequence||owner!==root||!active()||scope!==companyId)return;
-   for(const item of data.items)list.append(btn(item.code+' · '+item.name,()=>select(item.id),{class:'fp-cable','data-plant-id':item.id}));
+   for(const item of data.items)list.append(btn(item.code+' · '+item.name,()=>select(item.id),{class:'fp-cable fp-plant-item','data-plant-id':item.id}));
    if(!data.items.length)list.append(E('p',{text:L('No matching records.','رکوردی با این مشخصات نیست.')}));
    message(data.hasMore?L('First 200 matches; narrow the search.','۲۰۰ نتیجهٔ اول؛ جست‌وجو را محدودتر کنید.'):L('Saved documentation; a shared location is not an optical connection.','اطلاعات ثبت‌شده؛ هم‌مکانی به معنی اتصال نوری نیست.'));
    return true;
