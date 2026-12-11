@@ -83,7 +83,51 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
   const controls=()=>{save.disabled=!canEdit||!dirty||saving;settings.disabled=remove.disabled=!canEdit||dirty||saving;restore.disabled=saving;};
   const changed=()=>{dirty=true;localStatus.textContent=L('Unsaved positions','موقعیت‌ها ذخیره نشده‌اند');controls();};
   detail.append(E('div',{class:'fp-toolbar'},E('h3',{text:item.code+' · '+item.name}),settings,remove),E('p',{class:'fp-notes',text:item.notes}));
-  plane.append(img,markers);viewport.append(plane);
+  // Route projection is a read-only presentation of ordered adjacent visits.
+  // Never connect across a missing placement or infer optical continuity.
+  const svgNS='http://www.w3.org/2000/svg',overlay=document.createElementNS(svgNS,'svg');
+  overlay.setAttribute('viewBox','0 0 '+item.background.width+' '+item.background.height);
+  overlay.setAttribute('aria-hidden','true');
+  Object.assign(overlay.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none'});
+  overlay.id='fpMapRouteOverlay';
+  const routeSearch=E('input',{id:'fpMapRouteSearch',type:'search',maxLength:120,placeholder:L('Route code or name','کد یا نام مسیر')}),
+   routePicker=E('select',{id:'fpMapRoutePicker','aria-label':L('Saved route','مسیر ذخیره‌شده')}),
+   routeStatus=E('p',{id:'fpMapRouteStatus',role:'status'});
+  let routes=[],route=null,routeTicket=0;
+  function drawRoute(){
+   overlay.replaceChildren();
+   if(!route){routeStatus.textContent='';return;}
+   const placed=new Map(draft.map(p=>[p.pointId,p]));
+   let count=0;
+   for(let i=1;i<route.steps.length;i++){
+    const a=placed.get(route.steps[i-1].pointId),b=placed.get(route.steps[i].pointId);
+    if(!a||!b)continue;
+    const line=document.createElementNS(svgNS,'line');
+    const color=route.cables.length===1&&/^#[0-9a-f]{6}$/i.test(route.cables[0].routeColor)?route.cables[0].routeColor:'#177bd1';
+    for(const [k,v] of Object.entries({x1:a.x*item.background.width,y1:a.y*item.background.height,x2:b.x*item.background.width,y2:b.y*item.background.height,stroke:color,'stroke-width':3,'stroke-linecap':'round','vector-effect':'non-scaling-stroke','data-route-segment':i}))line.setAttribute(k,String(v));
+    overlay.append(line);count++;
+   }
+   routeStatus.textContent=route.code+' · '+count+'/'+Math.max(0,route.steps.length-1)+' '+L('adjacent segments visible · documented route, not optical continuity','قطعهٔ متوالی قابل مشاهده · مسیر ثبت‌شده، نه اتصال نوری');
+  }
+  async function loadRoutes(){
+   const n=++routeTicket;route=null;drawRoute();routePicker.replaceChildren();routes=[];
+   try{
+    const data=await request('/api/fiber-planner/routes?'+new URLSearchParams({companyId:scope,q:routeSearch.value}));
+    if(n!==routeTicket||!owns())return;
+    routes=data.items;
+    routePicker.replaceChildren(E('option',{value:'',text:L('Choose a route','انتخاب مسیر')}),...routes.map(r=>E('option',{value:r.id,text:r.code+' · '+r.name})));
+    if(data.hasMore)routeStatus.textContent=L('First 200 routes; narrow search.','۲۰۰ مسیر اول؛ جست‌وجو را محدود کنید.');
+   }catch(e){if(n===routeTicket&&owns())routeStatus.textContent=e.message;}
+  }
+  routePicker.addEventListener('change',async()=>{
+   const n=++routeTicket,id=routePicker.value;route=null;drawRoute();
+   if(!routes.some(r=>r.id===id))return;
+   try{const data=await request('/api/fiber-planner/routes/'+id);
+    if(n!==routeTicket||!owns()||routePicker.value!==id||data.item.companyId!==scope)return;
+    route=data.item;drawRoute();
+   }catch(e){if(n===routeTicket&&owns())routeStatus.textContent=e.message;}
+  });
+  plane.append(img,overlay,markers);viewport.append(plane);
   let ready=false,pointer=null;
   const validCamera=camera?.mapId===item.id&&camera?.width===item.background.width&&camera?.height===item.background.height;
   if(!validCamera)camera=null;
@@ -92,6 +136,7 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
   function zoom(factor){if(!ready||!camera)return;const min=Math.min(viewport.clientWidth/item.background.width,viewport.clientHeight/item.background.height)/2,scale=Math.max(min,Math.min(min*16,camera.scale*factor));const x=viewport.clientWidth/2,y=viewport.clientHeight/2;camera.x=x-(x-camera.x)*scale/camera.scale;camera.y=y-(y-camera.y)*scale/camera.scale;camera.scale=scale;drawCamera();}
   const cancelPlace=btn(L('Cancel placing','لغو جای‌گذاری'),()=>{pending='';localStatus.textContent=dirty?L('Unsaved positions','موقعیت‌ها ذخیره نشده‌اند'):'';},{id:'fpCancelPlace'});
   detail.append(E('div',{class:'fp-toolbar'},btn('+',()=>zoom(1.25),{'aria-label':L('Zoom in','بزرگ‌نمایی'),id:'fpMapZoomIn'}),btn('−',()=>zoom(.8),{'aria-label':L('Zoom out','کوچک‌نمایی')}),btn(L('Fit image','نمایش کامل تصویر'),fit,{id:'fpMapFit'}),save,restore),
+   E('div',{class:'fp-toolbar'},routeSearch,btn(L('Find routes','جست‌وجوی مسیر'),loadRoutes,{id:'fpMapFindRoutes'}),routePicker),routeStatus,
    viewport,localStatus,E('p',{class:'fp-muted',text:L('Image-local positions. Drag empty space to pan; drag a selected point or use arrow keys to move it. Save explicitly.','موقعیت محلی تصویر؛ فضای خالی را برای جابه‌جایی نما بکشید. نقطه را بکشید یا با کلیدهای جهت جابه‌جا کنید؛ سپس ذخیره کنید.')}));
   function showInfo(){
    info.replaceChildren();const p=draft.find(p=>p.pointId===selected);if(!p){info.append(E('p',{text:L('Select a placed point.','یک نقطهٔ روی نقشه را انتخاب کنید.')}));return;}
@@ -104,7 +149,7 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
   function drawMarkers(){
    markers.replaceChildren(...draft.map(p=>btn(p.code,()=>{selected=p.pointId;drawMarkers();},{class:'fp-map-marker','data-map-point':p.pointId,'aria-pressed':String(selected===p.pointId),'aria-label':p.code+' · '+p.name,style:`left:${p.x*100}%;top:${p.y*100}%`,onKeyDown:e=>{
     if(!canEdit||saving||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();selected=p.pointId;p.x=Math.max(0,Math.min(1,p.x+(e.key==='ArrowRight'?.01:e.key==='ArrowLeft'?-.01:0)));p.y=Math.max(0,Math.min(1,p.y+(e.key==='ArrowDown'?.01:e.key==='ArrowUp'?-.01:0)));changed();drawMarkers();markers.querySelector(`[data-map-point="${p.pointId}"]`)?.focus();
-   }})));drawCamera();showInfo();
+   }})));drawCamera();drawRoute();showInfo();
   }
   let points=[],pointTicket=0;
   const pointSearch=E('input',{id:'fpMapPointSearch',type:'search',maxLength:120,placeholder:L('Existing point code or name','کد یا نام نقطهٔ موجود')}),picker=E('select',{id:'fpMapPointPicker','aria-label':L('Existing point','نقطهٔ موجود')}),pickStatus=E('p',{role:'status'});
@@ -120,6 +165,7 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
     if(owns()){pointSearch.value=p.code;await loadPoints();if(owns()){picker.value=p.id;beginPlace();}}
    }catch(e){if(dialog.isConnected)error.textContent=e.message;}finally{savePoint.disabled=false;}});dialog.showModal();
   }
+  loadRoutes();
   if(canEdit){detail.append(E('div',{class:'fp-toolbar'},pointSearch,btn(L('Find points','جست‌وجوی نقاط'),loadPoints,{id:'fpMapFindPoints'}),picker,btn(L('Place existing point','جای‌گذاری نقطهٔ موجود'),beginPlace,{id:'fpPlacePoint'}),btn(L('New shared point','نقطهٔ مشترک جدید'),newPoint,{id:'fpMapNewPoint'}),cancelPlace),pickStatus);loadPoints();}
   detail.append(info,E('p',{class:'fp-muted',text:L('Moving/removing a placement does not change shared points, routes or optical connections.','جابه‌جایی یا حذف جای‌گذاری، نقطهٔ مشترک، مسیرها یا اتصال نوری را تغییر نمی‌دهد.')}));
   viewport.addEventListener('pointerdown',e=>{
