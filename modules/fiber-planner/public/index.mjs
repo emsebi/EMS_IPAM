@@ -2,6 +2,7 @@ import {buildLayout,colors} from './engine.mjs';
 import {parseTubes,cableProfile} from './cable.mjs';
 import {createPlantUi} from './plant-ui.mjs';
 import {createMapsUi} from './maps-ui.mjs';
+import {cableOperation} from './cable-lifecycle-ui.mjs';
 const HEX=['#1677e8','#ef8518','#239f53','#874c2a','#77838f','#ffffff','#e43838','#161616','#f2d53c','#9256cc','#ee8faf','#4fd6d6'];
 const FA=['آبی','نارنجی','سبز','قهوه‌ای','خاکستری','سفید','قرمز','مشکی','زرد','بنفش','صورتی','فیروزه‌ای'];
 export function createUi({state,page,request}){
@@ -24,10 +25,19 @@ export function createUi({state,page,request}){
  const active=()=>state.currentModuleId==='fiber-planner'&&root?.isConnected;
  const msg=value=>{if(active())status.textContent=value;};
  const path=id=>'/api/fiber-planner/cables/'+encodeURIComponent(id);
+ function operation(item,copy){
+  if(!canEdit||!companyId)return;
+  const owner=root,scope=companyId,ticket=sequence,current=()=>active()&&root===owner&&companyId===scope&&sequence===ticket;
+  cableOperation({item,copy,root,E,btn,L,request,current,complete:async result=>{
+   if(!current())return;search.value='';const refreshed=await refresh();
+   if(refreshed&&active()&&root===owner&&companyId===scope){inspect(result);renderList();msg(result?L('Independent cable copy saved.','کپی مستقل کابل ذخیره شد.'):L('Cable deleted. Routes, points and maps are preserved.','کابل حذف شد؛ مسیرها، نقاط و نقشه‌ها محفوظ‌اند.'));}
+  }});
+ }
  function inspect(item,coreNumber=1){
   selected=item;detail.replaceChildren();if(!item)return;
   const layout=buildLayout({cableId:item.id,...item.profile});
-  detail.append(E('div',{class:'fp-toolbar'},E('h3',{text:item.code+' · '+item.name}),canEdit?btn(L('Edit details','ویرایش مشخصات'),()=>editor(item),{id:'fpEdit'}):null),
+  detail.append(E('div',{class:'fp-toolbar'},E('h3',{text:item.code+' · '+item.name}),canEdit?[
+   btn(L('Edit details','ویرایش مشخصات'),()=>editor(item),{id:'fpEdit'}),btn(L('Copy','کپی'),()=>operation(item,true),{id:'fpCopy'}),btn(L('Delete','حذف'),()=>operation(item,false),{id:'fpDelete',class:'btn danger'})]:null),
    E('p',{class:'fp-muted',text:L('Profile is fixed to preserve core identity. Connection state is not recorded yet.','پروفایل برای حفظ هویت کورها ثابت است. وضعیت اتصال هنوز ثبت نشده است.')}));
   const find=E('input',{id:'fpCoreNumber',type:'number',min:1,max:item.profile.total,value:coreNumber});
   const info=E('section',{id:'fpCoreInfo',class:'fp-core-info','aria-live':'polite'}),tree=E('div',{class:'fp-tubes'});

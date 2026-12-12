@@ -4,6 +4,7 @@ import {createPlantHandler} from './plant.mjs';
 import {createMapHandler} from './maps.mjs';
 import {createGeometryHandler} from './geometry.mjs';
 import {createSectionHandler} from './sections.mjs';
+import {createCableLifecycle} from './cable-lifecycle.mjs';
 const PREFIX='/api/fiber-planner/';
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
 const fields=`f.id::text,f.company_id AS "companyId",f.code,f.name,f.fiber_type AS "fiberType",f.route_color AS "routeColor",f.notes,f.profile,f.revision,f.updated_at AS "updatedAt"`;
@@ -12,6 +13,7 @@ const fields=`f.id::text,f.company_id AS "companyId",f.code,f.name,f.fiber_type 
 const scope=`c.deleted_at IS NULL AND ($1::boolean OR EXISTS
  (SELECT 1 FROM user_company_access a WHERE a.company_id=c.id AND a.user_id=$2))`;
 export function createModule({pool,json,readBody,requireAdmin,requireModuleAccess,audit}){
+ const lifecycle=createCableLifecycle({pool,json,readBody,audit},{scope,fields,fail});
  const sections=createSectionHandler({pool,json,readBody,audit},{scope,fail});
  const geometry=createGeometryHandler({pool,json,readBody,audit},{scope,fail});
  const maps=createMapHandler({pool,json,readBody,audit},{scope,fail});
@@ -20,6 +22,7 @@ export function createModule({pool,json,readBody,requireAdmin,requireModuleAcces
   await requireModuleAccess(user,'fiber-planner');
   const admin=user?.role==='admin',args=[admin,user?.id||''],method=req.method,path=url.pathname;
   if(method!=='GET')requireAdmin(user);
+  if(/^\/api\/fiber-planner\/cables\/[^/]+\/(copy|delete-preview)$/.test(path)||(method==='DELETE'&&/^\/api\/fiber-planner\/cables\/[^/]+$/.test(path)))return lifecycle(req,res,url,user,args);
   if(/^\/api\/fiber-planner\/routes\/[^/]+\/cable-sections$/.test(path))return sections(req,res,url,user,args);
   if(/^\/api\/fiber-planner\/maps\/[^/]+\/routes\/[^/]+\/geometry$/.test(path))return geometry(req,res,url,user,args);
   if(/^\/api\/fiber-planner\/maps(\/|$)/.test(path))return maps(req,res,url,user,args);
