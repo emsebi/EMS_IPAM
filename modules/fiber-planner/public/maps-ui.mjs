@@ -1,3 +1,4 @@
+import {cablesOnSegment} from './sections.mjs';
 import {pointKinds} from './plant.mjs';
 import {defaultView,cameraForView,viewForCamera,viewPreference} from './map-view.mjs';
 export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
@@ -94,12 +95,13 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
   const routeSearch=E('input',{id:'fpMapRouteSearch',type:'search',maxLength:120,placeholder:L('Route code or name','کد یا نام مسیر')}),
    routePicker=E('select',{id:'fpMapRoutePicker','aria-label':L('Saved route','مسیر ذخیره‌شده')}),
    routeStatus=E('p',{id:'fpMapRouteStatus',role:'status'});
-  let routes=[],route=null,routeTicket=0,geometry=null,geometryDraft=[],geometryEditing=false,geometryBusy=false,addingBend=false,chosenSegment='';
+  let routes=[],route=null,sections=null,routeTicket=0,geometry=null,geometryDraft=[],geometryEditing=false,geometryBusy=false,addingBend=false,chosenSegment='';
+  const cableLegend=E('div',{id:'fpMapCableLegend',class:'fp-muted'});
   const geometryTools=E('section',{id:'fpGeometryTools',class:'fp-core-info'});
   const segmentKey=(a,b)=>a.id+':'+b.id;
   const segmentsHere=()=>{const placed=new Set(draft.map(p=>p.pointId)),result=[];for(let i=1;i<(route?.steps.length||0);i++){const a=route.steps[i-1],b=route.steps[i];if(placed.has(a.pointId)&&placed.has(b.pointId))result.push({a,b,key:segmentKey(a,b),index:i});}return result;};
   function drawRoute(){
-   overlay.replaceChildren();
+   overlay.replaceChildren();cableLegend.replaceChildren();
    if(!route){routeStatus.textContent='';return;}
    const placed=new Map(draft.map(p=>[p.pointId,p]));
    let count=0;
@@ -108,12 +110,16 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
     if(!a||!b)continue;
     const pair=segmentKey(route.steps[i-1],route.steps[i]),saved=(geometryEditing?geometryDraft:geometry?.stale?[]:geometry?.segments||[]).find(s=>s.fromStepId+':'+s.toStepId===pair),bends=saved?.bends||[];
     const line=document.createElementNS(svgNS,bends.length?'polyline':'line');
-    const color=route.cables.length===1&&/^#[0-9a-f]{6}$/i.test(route.cables[0].routeColor)?route.cables[0].routeColor:'#177bd1';
+    const cables=cablesOnSegment(route,sections,{fromStepId:route.steps[i-1].id,toStepId:route.steps[i].id});
+    const color=cables.length===1&&/^#[0-9a-f]{6}$/i.test(cables[0].routeColor)?cables[0].routeColor:'#177bd1';
+    line.setAttribute('data-segment-cables',cables.map(c=>c.id).join(' '));
     for(const [k,v] of Object.entries({...(bends.length?{points:[a,...bends,b].map(p=>p.x*item.background.width+','+p.y*item.background.height).join(' '),fill:'none'}:{x1:a.x*item.background.width,y1:a.y*item.background.height,x2:b.x*item.background.width,y2:b.y*item.background.height}),stroke:color,'stroke-width':geometryEditing&&pair===chosenSegment?5:3,'stroke-linecap':'round','vector-effect':'non-scaling-stroke','data-route-segment':i}))line.setAttribute(k,String(v));
     if(geometryEditing){line.style.pointerEvents='stroke';line.addEventListener('pointerdown',e=>e.stopPropagation());line.addEventListener('click',()=>{chosenSegment=pair;addingBend=false;drawRoute();drawGeometryTools();});}
     overlay.append(line);count++;
     if(geometryEditing&&pair===chosenSegment)for(const [n,p] of bends.entries()){const dot=document.createElementNS(svgNS,'circle');for(const [k,v] of Object.entries({cx:p.x*item.background.width,cy:p.y*item.background.height,r:6/(camera?.scale||1),fill:color,stroke:'#fff','stroke-width':2,'vector-effect':'non-scaling-stroke','data-route-bend':n}))dot.setAttribute(k,String(v));overlay.append(dot);}
    }
+   cableLegend.replaceChildren(...segmentsHere().map(({a,b,index})=>{const cables=cablesOnSegment(route,sections,{fromStepId:a.id,toStepId:b.id});return E('p',{'data-section-legend':index,text:index+'. '+a.code+' → '+b.code+' · '+(cables.length?cables.map(c=>c.code).join(' / '):L('No cable assigned','کابلی تخصیص نیافته'))});}));
+   if(sections?.stale)cableLegend.prepend(E('p',{class:'fp-error',text:L('Route changed: partial cable assignments are hidden until reviewed in Routes.','مسیر تغییر کرده: تخصیص‌های جزئی کابل تا بازبینی در بخش مسیرها نمایش داده نمی‌شوند.')}));
    routeStatus.textContent=route.code+' · '+count+'/'+Math.max(0,route.steps.length-1)+' '+L('adjacent segments visible · documented route, not optical continuity','قطعهٔ متوالی قابل مشاهده · مسیر ثبت‌شده، نه اتصال نوری');
   }
   function discardGeometry(){
@@ -148,7 +154,7 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
    });geometryTools.append(rows);
   }
   async function loadRoutes(){
-   if(geometryBusy||!discardGeometry())return;const n=++routeTicket;route=null;geometry=null;geometryEditing=false;drawRoute();drawGeometryTools();routePicker.replaceChildren();routes=[];
+   if(geometryBusy||!discardGeometry())return;const n=++routeTicket;route=null;sections=null;geometry=null;geometryEditing=false;drawRoute();drawGeometryTools();routePicker.replaceChildren();routes=[];
    try{
     const data=await request('/api/fiber-planner/routes?'+new URLSearchParams({companyId:scope,q:routeSearch.value}));
     if(n!==routeTicket||!owns())return;
@@ -158,13 +164,15 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
    }catch(e){if(n===routeTicket&&owns())routeStatus.textContent=e.message;}
   }
   routePicker.addEventListener('change',async()=>{
-   if(geometryBusy||!discardGeometry()){routePicker.value=route?.id||'';return;}const n=++routeTicket,id=routePicker.value;route=null;geometry=null;geometryEditing=false;drawRoute();drawGeometryTools();
+   if(geometryBusy||!discardGeometry()){routePicker.value=route?.id||'';return;}const n=++routeTicket,id=routePicker.value;route=null;sections=null;geometry=null;geometryEditing=false;drawRoute();drawGeometryTools();
    if(!routes.some(r=>r.id===id))return;
    try{const data=await request('/api/fiber-planner/routes/'+id);
     if(n!==routeTicket||!owns()||routePicker.value!==id||data.item.companyId!==scope)return;
     const result=await request(api+'/'+item.id+'/routes/'+id+'/geometry');if(n!==routeTicket||!owns()||routePicker.value!==id)return;
     if(result.item.routeRevision!==data.item.revision)throw new Error(L('Route changed. Find and select it again.','مسیر تغییر کرده؛ دوباره آن را جست‌وجو و انتخاب کنید.'));
-    route=data.item;geometry=result.item;geometryDraft=structuredClone(geometry.segments);chosenSegment=segmentsHere()[0]?.key||'';drawRoute();drawGeometryTools();
+    const assigned=await request('/api/fiber-planner/routes/'+id+'/cable-sections');if(n!==routeTicket||!owns()||routePicker.value!==id)return;
+    if(assigned.item.routeRevision!==data.item.revision)throw new Error(L('Route changed. Find and select it again.','مسیر تغییر کرده؛ دوباره آن را جست‌وجو و انتخاب کنید.'));
+    route=data.item;sections=assigned.item;geometry=result.item;geometryDraft=structuredClone(geometry.segments);chosenSegment=segmentsHere()[0]?.key||'';drawRoute();drawGeometryTools();
    }catch(e){if(n===routeTicket&&owns())routeStatus.textContent=e.message;}
   });
   plane.append(img,overlay,markers);viewport.append(plane);
@@ -187,7 +195,7 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
   const fullscreenChanged=()=>{if(!owns()){document.removeEventListener('fullscreenchange',fullscreenChanged);return;}const full=document.fullscreenElement===stage;fullscreen.textContent=full?L('Exit full screen','خروج از تمام‌صفحه'):L('Full screen','تمام‌صفحه');fullscreen.setAttribute('aria-pressed',String(full));project();};
   document.addEventListener('fullscreenchange',fullscreenChanged);
   const cancelPlace=btn(L('Cancel placing','لغو جای‌گذاری'),()=>{pending='';localStatus.textContent=dirty?L('Unsaved positions','موقعیت‌ها ذخیره نشده‌اند'):'';},{id:'fpCancelPlace'});
-  stage.append(E('div',{class:'fp-toolbar'},btn('+',()=>zoom(1.25),{'aria-label':L('Zoom in','بزرگ‌نمایی'),id:'fpMapZoomIn'}),btn('−',()=>zoom(.8),{'aria-label':L('Zoom out','کوچک‌نمایی')}),btn(L('Fit image','نمایش کامل تصویر'),fit,{id:'fpMapFit'}),fullscreen,save,restore),E('div',{class:'fp-toolbar'},routeSearch,btn(L('Find routes','جست‌وجوی مسیر'),loadRoutes,{id:'fpMapFindRoutes'}),routePicker),routeStatus,viewport,geometryTools,localStatus,viewStatus);
+  stage.append(E('div',{class:'fp-toolbar'},btn('+',()=>zoom(1.25),{'aria-label':L('Zoom in','بزرگ‌نمایی'),id:'fpMapZoomIn'}),btn('−',()=>zoom(.8),{'aria-label':L('Zoom out','کوچک‌نمایی')}),btn(L('Fit image','نمایش کامل تصویر'),fit,{id:'fpMapFit'}),fullscreen,save,restore),E('div',{class:'fp-toolbar'},routeSearch,btn(L('Find routes','جست‌وجوی مسیر'),loadRoutes,{id:'fpMapFindRoutes'}),routePicker),routeStatus,viewport,cableLegend,geometryTools,localStatus,viewStatus);
   detail.append(stage,E('p',{class:'fp-muted',text:L('Image-local positions. Drag empty space to pan; drag a selected point or use arrow keys to move it. Save explicitly.','موقعیت محلی تصویر؛ فضای خالی را برای جابه‌جایی نما بکشید. نقطه را بکشید یا با کلیدهای جهت جابه‌جا کنید؛ سپس ذخیره کنید.')}));
   function showInfo(){
    info.replaceChildren();const p=draft.find(p=>p.pointId===selected);if(!p){info.append(E('p',{text:L('Select a placed point.','یک نقطهٔ روی نقشه را انتخاب کنید.')}));return;}

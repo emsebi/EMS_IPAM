@@ -56,6 +56,7 @@ export function createPlantHandler({pool,json,readBody,audit},{scope,fail}){
    if(method==='DELETE'){
     if(kind==='points'&&current.routes.length)throw fail('Point is still in use by a route',409);
     if(kind==='routes'&&current.cables.length)throw fail('Remove cable associations before deleting the route',409);
+    if(kind==='routes'&&(await db.query('SELECT 1 FROM fiber_planner_route_cable_sections WHERE route_id=$1',[key])).rowCount)throw fail('Remove cable section assignments before deleting the route',409);
     await db.query(`DELETE FROM ${table(kind)} WHERE id=$1`,[key]);return current;
    }
    if(kind==='points'){
@@ -67,6 +68,7 @@ export function createPlantHandler({pool,json,readBody,audit},{scope,fail}){
     const points=await db.query('SELECT id FROM fiber_planner_points WHERE company_id=$1 AND id=ANY($2::uuid[]) FOR KEY SHARE',[companyId,pointIds]);
     const cables=await db.query('SELECT id FROM fiber_planner_cables WHERE company_id=$1 AND id=ANY($2::uuid[]) FOR KEY SHARE',[companyId,cableIds]);
     if(points.rowCount!==pointIds.length||cables.rowCount!==cableIds.length)throw fail('Point or cable not found in this company',404);
+    if(id&&(await db.query('SELECT 1 FROM fiber_planner_route_cable_sections WHERE route_id=$1 AND cable_id=ANY($2::uuid[])',[key,cableIds])).rowCount)throw fail('Cable has section assignments; remove them before assigning the whole route',409);
     const old=new Map((current?.steps||[]).map(s=>[s.id,s.pointId]));
     for(const s of data.steps)if(s.id&&old.get(s.id)!==s.pointId)throw fail('Route step identity changed; reload the route',409);
     const steps=data.steps.map(s=>({...s,id:s.id||randomUUID()}));

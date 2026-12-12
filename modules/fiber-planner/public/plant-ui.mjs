@@ -1,6 +1,8 @@
 import {pointKinds,pointStatuses,pointInput,routeInput} from './plant.mjs';
+import {createSectionUi} from './sections-ui.mjs';
 const faKinds=['منهول','مفصل','ODC','ODF','رک','ساختمان','نقطهٔ مسیر','تیر','داکت','ذخیرهٔ کابل','انتهای مسیر','اسپلیتر','سایر'];
 export function createPlantUi({state,page,request,E,btn,L,openCables,openMaps}){
+ const sections=createSectionUi({E,btn,L,request});
  let root,kind='points',companyId='',canEdit=false,sequence=0,list,detail,status,search,type,add;
  const name=k=>k==='points'?L('Points','نقاط'):L('Routes','مسیرها');
  const pointName=k=>L(k,faKinds[pointKinds.indexOf(k)]||k);
@@ -45,6 +47,7 @@ export function createPlantUi({state,page,request,E,btn,L,openCables,openMaps}){
     detail.append(E('p',{class:'fp-muted',text:L('Route order and cable references do not create splices, span continuity or a live path.','ترتیب مسیر و ارجاع کابل، اتصال مفصل، پیوستگی کور یا مسیر زنده ایجاد نمی‌کند.')}));
    }
    detail.append(E('p',{class:'fp-notes',text:item.notes||L('No notes','بدون یادداشت')}));
+   if(k==='routes'){const sectionHost=E('section',{id:'fpCableSections'});detail.append(sectionHost);await sections.mount(sectionHost,item,canEdit,()=>ticket===sequence&&owner===root&&active()&&scope===companyId);}
   }catch(e){if(ticket===sequence&&owner===root&&active())message(e.message);}
  }
  function dialogForm(title){

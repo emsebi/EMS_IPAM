@@ -1,3 +1,11 @@
+## Cable assignments on selected route sections (0.5.0-lab.7)
+
+Routes → select a saved route → Edit cable sections. Choose existing cables and adjacent route visits; multiple cables may occupy the same section. Visit numbers distinguish repeated points. Save/Cancel and search use real API data. Map projection lists cable codes per visible section and uses a unique cable's route color only on its assigned sections. Whole-route associations remain separately visible and cannot be silently replaced by partial ones.
+
+Module-owned migration 005 adds independent section revisions and company-bound cable references. PUT `/api/fiber-planner/routes/:id/cable-sections` checks route/section revisions, adjacent occurrence IDs, scope and whole-route conflicts before an atomic replacement. Editing route order retains old assignment evidence but makes it stale; map projection excludes it until explicit review/save. Used routes cannot be deleted until assignments are removed. No cable/profile/core, map placement, geometry or optical graph is changed by section assignment. No live connectivity is inferred. Read uses explicit Company + module access; writes remain admin-only pending assignable Edit/physical Space implementation.
+
+Targeted database and browser tests cover persistence, repeated visits, shared occupancy, partial failure rollback, stale writes/reorder, permissions, bilingual/dark layouts and delayed responses. PostgreSQL CI adds competing writers. Version is internal development; FP01–FP11, optical spans/splices/panels/trace, full design parity and installed VM acceptance remain open. No RADIUS or installed-service change.
+
 ## Independent image-route geometry (0.4.0-lab.6)
 
 Select a saved route on a map, then Edit geometry. Pick an adjacent route section or click its line, add bends by clicking the image, edit percentage coordinates, move bends up/down or remove them, and explicitly Save or Cancel. Endpoints follow canonical point placements; intermediate bends belong only to that route on that map. The same route may have different image-local geometry on another map. Pan/zoom/fullscreen and shared cable/core identities remain independent.
