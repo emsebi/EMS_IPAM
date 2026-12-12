@@ -1,0 +1,41 @@
+name: Fiber installed compatibility
+on:
+  push:
+    branches: [ops/fiber-main-activation-20261212]
+    paths: [.github/workflows/fiber-installed-compatibility.yml]
+permissions:
+  contents: read
+concurrency:
+  group: ems-ipam-lab-deploy
+  cancel-in-progress: false
+jobs:
+  inspect:
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read installed runtime and mounts without changing services
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,subprocess,pathlib,hashlib
+          def run(*a): return subprocess.check_output(a,text=True)
+          names=['ems-ipam-app-1','ems-ipam-db-1','ems-ipam-radius_ops-1']
+          for name in names:
+            d=json.loads(run('docker','inspect',name))[0]
+            print(json.dumps({'name':name,'id':d['Id'],'image':d['Image'],'status':d['State']['Status'],'started':d['State']['StartedAt'],'health':d['State'].get('Health',{}).get('Status'),'mounts':[{k:m.get(k) for k in ['Type','Source','Destination','RW','Propagation']} for m in d['Mounts']],'compose':{k:v for k,v in d['Config'].get('Labels',{}).items() if k.startswith('com.docker.compose.')},'environment_names':[e.split('=',1)[0] for e in d['Config'].get('Env',[])]}))
+          js=r"""
+          const fs=require('fs'),crypto=require('crypto'),path=require('path');
+          const root=process.env.EMS_MODULES_DIR||'/modules';
+          const hash=p=>crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex');
+          const source={};for(const p of ['main.mjs','db.mjs','migrations.mjs','schema.sql','auth.mjs'])if(fs.existsSync('/app/server/'+p))source[p]=hash('/app/server/'+p);
+          const modules=fs.readdirSync(root,{withFileTypes:true}).filter(x=>x.isDirectory()&&!x.name.startsWith('_')).map(x=>{const dir=path.join(root,x.name),mf=path.join(dir,'module.json');if(!fs.existsSync(mf))return null;const m=JSON.parse(fs.readFileSync(mf));const backend=m.backend&&path.join(dir,m.backend);return {id:m.id,version:m.version,enabled:m.enabled,backend:m.backend,backendHash:backend&&fs.existsSync(backend)?hash(backend):null,migrations:fs.existsSync(dir+'/migrations')?fs.readdirSync(dir+'/migrations'):[]};}).filter(Boolean);
+          const main=fs.readFileSync('/app/server/main.mjs','utf8');
+          console.log(JSON.stringify({runtime:source,modules,mainStartup:main.slice(main.indexOf('installedModules = await'),main.indexOf('function json(')),backendStartup:main.slice(main.indexOf('for (const module of [...installedModules])'),main.indexOf('const server =')),dbStartup:fs.readFileSync('/app/server/db.mjs','utf8').slice(0,9000)}));
+          """
+          print(run('docker','exec','ems-ipam-app-1','node','-e',js))
+          for p in pathlib.Path('docker-app/server').glob('*'):
+            if p.name in ['main.mjs','db.mjs','migrations.mjs','schema.sql','auth.mjs']:print('candidate',p.name,hashlib.sha256(p.read_bytes()).hexdigest())
+          print(run('docker','exec','ems-ipam-app-1','node','-e',"fetch('http://127.0.0.1:8080/health').then(async r=>console.log(JSON.stringify({status:r.status,health:await r.json()})))"))
+          PY
