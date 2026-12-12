@@ -193,12 +193,15 @@ class Activation:
         tag = 'ems-fiber-check-' + uuid.uuid4().hex[:12]
         db, app, network = tag + '-db', tag + '-app', tag + '-net'
         self.state['checks'] = []
-        check = lambda label: self.state['checks'].append(label)
+        def check(label):
+            self.state['checks'].append(label)
+            print('PASS '+label, flush=True)
         password = uuid.uuid4().hex
-        db_env = self.directory / 'clone-db.env'
-        db_env.write_text('POSTGRES_DB=ems_fiber_test\nPOSTGRES_USER=ems_fiber_test\nPOSTGRES_PASSWORD=' + password + '\n')
         env = dict(x.split('=', 1) for x in original['Config']['Env'])
-        env.update(PGHOST=db, PGPORT='5432', PGUSER='ems_fiber_test', PGPASSWORD=password, PGDATABASE='ems_fiber_test', EMS_MODULES_DIR='/modules', BACKUP_DIR='/backups', PORT='8080')
+        db_user, db_name = env['PGUSER'], env['PGDATABASE']
+        db_env = self.directory / 'clone-db.env'
+        db_env.write_text('POSTGRES_DB='+db_name+'\nPOSTGRES_USER='+db_user+'\nPOSTGRES_PASSWORD=' + password + '\n')
+        env.update(PGHOST=db, PGPORT='5432', PGPASSWORD=password, EMS_MODULES_DIR='/modules', BACKUP_DIR='/backups', PORT='8080')
         env.pop('DATABASE_URL', None)
         require(all('\n' not in v and '\r' not in v for v in env.values()), 'Unsupported environment value')
         app_env = self.directory / 'clone-app.env'
@@ -213,11 +216,11 @@ class Activation:
             command('docker', 'run', '-d', '--name', db, '--label', 'ems.fiber-check='+tag, '--network', network,
                     '--env-file', str(db_env), '--tmpfs', '/var/lib/postgresql/data:rw', inspect(DB)['Image'])
             for _ in range(45):
-                p = subprocess.run(['docker', 'exec', db, 'pg_isready', '-U', 'ems_fiber_test'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                p = subprocess.run(['docker', 'exec', db, 'pg_isready', '-U', db_user], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 if p.returncode == 0:
                     break
                 time.sleep(1)
-            command('docker', 'exec', '-i', db, 'pg_restore', '--exit-on-error', '--no-owner', '--no-acl', '-U', 'ems_fiber_test', '-d', 'ems_fiber_test', data=dump, timeout=180)
+            command('docker', 'exec', '-i', db, 'pg_restore', '--exit-on-error', '--no-owner', '--no-acl', '-U', db_user, '-d', db_name, data=dump, timeout=180)
             check('private-backup-restored-on-VM')
             require(schema(db) == self.state['schema'], 'Backup schema restore mismatch')
             command('docker', 'run', '-d', '--name', app, '--label', 'ems.fiber-check='+tag, '--network', network,
