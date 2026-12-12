@@ -11,6 +11,21 @@ spec.loader.exec_module(m)
 
 
 class ActivationGuardTests(unittest.TestCase):
+    def test_schema_diagnostics_do_not_publish_sql_values_or_comments(self):
+        before=b"-- Name: t; Type: TABLE; Schema: public; Owner: old\nCREATE TABLE t(id integer);\n\\restrict abc\n"
+        after=b"-- Name: t; Type: TABLE; Schema: public; Owner: new\nCREATE TABLE t(id text DEFAULT 'private-value');\n-- private-comment\n\\restrict def\n"
+        report=m.schema_difference(before, after)
+        self.assertEqual(report['changed_lines'], 3)
+        self.assertFalse(report['truncated'])
+        self.assertNotIn('private', str(report))
+        self.assertNotIn('Owner:', str(report))
+        self.assertIn('+SQL CREATE (redacted)', report['changes'])
+
+    def test_schema_diagnostics_do_not_confuse_dump_guards_with_ddl(self):
+        before=b"\\restrict abc\n-- Name: t; Type: TABLE; Schema: public; Owner: old\nCREATE TABLE t(id integer);\n\\unrestrict abc\n"
+        after=before.replace(b'old', b'new').replace(b'abc', b'xyz')
+        self.assertEqual(m.schema_difference(before, after)['changed_lines'], 0)
+
     def adapter(self):
         a = m.Activation('123')
         a.state = {'tree': {'radius': 'original'}, 'candidate_tree': 'reviewed',

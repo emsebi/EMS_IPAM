@@ -7,6 +7,7 @@ that exact evidence and unchanged installed identity/data. Backups and inspect
 files stay on the VM. Only redacted reports may leave it.
 """
 import argparse
+import difflib
 import hashlib
 import json
 import os
@@ -26,7 +27,7 @@ DB = 'ems-ipam-db-1'
 PROTECTED = (DB, 'ems-ipam-radius_ops-1')
 ROOT = Path('/home/emsrunner/ems-ipam-lab/fiber-activation')
 MODULE = 'fiber-planner'
-SOURCE_SHA = 'f3702689642e680c1da383b750c84124c5b4c5d0'
+SOURCE_SHA = '0d210502bb276867f4341648a29fc6ffb46c0ad5'
 CODE = Path(__file__).resolve().parents[1]
 
 
@@ -130,10 +131,38 @@ def schema_fingerprint(raw, portable=False):
     return hashlib.sha256(b'\n\n'.join(sorted(x for x in blocks if x))).hexdigest()
 
 
-def schema(db, portable=False):
-    raw = command('docker', 'exec', db, 'sh', '-c',
+def schema_dump(db):
+    return command('docker', 'exec', db, 'sh', '-c',
                   'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --schema-only --no-owner --no-acl --exclude-table="fiber_planner_*"')
-    return schema_fingerprint(raw, portable)
+
+
+def schema(db, portable=False):
+    return schema_fingerprint(schema_dump(db), portable)
+
+
+def schema_difference(before, after):
+    """Public diagnostics describe structure, never SQL literals or row data."""
+    def safe(line):
+        if line.startswith('-- Name: '):
+            name = line.split('; Owner: ', 1)[0]
+            if re.fullmatch(r'[-;: A-Za-z0-9_]+', name):
+                return name
+        if not line.strip():
+            return 'blank'
+        if line.startswith('--'):
+            return 'dump comment'
+        if line.startswith('\\'):
+            return 'psql dump guard'
+        token = re.match(r'[A-Z]+\b', line.lstrip())
+        return 'SQL ' + (token.group() if token else 'body') + ' (redacted)'
+    def lines(raw):
+        return [x.split('; Owner: ', 1)[0] if x.startswith('-- Name: ') else x
+                for x in raw.decode().splitlines() if not x.startswith(('\\restrict ', '\\unrestrict '))]
+    delta = list(difflib.unified_diff(lines(before), lines(after), n=0))
+    changed = [x for x in delta if x[:1] in ('+', '-') and not x.startswith(('+++', '---'))]
+    return {'changed_lines': len(changed), 'changes': [x[0]+safe(x[1:]) for x in changed[:80]],
+            'truncated': len(changed)>80, 'before_sha256': hashlib.sha256(before).hexdigest(),
+            'after_sha256': hashlib.sha256(after).hexdigest()}
 
 
 def wait_health(app, modules):
@@ -185,6 +214,7 @@ class Activation:
         self.state = {'source': SOURCE_SHA, 'image': obj['Image'], 'config': configuration(obj),
                       'protected': identity(), 'source_dir': mounts[0]['Source'], 'tree': node(APP, TREE_JS),
                       'data': node(APP, SNAPSHOT_JS), 'schema': schema(DB), 'portable_schema': schema(DB, portable=True), 'rehearsed': False}
+        (self.directory / 'schema-before-private.sql').write_bytes(schema_dump(DB))
         require(MODULE not in self.state['tree'], 'Fiber is already installed; explicit upgrade review required')
         require(not self.state['data']['pendingExisting'], 'Installed modules have pending or changed migrations')
         health = node(APP, "fetch('http://127.0.0.1:8080/health').then(r=>r.json()).then(x=>console.log(JSON.stringify(x)))")
@@ -238,7 +268,11 @@ class Activation:
                 time.sleep(1)
             command('docker', 'exec', '-i', db, 'pg_restore', '--exit-on-error', '--no-owner', '--no-acl', '-U', db_user, '-d', db_name, data=dump, timeout=180)
             check('private-backup-restored-on-VM')
-            require(schema(db, portable=True) == self.state['portable_schema'], 'Backup schema restore mismatch')
+            restored_schema = schema_dump(db)
+            if schema_fingerprint(restored_schema, True) != self.state['portable_schema']:
+                (self.directory / 'schema-restored-private.sql').write_bytes(restored_schema)
+                print(json.dumps({'schema_difference': schema_difference((self.directory / 'schema-before-private.sql').read_bytes(), restored_schema)}), flush=True)
+                raise RuntimeError('Backup schema restore mismatch; private structural evidence retained')
             command('docker', 'run', '-d', '--name', app, '--label', 'ems.fiber-check='+tag, '--network', network,
                     '--env-file', str(app_env), '--read-only', '--tmpfs', '/tmp:rw,size=64m,mode=1777',
                     '--cap-drop', 'ALL', '--cap-add', 'NET_RAW', '--security-opt', 'no-new-privileges:true',
