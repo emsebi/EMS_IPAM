@@ -19,7 +19,7 @@ test('Cable copy and guarded deletion preserve references and independent identi
  const call=(method,path,body,user=admin)=>module.handle({method,body},{},new URL('http://fixture/api/fiber-planner'+path),user);
  const path=c=>'/cables/'+c.id,copy=(c,code)=>({revision:c.revision,code,name:'Copy '+code});
  const snapshot=async()=>Object.fromEntries(await Promise.all(['fiber_planner_cables','fiber_planner_routes','fiber_planner_route_steps','fiber_planner_route_cables','fiber_planner_route_cable_sections'].map(async table=>[table,(await pool.query('SELECT * FROM '+table+' ORDER BY 1')).rows])));
- let source,cloned,foreign,whole,partial,routeMeta;
+ let source,cloned,foreign,whole,partial,routeMeta,seeded=false;
  try{
   await migrateDatabase(pool);
   await pool.query("INSERT INTO companies(id,name,parent_company_id) VALUES('fl-a','Lifecycle A',NULL),('fl-b','Private B','fl-a')");
@@ -29,6 +29,7 @@ test('Cable copy and guarded deletion preserve references and independent identi
   await pool.query("INSERT INTO user_space_access(user_id,space_id) VALUES('fl-space','fl-space-a')");
   await pool.query("INSERT INTO user_module_access(user_id,module_id) VALUES('fl-reader','fiber-planner'),('fl-space','fiber-planner')");
   assert.deepEqual((await migrateModuleSchemas(pool,[{id:'fiber-planner',dir:fileURLToPath(new URL('../../modules/fiber-planner',import.meta.url))}])).failed,[]);
+  seeded=true;
   source=(await call('POST','/cables?companyId=fl-a',cable('SOURCE'))).item;
   foreign=(await call('POST','/cables?companyId=fl-b',cable('SOURCE'))).item;
   const points=[];for(const code of ['A','B'])points.push((await call('POST','/points?companyId=fl-a',{code,name:code,kind:'manhole',status:'planned',location:'Synthetic',notes:''})).item);
@@ -111,5 +112,18 @@ test('Cable copy and guarded deletion preserve references and independent identi
     assert.equal((await call('GET',path(target)+'/delete-preview')).canDelete,false);
    }finally{await client.query('ROLLBACK');client.release();}
   });
- }finally{await pool.end();}
+ }finally{
+  try{
+   // The CI files share one PostgreSQL database. Remove only this fixture's
+   // records, so later suites see their own company counts regardless of order.
+   if(seeded){
+    const ids=['fl-a','fl-b'];
+    for(const table of ['fiber_planner_route_cable_sections','fiber_planner_route_section_versions','fiber_planner_route_cables','fiber_planner_route_steps','fiber_planner_routes','fiber_planner_points','fiber_planner_cables'])await pool.query('DELETE FROM '+table+' WHERE company_id=ANY($1::text[])',[ids]);
+    await pool.query('DELETE FROM users WHERE id=ANY($1::text[])',[[admin.id,reader.id,space.id,none.id]]);
+    await pool.query('DELETE FROM address_spaces WHERE company_id=ANY($1::text[])',[ids]);
+    await pool.query('DELETE FROM routing_domains WHERE company_id=ANY($1::text[])',[ids]);
+    await pool.query('DELETE FROM companies WHERE id=ANY($1::text[])',[ids]);
+   }
+  }finally{await pool.end();}
+ }
 });
