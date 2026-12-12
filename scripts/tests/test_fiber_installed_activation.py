@@ -17,6 +17,13 @@ class ActivationGuardTests(unittest.TestCase):
                    'modules': ['radius'], 'config': 'config'}
         return a
 
+    def test_portable_schema_ignores_restore_owner_metadata_not_ddl(self):
+        before = b"-- PostgreSQL database dump\n\\restrict abc\n-- Name: t; Type: TABLE; Schema: public; Owner: old\n--\nCREATE TABLE t (id integer);\n\\unrestrict abc\n"
+        restored = before.replace(b"Owner: old", b"Owner: new").replace(b"abc", b"xyz")
+        self.assertNotEqual(m.schema_fingerprint(before), m.schema_fingerprint(restored))
+        self.assertEqual(m.schema_fingerprint(before, True), m.schema_fingerprint(restored, True))
+        self.assertNotEqual(m.schema_fingerprint(before, True), m.schema_fingerprint(restored.replace(b"integer", b"text"), True))
+
     def test_preparation_path_cannot_escape_private_root(self):
         for value in ('../other', '/tmp/other', '', 'a123'):
             with self.assertRaises(RuntimeError):
