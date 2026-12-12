@@ -1,3 +1,4 @@
+import {isNetworkCable} from './cable.mjs';
 export function cableOperation({item,copy,root,E,btn,L,request,current,complete}){
  const path='/api/fiber-planner/cables/'+encodeURIComponent(item.id),dialog=E('dialog',{class:'fp-dialog',id:'fpCableOperation'}),form=E('form');
  const error=E('p',{role:'alert',class:'fp-error'}),status=E('p',{role:'status'}),references=E('ul',{id:'fpDeleteReferences'});
@@ -20,7 +21,7 @@ export function cableOperation({item,copy,root,E,btn,L,request,current,complete}
  const code=E('input',{id:'fpCopyCode',required:'',maxLength:64,value:''}),name=E('input',{id:'fpCopyName',required:'',maxLength:120,value:item.name});
  form.append(E('h3',{id:'fpOperationTitle',text:copy?L('Copy cable','کپی کابل'):L('Delete cable','حذف کابل')}),
   E('strong',{text:item.code+' · '+item.name}),
-  E('p',{text:item.fiberType+' · '+item.profile.total+' '+L('cores','کور')+' · '+item.profile.tubes.length+' '+L('tubes','تیوب')}));
+  E('p',{text:isNetworkCable(item.fiberType)?item.fiberType:item.fiberType+' · '+item.profile.total+' '+L('cores','کور')+' · '+item.profile.tubes.length+' '+L('tubes','تیوب')}));
  dialog.setAttribute('aria-labelledby','fpOperationTitle');
  if(copy)form.append(E('p',{text:L('The new cable keeps this profile, manufacturer markings, fiber type, drawing color and notes. It gets new cable/core IDs in the same company. Routes, sections and connections are not copied.',
   'کابل جدید پروفایل، نشانه‌های سازنده، نوع فیبر، رنگ ترسیم و یادداشت‌ها را حفظ می‌کند. شناسه‌های کابل و کورها در همین شرکت مستقل‌اند. مسیرها، قطعات و اتصال‌ها کپی نمی‌شوند.')}),

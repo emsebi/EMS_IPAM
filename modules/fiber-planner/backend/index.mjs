@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {metadata,cableProfile} from '../public/cable.mjs';
+import {metadata,cableProfile,isNetworkCable} from '../public/cable.mjs';
 import {createPlantHandler} from './plant.mjs';
 import {createMapHandler} from './maps.mjs';
 import {createGeometryHandler} from './geometry.mjs';
@@ -62,6 +62,7 @@ export function createModule({pool,json,readBody,requireAdmin,requireModuleAcces
    if(method==='GET')return json(res,200,{item:current,canEdit:admin});
    if(method==='PUT'){
     const body=await readBody(req),m=metadata(body);
+    if(isNetworkCable(current.fiberType)!==isNetworkCable(m.fiberType))throw fail('Cable medium cannot be changed',409);
     if(Object.keys(body).some(k=>!['code','name','notes','fiberType','routeColor','revision'].includes(k)))throw fail('Company and core profile are immutable',409);
     if(!Number.isSafeInteger(body.revision)||body.revision<1)throw fail('Revision is required');
     let rows;

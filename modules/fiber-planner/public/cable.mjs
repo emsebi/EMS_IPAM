@@ -1,5 +1,7 @@
 import {buildLayout} from './engine.mjs';
 export const MAX_CORES=10000;
+export const NETWORK_TYPES=['Cat5e','Cat6','Cat6A','Cat7','Cat8','Copper (other)'];
+export const isNetworkCable=type=>NETWORK_TYPES.includes(type);
 const fail=message=>{throw Object.assign(new Error(message),{status:400});};
 function text(value,name,max,required=true){
  if(typeof value!=='string'||value.trim().length>max||(required&&!value.trim())||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(value))fail('Invalid '+name);
@@ -8,7 +10,7 @@ function text(value,name,max,required=true){
 export function metadata(body){
  if(!body||typeof body!=='object'||Array.isArray(body))fail('Invalid cable');
  const code=text(body.code,'code',64),name=text(body.name,'name',120),notes=text(body.notes??'','notes',4000,false);
- if(!['SM','MM'].includes(body.fiberType))fail('Invalid fiber type');
+ if(!['SM','MM',...NETWORK_TYPES].includes(body.fiberType))fail('Invalid fiber type');
  if(typeof body.routeColor!=='string'||!/^#[0-9a-f]{6}$/i.test(body.routeColor))fail('Invalid route color');
  return {code,name,notes,fiberType:body.fiberType,routeColor:body.routeColor.toLowerCase()};
 }
@@ -17,6 +19,10 @@ function markers(value,groups){
  return value.map(v=>({default:text(v?.default,'group marking',80),black:text(v?.black,'black fiber marking',80)}));
 }
 export function cableProfile(body){
+ if(isNetworkCable(body?.fiberType)){
+  if(['tubes','tubeMarkers','coreMarkers','profile'].some(k=>Object.hasOwn(body,k)))fail('Network cables do not have a fiber core profile');
+  return {media:'copper'};
+ }
  const tubes=body?.tubes;
  if(!Array.isArray(tubes)||!tubes.length||tubes.length>MAX_CORES||tubes.some(n=>!Number.isSafeInteger(n)||n<1||n>MAX_CORES))fail('Invalid tube counts');
  const total=tubes.reduce((a,b)=>a+b,0);

@@ -77,6 +77,23 @@ test('Fiber cable persistence, scopes, immutable identity and stale-write reject
    assert.deepEqual((await pool.query('SELECT * FROM fiber_planner_cables ORDER BY id')).rows,before);
    assert.equal(audit.length,3);assert.equal(audit[0][4].companyId,'fp-a');
   });
+  await t.test('network cable is stored without fiber cores and can share physical routes',async()=>{
+   const body={code:'LAN-01',name:'Office LAN',fiberType:'Cat6',routeColor:'#e67e22',notes:'Rack to outlet'};
+   const created=(await call('POST','/cables?companyId=fp-a',body)).item;
+   assert.deepEqual(created.profile,{media:'copper'});
+   assert.equal((await call('GET','/cables/'+created.id,null,reader)).item.fiberType,'Cat6');
+   await assert.rejects(call('POST','/cables?companyId=fp-a',{...body,code:'LAN-02',tubes:[8]}),{status:400});
+   await assert.rejects(call('PUT','/cables/'+created.id,{...body,revision:1,fiberType:'SM'}),{status:409});
+   const copy=(await call('POST','/cables/'+created.id+'/copy',{revision:1,code:'LAN-02',name:'Copy LAN'})).item;
+   assert.deepEqual(copy.profile,{media:'copper'});
+   assert.notEqual(copy.id,created.id);
+   const p1=(await call('POST','/points?companyId=fp-a',{code:'P-LAN-1',name:'Rack',kind:'rack',status:'unknown',location:'Room A',notes:''})).item;
+   const p2=(await call('POST','/points?companyId=fp-a',{code:'P-LAN-2',name:'Office',kind:'endpoint',status:'unknown',location:'Room B',notes:''})).item;
+   const route=(await call('POST','/routes?companyId=fp-a',{code:'LAN-R',name:'Shared corridor',notes:'',allowRepeatedPoints:false,steps:[{pointId:p1.id},{pointId:p2.id}],cableIds:[first.id,created.id]})).item;
+   assert.equal(route.cables.length,2);
+   assert.ok(route.cables.some(c=>c.id===created.id));
+   assert.equal((await call('GET','/cables/'+created.id+'/delete-preview',null,reader)).references[0].id,route.id);
+  });
   await t.test('module re-creation reads persisted profiles, literal search and active scope',async()=>{
    module=createModule(ctx);const read=(await call('GET','/cables/'+first.id,null,reader)).item;
    assert.equal(read.revision,2);assert.equal(read.profile.total,96);

@@ -1,5 +1,5 @@
 import {buildLayout,colors} from './engine.mjs';
-import {parseTubes,cableProfile} from './cable.mjs';
+import {parseTubes,cableProfile,isNetworkCable,NETWORK_TYPES} from './cable.mjs';
 import {createPlantUi} from './plant-ui.mjs';
 import {createMapsUi} from './maps-ui.mjs';
 import {cableOperation} from './cable-lifecycle-ui.mjs';
@@ -35,10 +35,21 @@ export function createUi({state,page,request}){
  }
  function inspect(item,coreNumber=1){
   selected=item;detail.replaceChildren();if(!item)return;
-  const layout=buildLayout({cableId:item.id,...item.profile});
+  const network=isNetworkCable(item.fiberType);
   detail.append(E('div',{class:'fp-toolbar'},E('h3',{text:item.code+' · '+item.name}),canEdit?[
    btn(L('Edit details','ویرایش مشخصات'),()=>editor(item),{id:'fpEdit'}),btn(L('Copy','کپی'),()=>operation(item,true),{id:'fpCopy'}),btn(L('Delete','حذف'),()=>operation(item,false),{id:'fpDelete',class:'btn danger'})]:null),
-   E('p',{class:'fp-muted',text:L('Profile is fixed to preserve core identity. Connection state is not recorded yet.','پروفایل برای حفظ هویت کورها ثابت است. وضعیت اتصال هنوز ثبت نشده است.')}));
+   E('p',{class:'fp-muted',text:network?L('Network cable · physical documentation','کابل شبکه · مستندسازی فیزیکی'):L('Profile is fixed to preserve core identity. Connection state is not recorded yet.','پروفایل برای حفظ هویت کورها ثابت است. وضعیت اتصال هنوز ثبت نشده است.')}));
+  const physical=E('section',{class:'fp-core-info',id:'fpCablePhysicalRoutes'},E('h4',{text:L('Physical routes','مسیرهای فیزیکی کابل')}));
+  detail.append(physical);
+  const target=physical;
+  request(path(item.id)+'/delete-preview').then(data=>{
+   if(!active()||selected?.id!==item.id||!target.isConnected)return;
+   target.append(...data.references.map(r=>btn(r.code+' · '+r.name+' · '+(r.kind==='whole'?L('Whole route','کل مسیر'):L('Sections — review if changed','قطعات مسیر — در صورت تغییر بازبینی شود')),async()=>{if(await plant.open('routes',companyId))await plant.select(r.id);})));
+   if(!data.references.length)target.append(E('p',{text:L('No route recorded yet. Assign this cable in Routes.','مسیر ثبت نشده؛ در بخش مسیرها این کابل را به مسیر اختصاص دهید.')}));
+   if(data.hasMore)target.append(E('p',{text:L('First 100 references shown.','۱۰۰ ارجاع اول نمایش داده شد.')}));
+  }).catch(e=>{if(target.isConnected)target.append(E('p',{text:e.message}));});
+  if(network){detail.append(E('p',{text:item.fiberType}),E('p',{class:'fp-notes',text:item.notes||L('No notes','بدون یادداشت')}));return;}
+  const layout=buildLayout({cableId:item.id,...item.profile});
   const find=E('input',{id:'fpCoreNumber',type:'number',min:1,max:item.profile.total,value:coreNumber});
   const info=E('section',{id:'fpCoreInfo',class:'fp-core-info','aria-live':'polite'}),tree=E('div',{class:'fp-tubes'});
   const choose=(tube,core)=>{
@@ -66,7 +77,7 @@ export function createUi({state,page,request}){
   list.replaceChildren();for(const item of items){
    list.append(btn('',()=>{inspect(item);renderList();},{class:'fp-cable','data-cable-id':item.id,'aria-pressed':String(selected?.id===item.id)}));
    list.lastChild.append(E('span',{class:'fp-route-color',style:'background:'+item.routeColor,'aria-hidden':'true'}),E('strong',{text:item.code}),E('span',{text:item.name}),
-     E('small',{text:item.fiberType+' · '+item.profile.total+' '+L('cores','کور')+' · '+item.profile.tubes.length+' '+L('tubes','تیوب')}));
+     E('small',{text:isNetworkCable(item.fiberType)?L('Network cable','کابل شبکه')+' · '+item.fiberType:item.fiberType+' · '+item.profile.total+' '+L('cores','کور')+' · '+item.profile.tubes.length+' '+L('tubes','تیوب')}));
   }
   if(!items.length)list.append(E('p',{text:L('No matching cables in this company.','کابلی با این مشخصات در این شرکت نیست.')}));
  }
@@ -79,7 +90,7 @@ export function createUi({state,page,request}){
    items=data.items;renderList();msg(data.hasMore?L('First 200 matches; narrow the search.','۲۰۰ نتیجهٔ اول؛ جست‌وجو را محدودتر کنید.'):L('Saved cable library · no device contact','فهرست کابل‌های ثبت‌شده · بدون تماس با تجهیزات'));return true;
   }catch(e){if(ticket===sequence&&active())msg(e.message);}
  }
- function editor(item=null){
+ function editor(item=null,network=item?isNetworkCable(item.fiberType):false){
   if(!canEdit||!companyId)return;
   const scope=companyId,owner=root,dialog=E('dialog',{class:'fp-dialog'}),form=E('form'),error=E('p',{role:'alert',class:'fp-error'});
   const fields={};
@@ -87,14 +98,14 @@ export function createUi({state,page,request}){
   form.append(E('h3',{text:item?L('Edit cable details','ویرایش مشخصات کابل'):L('New cable','کابل جدید')}),
    field('code',L('Code','کد'),'text',item?.code||''),field('name',L('Name','نام'),'text',item?.name||''));
   fields.code.required=fields.name.required=true;fields.code.maxLength=64;fields.name.maxLength=120;
-  fields.fiberType=E('select',{id:'fpField-fiberType'},E('option',{value:'SM',text:'SM'}),E('option',{value:'MM',text:'MM'}));fields.fiberType.value=item?.fiberType||'SM';
-  form.append(E('label',{class:'field'},E('span',{text:L('Fiber type','نوع فیبر')}),fields.fiberType),field('routeColor',L('Route drawing color (not core color)','رنگ ترسیم مسیر (جدا از رنگ کور)'),'color',item?.routeColor||'#3157d5'));
+  fields.fiberType=E('select',{id:'fpField-fiberType'},...(network?NETWORK_TYPES:['SM','MM']).map(t=>E('option',{value:t,text:t})));fields.fiberType.value=item?.fiberType||(network?'Cat6':'SM');
+  form.append(E('label',{class:'field'},E('span',{text:network?L('Network cable category','نوع کابل شبکه'):L('Fiber type','نوع فیبر')}),fields.fiberType),field('routeColor',L('Route drawing color (not core color)','رنگ ترسیم مسیر (جدا از رنگ کور)'),'color',item?.routeColor||'#3157d5'));
   const save=E('button',{type:'submit',class:'btn primary',text:L('Save','ذخیره')});
   let markersBox,markerFields={tube:[],core:[]},reviewed='',preview,confirmation,saving=false;
-  const saveState=()=>{save.disabled=saving||(!item&&(!reviewed||!confirmation?.checked));};
+  const saveState=()=>{save.disabled=saving||(!network&&!item&&(!reviewed||!confirmation?.checked));};
   const profileInput=()=>({tubes:parseTubes(fields.tubes.value),...Object.fromEntries(['tube','core'].map(kind=>[kind+'Markers',markerFields[kind].map(m=>({default:m.default.value,black:m.black.value}))]))});
   const invalidateReview=()=>{reviewed='';if(preview)preview.replaceChildren();if(confirmation){confirmation.checked=false;confirmation.disabled=true;}saveState();};
-  if(!item){
+  if(!item&&!network){
    const preset=E('select',{id:'fpPreset'},E('option',{value:'',text:L('Choose an explicit profile','انتخاب پروفایل صریح')}),
     ...[[[12,12],'24F · 2×12'],[Array(8).fill(12),'96F · 8×12'],[Array(4).fill(24),'96F · 4×24'],[Array(12).fill(24),'288F · 12×24']].map(([t,label])=>E('option',{value:t.join(','),text:label})));
    form.append(E('label',{class:'field'},E('span',{text:L('Profile shortcut','الگوی پروفایل')}),preset),field('tubes',L('Cores per tube, in order (comma-separated)','تعداد کور هر تیوب به‌ترتیب، جداشده با کاما')));
@@ -141,7 +152,7 @@ export function createUi({state,page,request}){
     }catch(e){error.textContent=e.message;}
    };
    fields.tubes.addEventListener('input',()=>{preset.value='';invalidateReview();});fields.tubes.addEventListener('change',markers);preset.addEventListener('change',()=>{fields.tubes.value=preset.value;markers();});
-  }else form.append(E('p',{class:'fp-muted',text:L('Company and tube/core profile cannot be changed.','شرکت و پروفایل تیوب/کور قابل تغییر نیستند.')}));
+  }else if(!network)form.append(E('p',{class:'fp-muted',text:L('Company and tube/core profile cannot be changed.','شرکت و پروفایل تیوب/کور قابل تغییر نیستند.')}));
   form.append(field('notes',L('Notes','یادداشت'),'textarea',item?.notes||''));fields.notes.maxLength=4000;
   saveState();
   form.append(error,E('div',{class:'fp-toolbar'},save,btn(L('Cancel','انصراف'),()=>dialog.close())));dialog.append(form);root.append(dialog);
@@ -152,7 +163,7 @@ export function createUi({state,page,request}){
    try{
     const body=Object.fromEntries(['code','name','fiberType','routeColor','notes'].map(k=>[k,fields[k].value]));
     if(item)body.revision=item.revision;
-    else{Object.assign(body,profileInput());if(!confirmation.checked||JSON.stringify(cableProfile(body))!==reviewed){invalidateReview();throw new Error(L('Preview and confirm the current profile before saving.','پیش از ذخیره، پروفایل فعلی را پیش‌نمایش و تأیید کنید.'));}}
+    else if(!network){Object.assign(body,profileInput());if(!confirmation.checked||JSON.stringify(cableProfile(body))!==reviewed){invalidateReview();throw new Error(L('Preview and confirm the current profile before saving.','پیش از ذخیره، پروفایل فعلی را پیش‌نمایش و تأیید کنید.'));}}
     saving=true;saveState();const intent=sequence;
     const result=await request(item?path(item.id):'/api/fiber-planner/cables?'+new URLSearchParams({companyId:scope}),{method:item?'PUT':'POST',body:JSON.stringify(body)});
     if(!active()||root!==owner||companyId!==scope||sequence!==intent)return;
@@ -167,17 +178,18 @@ export function createUi({state,page,request}){
   status=E('p',{id:'fpStatus',role:'status',class:'fp-muted'});company=E('select',{id:'fpCompany','aria-label':L('Company','شرکت')});
   search=E('input',{id:'fpSearch',type:'search',maxLength:120,placeholder:L('Code or name','کد یا نام')});
   list=E('nav',{class:'fp-list','aria-label':L('Cables','کابل‌ها')});detail=E('section',{id:'fpDetails',class:'fp-detail'});
-  const add=btn(L('New cable','کابل جدید'),()=>editor(),{id:'fpNew',disabled:true});
-  root.append(E('h2',{text:L('Fiber Planner · Cables','طراحی فیبر · کابل‌ها')}),
+  const add=btn(L('New fiber cable','کابل فیبر جدید'),()=>editor(),{id:'fpNew',disabled:true});
+  const addNetwork=btn(L('New network cable','کابل شبکه جدید'),()=>editor(null,true),{id:'fpNewNetwork',disabled:true});
+  root.append(E('h2',{text:L('Fiber & network cables','فیبر و کابل شبکه')}),
    E('nav',{class:'fp-toolbar','aria-label':L('Fiber sections','بخش‌های فیبر')},btn(L('Maps','نقشه‌ها'),()=>maps.open(companyId),{'data-fp-tab':'maps'}),btn(L('Fibers','فیبرها'),openPage,{'aria-current':'page'}),
     btn(L('Points','نقاط'),()=>plant.open('points',companyId),{'data-fp-tab':'points'}),btn(L('Routes','مسیرها'),()=>plant.open('routes',companyId),{'data-fp-tab':'routes'})),
    E('p',{class:'fp-muted',text:L('Saved cables and physical routes · Image maps are available; optical connections remain under development.','کابل‌ها و مسیرهای ثبت‌شده · نقشهٔ تصویری موجود است؛ اتصال نوری هنوز در حال توسعه است.')}),
-   E('form',{class:'fp-toolbar',onSubmit:e=>{e.preventDefault();refresh();}},company,search,E('button',{type:'submit',class:'btn',text:L('Search / refresh','جست‌وجو / بازخوانی')}),add),status,
+   E('form',{class:'fp-toolbar',onSubmit:e=>{e.preventDefault();refresh();}},company,search,E('button',{type:'submit',class:'btn',text:L('Search / refresh','جست‌وجو / بازخوانی')}),add,addNetwork),status,
    E('div',{class:'fp-workspace'},list,detail));
-  company.addEventListener('change',()=>{companyId=company.value;search.value='';add.disabled=!canEdit||!companyId;refresh();});
+  company.addEventListener('change',()=>{companyId=company.value;search.value='';add.disabled=addNetwork.disabled=!canEdit||!companyId;refresh();});
   try{const data=await request('/api/fiber-planner/companies');if(ticket!==sequence||!active())return;
    companies=data.items;canEdit=data.canEdit;company.replaceChildren(E('option',{value:'',text:L('Choose company','انتخاب شرکت')}),...companies.map(c=>E('option',{value:c.id,text:c.name})));
-   companyId=companies.some(c=>c.id===companyId)?companyId:'';company.value=companyId;add.disabled=!canEdit||!companyId;
+   companyId=companies.some(c=>c.id===companyId)?companyId:'';company.value=companyId;add.disabled=addNetwork.disabled=!canEdit||!companyId;
    await refresh();
   }catch(e){if(ticket===sequence&&active())msg(e.message);}
  }
