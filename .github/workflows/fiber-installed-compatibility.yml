@@ -13,7 +13,6 @@ jobs:
     runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
       - name: Read installed runtime and mounts without changing services
         shell: bash
         run: |
@@ -35,7 +34,5 @@ jobs:
           console.log(JSON.stringify({runtime:source,modules,mainStartup:main.slice(main.indexOf('installedModules = await'),main.indexOf('function json(')),backendStartup:main.slice(main.indexOf('for (const module of [...installedModules])'),main.indexOf('const server =')),dbStartup:fs.readFileSync('/app/server/db.mjs','utf8').slice(0,9000)}));
           """
           print(run('docker','exec','ems-ipam-app-1','node','-e',js))
-          for p in pathlib.Path('docker-app/server').glob('*'):
-            if p.name in ['main.mjs','db.mjs','migrations.mjs','schema.sql','auth.mjs']:print('candidate',p.name,hashlib.sha256(p.read_bytes()).hexdigest())
           print(run('docker','exec','ems-ipam-app-1','node','-e',"fetch('http://127.0.0.1:8080/health').then(async r=>console.log(JSON.stringify({status:r.status,health:await r.json()})))"))
           PY
