@@ -40,7 +40,7 @@ jobs:
       - name: Cable migration, persistence, scopes and conflicts on PostgreSQL 16
         env:
           FIBER_TEST_DATABASE_URL: postgres://fiber_test:fiber_fixture_password@127.0.0.1:5432/fiber_test
-        run: node --test --test-concurrency=1 tests/fiber-cables.test.mjs tests/fiber-routes.test.mjs tests/fiber-maps.test.mjs tests/fiber-map-view.test.mjs tests/fiber-planner.test.mjs
+        run: node --test --test-concurrency=1 tests/fiber-cables.test.mjs tests/fiber-routes.test.mjs tests/fiber-maps.test.mjs tests/fiber-map-view.test.mjs tests/fiber-geometry.test.mjs tests/fiber-planner.test.mjs
       - run: npx playwright install chromium
       - name: Isolated cable UI acceptance
         run: node tests/fiber-cables-browser.mjs
@@ -48,6 +48,8 @@ jobs:
         run: node tests/fiber-routes-browser.mjs
       - name: Named image maps and shared placements UI acceptance
         run: node tests/fiber-maps-browser.mjs
+      - name: Independent map route geometry UI acceptance
+        run: node tests/fiber-geometry-browser.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -59,4 +61,6 @@ jobs:
             docs/test-results/fiber-routes-browser-result.json
             docs/test-results/fiber-maps-*.png
             docs/test-results/fiber-maps-browser-result.json
+            docs/test-results/fiber-geometry-*.png
+            docs/test-results/fiber-geometry-browser-result.json
           retention-days: 14
