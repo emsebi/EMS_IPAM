@@ -1,0 +1,63 @@
+name: Remove only independent Fiber Planner containers
+on:
+  push:
+    branches: [ops/fiber-main-activation-20261212]
+    paths: [.github/workflows/fiber-standalone-cleanup.yml]
+permissions:
+  contents: read
+concurrency:
+  group: ems-ipam-lab-deploy
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    if: github.repository == 'emsebi/EMS_IPAM' && github.ref == 'refs/heads/ops/fiber-main-activation-20261212'
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 5
+    steps:
+      - name: Identify and remove only a uniquely attributable standalone Fiber Planner
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ip -4 -o addr show | grep -q '10\.1\.1\.5/'
+          python3 - <<'PY'
+          import json, re, subprocess
+          def cmd(*args):
+              return subprocess.check_output(args, text=True)
+          ids=cmd('docker','ps','-aq').split()
+          all_containers=json.loads(cmd('docker','inspect',*ids)) if ids else []
+          def name(o): return o['Name'].lstrip('/')
+          def labels(o): return o['Config'].get('Labels') or {}
+          def project(o): return labels(o).get('com.docker.compose.project','')
+          def image(o): return o['Config']['Image'].split('@')[0].rsplit('/',1)[-1].split(':')[0]
+          def ports(o):
+              return [str(b.get('HostPort','')) for entries in (o.get('HostConfig',{}).get('PortBindings') or {}).values() for b in (entries or [])]
+          protected=[o for o in all_containers if name(o) in {'ems-ipam-app-1','ems-ipam-db-1','ems-ipam-radius_ops-1'} or '8888' in ports(o)]
+          assert any(name(o)=='ems-ipam-app-1' for o in protected), 'Main app was not identified; no deletion'
+          before={o['Id']:(o['State']['StartedAt'],o['State']['Running'],o['RestartCount']) for o in protected}
+          # Require two independent identifiers for the application; do not
+          # infer ownership from a single substring or from a published port.
+          pattern=re.compile(r'^(?:ems[-_])?(?:ipam[-_])?fiber(?:[-_]planner)?(?:[-_](?:map|preview|lab|app|ui|demo|standalone|web|core|db|postgres|\d+))*$',re.I)
+          def match(s): return bool(pattern.fullmatch(s))
+          hints=[o for o in all_containers if any('fiber' in x.lower() for x in (name(o),project(o),image(o))) and not name(o).startswith('ems-fiber-check-')]
+          print('Fiber-related inventory:',json.dumps([{'name':name(o),'project':project(o),'image':image(o),'ports':ports(o)} for o in hints]))
+          seeds=[o for o in hints if match(name(o)) and match(image(o)) and not re.search(r'[-_](?:db|postgres)(?:[-_]|$)',image(o),re.I) and (not project(o) or match(project(o)))]
+          groups={project(o) or o['Id'] for o in seeds}
+          if not groups:
+              print('NO CONFIRMED standalone Fiber Planner container; nothing removed.')
+          elif len(groups)!=1:
+              print('AMBIGUOUS standalone candidates; nothing removed.')
+          else:
+              selected=next(iter(groups))
+              targets=[o for o in all_containers if (project(o)==selected if seeds[0] and project(seeds[0]) else o['Id']==selected)]
+              assert targets and all(match(name(o)) and o['Id'] not in before and '8888' not in ports(o) for o in targets), 'Protected or unrelated container in candidate group'
+              protected_mounts={m.get('Source') for o in protected for m in o.get('Mounts',[]) if m.get('Source')}
+              assert not any(m.get('Source') in protected_mounts for o in targets for m in o.get('Mounts',[]) if m.get('Source')), 'Candidate shares a protected mount'
+              for o in targets:
+                  subprocess.run(['docker','rm','-f',o['Id']],check=True,stdout=subprocess.DEVNULL)
+                  print('REMOVED standalone container:',name(o))
+              current=set(cmd('docker','ps','-aq','--no-trunc').split())
+              assert all(o['Id'] not in current for o in targets),'Removal not confirmed'
+          after={o['Id']:(o['State']['StartedAt'],o['State']['Running'],o['RestartCount']) for o in json.loads(cmd('docker','inspect',*before))}
+          assert after==before,'Protected container identity changed'
+          print('PASS: main app, DB and RADIUS identities unchanged during cleanup; no volumes/images deleted.')
+          PY
