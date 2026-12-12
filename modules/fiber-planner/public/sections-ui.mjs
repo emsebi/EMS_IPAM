@@ -13,7 +13,7 @@ export function createSectionUi({E,btn,L,request}){
    try{const data=await request(endpoint(route.id));if(!owns()||!host.isConnected)return;
     if(data.item.routeRevision!==route.revision)throw new Error(L('Route changed. Select the route again.','مسیر تغییر کرده؛ دوباره مسیر را انتخاب کنید.'));
     document=data.item;status.textContent=document.stale?staleText():L('Planning assignments only; no splice or optical continuity is created.','فقط تخصیص مسیر کابل؛ اتصال مفصل یا پیوستگی نوری ایجاد نمی‌کند.');
-    for(const a of document.assignments)body.append(E('div',{'data-section-cable':a.cableId,class:'fp-section-summary'},E('strong',{text:a.code+' · '+a.name}),E('p',{text:a.segments.map(s=>label(route,s)).join(' / ')})));
+    for(const a of document.assignments)body.append(E('div',{'data-section-cable':a.cableId,class:'fp-section-summary'},E('strong',{text:a.code+' · '+a.name}),E('p',{dir:'ltr',text:a.segments.map(s=>label(route,s)).join(' / ')})));
     if(!document.assignments.length)body.append(E('p',{text:L('No partial-route cable assignments.','تخصیص کابل به بخشی از مسیر ثبت نشده است.')}));
     if(canEdit)body.append(btn(L('Edit cable sections','ویرایش قطعات کابل'),()=>edit(host,route,document,owns,load),{id:'fpSectionsEdit'}));
    }catch(e){if(owns()&&host.isConnected){status.textContent=e.message;body.append(btn(L('Retry','تلاش دوباره'),load));}}
@@ -34,7 +34,7 @@ export function createSectionUi({E,btn,L,request}){
    rows.append(E('p',{text:L('Choose adjacent visits; visit numbers distinguish repeated points.','قطعات متوالی را انتخاب کنید؛ شمارهٔ ردیف، نقاط تکراری را مشخص می‌کند.')}));
    for(const s of adjacent){const input=E('input',{type:'checkbox',checked:chosenPairs.has(sectionKey(s)),'data-section-pair':sectionKey(s),onChange:e=>{
     if(e.target.checked)a.segments.push({...s});else a.segments=a.segments.filter(v=>sectionKey(v)!==sectionKey(s));
-   }});rows.append(E('label',{class:'fp-confirm'},input,E('span',{text:label(route,s)})));}
+   }});rows.append(E('label',{class:'fp-confirm'},input,E('span',{dir:'ltr',text:label(route,s)})));}
    for(const s of a.segments.filter(v=>!valid.has(sectionKey(v))))rows.append(E('div',{class:'fp-section-invalid','data-invalid-section':sectionKey(s)},E('span',{text:L('No longer adjacent: ','دیگر متوالی نیست: ')+label(route,s)}),btn(L('Remove old section','حذف قطعهٔ قبلی'),()=>{a.segments=a.segments.filter(v=>sectionKey(v)!==sectionKey(s));draw();})));
    rows.append(btn(L('Remove this cable assignment','حذف تخصیص این کابل'),()=>{chosen.delete(selected);selected=chosen.keys().next().value||'';draw();},{id:'fpSectionRemoveCable'}));
   }
@@ -49,7 +49,7 @@ export function createSectionUi({E,btn,L,request}){
     searchStatus.textContent=data.hasMore?L('First 200 matches; narrow search.','۲۰۰ نتیجهٔ اول؛ جست‌وجو را محدود کنید.'):L('Whole-route cables already occupy every section. Several cables may share a section.','کابلِ کل مسیر همهٔ قطعات را پوشش می‌دهد. چند کابل می‌توانند یک قطعهٔ مشترک داشته باشند.');
    }catch(e){if(n===ticket&&dialog.isConnected&&owns())searchStatus.textContent=e.message;}
   }
-  form.append(E('h3',{text:L('Cable sections · ','قطعات کابل · ')+route.code}),document.stale?E('p',{class:'fp-error',text:staleText()}):null,
+  form.append(E('h3',{text:L('Cable sections · ','قطعات کابل · ')+route.code}),...(document.stale?[E('p',{class:'fp-error',text:staleText()})]:[]),
    E('p',{text:L('Save replaces only these section assignments; whole-route cables, route order, maps and core identities stay unchanged.','ذخیره فقط همین تخصیص قطعات را جایگزین می‌کند؛ کابل‌های کل مسیر، ترتیب مسیر، نقشه‌ها و هویت کورها حفظ می‌شوند.')}),
    summary,picker,rows,E('div',{class:'fp-toolbar'},query,btn(L('Find cables','جست‌وجوی کابل‌ها'),find,{id:'fpSectionFind'})),searchStatus,matches,error,
    E('div',{class:'fp-toolbar'},save,btn(L('Cancel','انصراف'),()=>dialog.close())));

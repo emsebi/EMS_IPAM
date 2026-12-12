@@ -11,7 +11,9 @@
 
 #fpGeometryTools:empty{display:none}.fp-geometry-bends{max-height:180px;overflow:auto;padding-inline-start:24px}.fp-geometry-bends .fp-toolbar{margin:6px 0}.fp-map-stage:fullscreen #fpGeometryTools{flex-shrink:0;max-height:35vh;overflow:auto}
 
-.fp-section-summary {padding:.6rem 0;border-bottom:1px solid var(--border,#8893a544);overflow-wrap:anywhere;}
+.fp-section-summary {padding:.6rem 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere;}
 .fp-sections-dialog select {max-width:100%;min-height:2.4rem;}
 #fpSectionChoices {max-height:42vh;overflow:auto;padding:.6rem 0;}
 .fp-section-invalid {padding:.5rem;border:1px solid #d88a32;border-radius:.4rem;display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;}
+
+#fpMapCableLegend {max-height:10rem;overflow:auto;overflow-wrap:anywhere;}

@@ -115,10 +115,11 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
     line.setAttribute('data-segment-cables',cables.map(c=>c.id).join(' '));
     for(const [k,v] of Object.entries({...(bends.length?{points:[a,...bends,b].map(p=>p.x*item.background.width+','+p.y*item.background.height).join(' '),fill:'none'}:{x1:a.x*item.background.width,y1:a.y*item.background.height,x2:b.x*item.background.width,y2:b.y*item.background.height}),stroke:color,'stroke-width':geometryEditing&&pair===chosenSegment?5:3,'stroke-linecap':'round','vector-effect':'non-scaling-stroke','data-route-segment':i}))line.setAttribute(k,String(v));
     if(geometryEditing){line.style.pointerEvents='stroke';line.addEventListener('pointerdown',e=>e.stopPropagation());line.addEventListener('click',()=>{chosenSegment=pair;addingBend=false;drawRoute();drawGeometryTools();});}
-    overlay.append(line);count++;
+    // A return visit without an assigned cable must not paint over its cable-bearing counterpart.
+    if(!geometryEditing&&!cables.length)overlay.prepend(line);else overlay.append(line);count++;
     if(geometryEditing&&pair===chosenSegment)for(const [n,p] of bends.entries()){const dot=document.createElementNS(svgNS,'circle');for(const [k,v] of Object.entries({cx:p.x*item.background.width,cy:p.y*item.background.height,r:6/(camera?.scale||1),fill:color,stroke:'#fff','stroke-width':2,'vector-effect':'non-scaling-stroke','data-route-bend':n}))dot.setAttribute(k,String(v));overlay.append(dot);}
    }
-   cableLegend.replaceChildren(...segmentsHere().map(({a,b,index})=>{const cables=cablesOnSegment(route,sections,{fromStepId:a.id,toStepId:b.id});return E('p',{'data-section-legend':index,text:index+'. '+a.code+' → '+b.code+' · '+(cables.length?cables.map(c=>c.code).join(' / '):L('No cable assigned','کابلی تخصیص نیافته'))});}));
+   cableLegend.replaceChildren(...segmentsHere().map(({a,b,index})=>{const cables=cablesOnSegment(route,sections,{fromStepId:a.id,toStepId:b.id});return E('p',{'data-section-legend':index,dir:'ltr',text:index+'. '+a.code+' → '+b.code+' · '+(cables.length?cables.map(c=>c.code).join(' / '):sections?.stale?L('Partial assignments need review','تخصیص‌های جزئی نیازمند بازبینی‌اند'):L('No cable assigned','کابلی تخصیص نیافته'))});}));
    if(sections?.stale)cableLegend.prepend(E('p',{class:'fp-error',text:L('Route changed: partial cable assignments are hidden until reviewed in Routes.','مسیر تغییر کرده: تخصیص‌های جزئی کابل تا بازبینی در بخش مسیرها نمایش داده نمی‌شوند.')}));
    routeStatus.textContent=route.code+' · '+count+'/'+Math.max(0,route.steps.length-1)+' '+L('adjacent segments visible · documented route, not optical continuity','قطعهٔ متوالی قابل مشاهده · مسیر ثبت‌شده، نه اتصال نوری');
   }
