@@ -1,0 +1,63 @@
+import importlib.util
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+spec = importlib.util.spec_from_file_location('fiber_activation', Path(__file__).resolve().parents[1] / 'fiber-installed-activation.py')
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+
+
+class ActivationGuardTests(unittest.TestCase):
+    def adapter(self):
+        a = m.Activation('123')
+        a.state = {'tree': {'radius': 'original'}, 'candidate_tree': 'reviewed',
+                   'modules': ['radius'], 'config': 'config'}
+        return a
+
+    def test_preparation_path_cannot_escape_private_root(self):
+        for value in ('../other', '/tmp/other', '', 'a123'):
+            with self.assertRaises(RuntimeError):
+                m.Activation(value)
+
+    def test_source_mismatch_never_restarts_live_app(self):
+        a = self.adapter()
+        with patch.object(a, 'edit_module') as edit, patch.object(m, 'node', return_value={'radius': 'changed', m.MODULE:'reviewed'}), patch.object(m, 'command') as run:
+            with self.assertRaises(RuntimeError):
+                a.install_candidate()
+            edit.assert_called_once_with('install')
+            run.assert_not_called()
+
+    def test_install_restarts_only_existing_app_after_source_check(self):
+        a = self.adapter()
+        with patch.object(a, 'edit_module'), patch.object(m, 'node', return_value={'radius':'original', m.MODULE:'reviewed'}), patch.object(m, 'command') as run:
+            self.assertTrue(a.install_candidate())
+            run.assert_called_once_with('docker', 'restart', m.APP)
+
+    def test_rollback_refuses_to_overwrite_unrecognized_fiber(self):
+        a = self.adapter()
+        with patch.object(m, 'node', return_value={m.MODULE:'someone-else'}), patch.object(a, 'edit_module') as edit, patch.object(m, 'command') as run:
+            with self.assertRaises(RuntimeError):
+                a.restore_baseline(None)
+            edit.assert_not_called()
+            run.assert_not_called()
+
+    def test_rollback_keeps_database_and_protected_services(self):
+        a = self.adapter()
+        with patch.object(m, 'node', return_value={'radius':'original',m.MODULE:'reviewed'}), patch.object(a, 'edit_module') as edit, patch.object(m, 'command') as run:
+            self.assertTrue(a.restore_baseline(None))
+            edit.assert_called_once_with('rollback')
+            run.assert_called_once_with('docker', 'restart', m.APP)
+
+    def test_missing_candidate_does_not_restart_app_on_preinstall_failure(self):
+        a = self.adapter()
+        with patch.object(m, 'node', return_value={'radius':'original'}), patch.object(a, 'edit_module') as edit, patch.object(m, 'command') as run:
+            self.assertTrue(a.restore_baseline(None))
+            edit.assert_not_called()
+            run.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

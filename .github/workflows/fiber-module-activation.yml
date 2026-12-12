@@ -1,0 +1,45 @@
+name: Fiber module on existing main panel
+on:
+  push:
+    branches: [ops/fiber-main-activation-20261212]
+    paths:
+      - .github/workflows/fiber-module-activation.yml
+      - scripts/fiber-installed-activation.py
+      - scripts/tests/test_fiber_installed_activation.py
+permissions:
+  contents: read
+concurrency:
+  group: ems-ipam-lab-deploy
+  cancel-in-progress: false
+jobs:
+  fiber-activation:
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 15
+    env:
+      FIBER_ACTION: prepare
+      FIBER_PREPARATION: ${{ github.run_id }}
+    steps:
+      - name: Fetch exact reviewed source into a private temporary checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          checkout=$(mktemp -d "$RUNNER_TEMP/fiber-activation.XXXXXX")
+          git init -q "$checkout"
+          git -C "$checkout" fetch -q --depth=1 https://github.com/emsebi/EMS_IPAM.git "$GITHUB_SHA"
+          git -C "$checkout" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$checkout" rev-parse HEAD)" = "$GITHUB_SHA"
+          echo "FIBER_CHECKOUT=$checkout" >> "$GITHUB_ENV"
+          evidence=$(mktemp -d "$RUNNER_TEMP/fiber-evidence.XXXXXX")
+          echo "FIBER_EVIDENCE=$evidence" >> "$GITHUB_ENV"
+      - name: Test operation guards
+        run: |
+          python3 -m unittest discover -s "$FIBER_CHECKOUT/scripts/tests" -p test_fiber_installed_activation.py
+      - name: Rehearse or activate the Fiber module with identity and backup guards
+        run: |
+          python3 "$FIBER_CHECKOUT/scripts/fiber-installed-activation.py" "$FIBER_ACTION" --preparation "$FIBER_PREPARATION" --report "$FIBER_EVIDENCE/report.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fiber-main-panel-result
+          path: ${{ env.FIBER_EVIDENCE }}/report.json
+          retention-days: 30
