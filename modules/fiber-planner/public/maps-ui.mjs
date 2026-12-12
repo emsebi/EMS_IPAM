@@ -1,6 +1,7 @@
 import {pointKinds} from './plant.mjs';
+import {defaultView,cameraForView,viewForCamera,viewPreference} from './map-view.mjs';
 export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
- let root,companyId='',canEdit=false,sequence=0,list,detail,status,search,company,newMap,current,draft=[],dirty=false,saving=false,selected='',pending='',cleanup=()=>{},camera=null;
+ let root,companyId='',canEdit=false,sequence=0,list,detail,status,search,company,newMap,current,draft=[],dirty=false,saving=false,selected='',pending='',cleanup=()=>{};
  const active=()=>root?.isConnected&&state.currentModuleId==='fiber-planner';
  const pointName=k=>L(k,['منهول','مفصل','ODC','ODF','رک','ساختمان','نقطهٔ مسیر','تیر','داکت','ذخیرهٔ کابل','انتهای مسیر','اسپلیتر','سایر'][pointKinds.indexOf(k)]||k);
  const api='/api/fiber-planner/maps',message=s=>{if(active())status.textContent=s;};
@@ -70,9 +71,9 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
  }
  function render(item){
   cleanup();detail.replaceChildren();current=item;draft=item.placements.map(p=>({...p}));dirty=false;saving=false;pending='';if(!draft.some(p=>p.pointId===selected))selected='';
-  const owner=root,scope=companyId,ticket=sequence,viewport=E('div',{id:'fpMapViewport',class:'fp-map-viewport',tabindex:'0','aria-label':L('Image map: drag empty space to pan; select a marker for details','نقشهٔ تصویری: کشیدن فضای خالی برای جابه‌جایی؛ انتخاب نشانگر برای جزئیات')}),
+  const owner=root,scope=companyId,ticket=sequence,userId=state.bootstrap?.user?.id,viewport=E('div',{id:'fpMapViewport',class:'fp-map-viewport',tabindex:'0','aria-label':L('Image map: drag empty space to pan; select a marker for details','نقشهٔ تصویری: کشیدن فضای خالی برای جابه‌جایی؛ انتخاب نشانگر برای جزئیات')}),
    plane=E('div',{class:'fp-map-plane'}),img=E('img',{src:item.background.dataUrl,alt:item.name,draggable:'false'}),markers=E('div',{class:'fp-map-markers'}),info=E('section',{id:'fpMapPointInfo',class:'fp-core-info'}),localStatus=E('p',{id:'fpMapDraftStatus',role:'status'});
-  const owns=()=>owner===root&&active()&&scope===companyId&&ticket===sequence&&current?.id===item.id;
+  const owns=()=>owner===root&&active()&&scope===companyId&&ticket===sequence&&current?.id===item.id&&state.bootstrap?.user?.id===userId;
   const settings=btn(L('Map settings','تنظیمات نقشه'),()=>mapEditor(current),{id:'fpMapSettings',disabled:!canEdit}),remove=btn(L('Delete map','حذف نقشه'),removeMap,{id:'fpMapDelete',disabled:!canEdit});
   const save=btn(L('Save positions','ذخیرهٔ موقعیت‌ها'),async()=>{
    if(!dirty||saving||!canEdit)return;saving=true;controls();
@@ -128,16 +129,27 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
    }catch(e){if(n===routeTicket&&owns())routeStatus.textContent=e.message;}
   });
   plane.append(img,overlay,markers);viewport.append(plane);
-  let ready=false,pointer=null;
-  const validCamera=camera?.mapId===item.id&&camera?.width===item.background.width&&camera?.height===item.background.height;
-  if(!validCamera)camera=null;
-  const fit=()=>{if(!owns())return;camera={mapId:item.id,width:item.background.width,height:item.background.height,scale:Math.min(viewport.clientWidth/item.background.width,viewport.clientHeight/item.background.height),x:0,y:0};camera.x=(viewport.clientWidth-item.background.width*camera.scale)/2;camera.y=(viewport.clientHeight-item.background.height*camera.scale)/2;drawCamera();};
+  let ready=false,pointer=null,camera=null;
+  const viewStatus=E('p',{id:'fpMapViewStatus',class:'fp-muted',role:'status',text:L('View is remembered for this account on this browser.','نمای نقشه برای این حساب در همین مرورگر حفظ می‌شود.')}),stage=E('section',{id:'fpMapStage',class:'fp-map-stage','aria-label':L('Map workspace','محیط نقشه')});
+  const preference=viewPreference({storage:{getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v)},userId,companyId:scope,mapId:item.id,image:item.background,
+   onError:()=>{viewStatus.textContent=L('The saved view could not be read or remembered in this browser. Map editing is still available.','نمای ذخیره‌شده در این مرورگر قابل خواندن یا نگهداری نیست. ویرایش نقشه همچنان در دسترس است.');}});
+  let view=preference.read();
+  const project=()=>{if(!owns()||!viewport.clientWidth||!viewport.clientHeight)return;camera=cameraForView(view,item.background,viewport.clientWidth,viewport.clientHeight);drawCamera();};
+  const remember=()=>{if(owns())preference.write(view);};
+  const fit=()=>{if(!ready||!owns())return;view=defaultView();project();remember();};
   function drawCamera(){if(!camera)return;plane.style.width=item.background.width+'px';plane.style.height=item.background.height+'px';plane.style.transform=`translate(${camera.x}px,${camera.y}px) scale(${camera.scale})`;for(const marker of markers.children)marker.style.transform=`translate(-50%,-50%) scale(${1/camera.scale})`;}
-  function zoom(factor){if(!ready||!camera)return;const min=Math.min(viewport.clientWidth/item.background.width,viewport.clientHeight/item.background.height)/2,scale=Math.max(min,Math.min(min*16,camera.scale*factor));const x=viewport.clientWidth/2,y=viewport.clientHeight/2;camera.x=x-(x-camera.x)*scale/camera.scale;camera.y=y-(y-camera.y)*scale/camera.scale;camera.scale=scale;drawCamera();}
+  function zoom(factor){if(!ready||!owns())return;view={...view,zoom:Math.max(.5,Math.min(8,view.zoom*factor))};project();remember();}
+  function pan(x,y){camera.x=x;camera.y=y;view=viewForCamera(camera,item.background,viewport.clientWidth,viewport.clientHeight);project();}
+  const fullscreen=btn(L('Full screen','تمام‌صفحه'),async()=>{
+   if(!owns())return;
+   try{if(document.fullscreenElement===stage)await document.exitFullscreen();else await stage.requestFullscreen();}
+   catch{if(owns())viewStatus.textContent=L('Full screen is unavailable in this browser. The map remains usable here.','تمام‌صفحه در این مرورگر در دسترس نیست؛ نقشه همین‌جا قابل استفاده است.');}
+  },{id:'fpMapFullscreen','aria-pressed':'false'});
+  const fullscreenChanged=()=>{if(!owns()){document.removeEventListener('fullscreenchange',fullscreenChanged);return;}const full=document.fullscreenElement===stage;fullscreen.textContent=full?L('Exit full screen','خروج از تمام‌صفحه'):L('Full screen','تمام‌صفحه');fullscreen.setAttribute('aria-pressed',String(full));project();};
+  document.addEventListener('fullscreenchange',fullscreenChanged);
   const cancelPlace=btn(L('Cancel placing','لغو جای‌گذاری'),()=>{pending='';localStatus.textContent=dirty?L('Unsaved positions','موقعیت‌ها ذخیره نشده‌اند'):'';},{id:'fpCancelPlace'});
-  detail.append(E('div',{class:'fp-toolbar'},btn('+',()=>zoom(1.25),{'aria-label':L('Zoom in','بزرگ‌نمایی'),id:'fpMapZoomIn'}),btn('−',()=>zoom(.8),{'aria-label':L('Zoom out','کوچک‌نمایی')}),btn(L('Fit image','نمایش کامل تصویر'),fit,{id:'fpMapFit'}),save,restore),
-   E('div',{class:'fp-toolbar'},routeSearch,btn(L('Find routes','جست‌وجوی مسیر'),loadRoutes,{id:'fpMapFindRoutes'}),routePicker),routeStatus,
-   viewport,localStatus,E('p',{class:'fp-muted',text:L('Image-local positions. Drag empty space to pan; drag a selected point or use arrow keys to move it. Save explicitly.','موقعیت محلی تصویر؛ فضای خالی را برای جابه‌جایی نما بکشید. نقطه را بکشید یا با کلیدهای جهت جابه‌جا کنید؛ سپس ذخیره کنید.')}));
+  stage.append(E('div',{class:'fp-toolbar'},btn('+',()=>zoom(1.25),{'aria-label':L('Zoom in','بزرگ‌نمایی'),id:'fpMapZoomIn'}),btn('−',()=>zoom(.8),{'aria-label':L('Zoom out','کوچک‌نمایی')}),btn(L('Fit image','نمایش کامل تصویر'),fit,{id:'fpMapFit'}),fullscreen,save,restore),E('div',{class:'fp-toolbar'},routeSearch,btn(L('Find routes','جست‌وجوی مسیر'),loadRoutes,{id:'fpMapFindRoutes'}),routePicker),routeStatus,viewport,localStatus,viewStatus);
+  detail.append(stage,E('p',{class:'fp-muted',text:L('Image-local positions. Drag empty space to pan; drag a selected point or use arrow keys to move it. Save explicitly.','موقعیت محلی تصویر؛ فضای خالی را برای جابه‌جایی نما بکشید. نقطه را بکشید یا با کلیدهای جهت جابه‌جا کنید؛ سپس ذخیره کنید.')}));
   function showInfo(){
    info.replaceChildren();const p=draft.find(p=>p.pointId===selected);if(!p){info.append(E('p',{text:L('Select a placed point.','یک نقطهٔ روی نقشه را انتخاب کنید.')}));return;}
    info.append(E('strong',{text:p.code+' · '+p.name}),E('p',{text:pointName(p.kind)+' · '+p.location}),btn(L('Open shared point','بازکردن نقطهٔ مشترک'),()=>leave(()=>openPlant('points',scope,p.pointId))));
@@ -176,12 +188,12 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
    if(p&&!canEdit)return;pointer={id:e.pointerId,x:e.clientX,y:e.clientY,panX:camera.x,panY:camera.y,p};viewport.setPointerCapture(e.pointerId);e.preventDefault();
   });
   viewport.addEventListener('pointermove',e=>{if(!pointer||pointer.id!==e.pointerId||saving)return;if(pointer.p){const b=plane.getBoundingClientRect();pointer.p.x=Math.max(0,Math.min(1,(e.clientX-b.left)/b.width));pointer.p.y=Math.max(0,Math.min(1,(e.clientY-b.top)/b.height));changed();drawMarkers();}
-   else{camera.x=pointer.panX+e.clientX-pointer.x;camera.y=pointer.panY+e.clientY-pointer.y;drawCamera();}});
-  const end=e=>{if(pointer?.id===e.pointerId){pointer=null;if(viewport.hasPointerCapture(e.pointerId))viewport.releasePointerCapture(e.pointerId);}};
+   else{pan(pointer.panX+e.clientX-pointer.x,pointer.panY+e.clientY-pointer.y);}});
+  const end=e=>{if(pointer?.id===e.pointerId){if(!pointer.p)remember();pointer=null;if(viewport.hasPointerCapture(e.pointerId))viewport.releasePointerCapture(e.pointerId);}};
   viewport.addEventListener('pointerup',end);viewport.addEventListener('pointercancel',end);
-  viewport.addEventListener('keydown',e=>{if(e.target!==viewport||!camera||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();camera.x+=e.key==='ArrowRight'?25:e.key==='ArrowLeft'?-25:0;camera.y+=e.key==='ArrowDown'?25:e.key==='ArrowUp'?-25:0;drawCamera();});
-  const observer=new ResizeObserver(()=>{if(!owns()){observer.disconnect();return;}if(ready)fit();});observer.observe(viewport);cleanup=()=>{observer.disconnect();pointer=null;};
-  img.decode().then(()=>{if(!owns())return;ready=true;if(!camera)fit();drawMarkers();}).catch(()=>{if(owns())localStatus.textContent=L('Background cannot be decoded. Replace the PNG in map settings.','تصویر قابل نمایش نیست؛ PNG را در تنظیمات نقشه تعویض کنید.');});
+  viewport.addEventListener('keydown',e=>{if(e.target!==viewport||!camera||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();pan(camera.x+(e.key==='ArrowRight'?25:e.key==='ArrowLeft'?-25:0),camera.y+(e.key==='ArrowDown'?25:e.key==='ArrowUp'?-25:0));remember();});
+  const observer=new ResizeObserver(()=>{if(!owns()){dispose();return;}if(ready)project();});const dispose=()=>{observer.disconnect();document.removeEventListener('fullscreenchange',fullscreenChanged);pointer=null;};observer.observe(viewport);cleanup=dispose;
+  img.decode().then(()=>{if(!owns())return;ready=true;project();drawMarkers();}).catch(()=>{if(owns())localStatus.textContent=L('Background cannot be decoded. Replace the PNG in map settings.','تصویر قابل نمایش نیست؛ PNG را در تنظیمات نقشه تعویض کنید.');});
   controls();
  }
  async function open(scope='',selectedMapId=''){

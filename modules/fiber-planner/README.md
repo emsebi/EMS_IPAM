@@ -1,3 +1,9 @@
+## Remembered map view and fullscreen (0.3.1-lab.5)
+
+Map pan/zoom now survives window resizing, map navigation and browser reload. The preference is the normalized image center and zoom relative to Fit, keyed by signed-in account + company + map in this browser's local storage. It is not shared across browsers or a server-side preference. No asset content, grants or geometry are stored there; the server must authorize and return the map before a preference is applied. New image dimensions reset to Fit. Malformed or unavailable storage falls back with a visible message; map editing still works. Fit resets the remembered view. A separate account cannot overwrite another account's preference through the map UI.
+
+Full screen expands the actual map workspace and retains zoom/pan, marker controls and explicit Save. Enter/exit via the keyboard-accessible button preserves the view; browser denial gives feedback. Resizing/fullscreen never writes placements, map revisions or optical connections. The dedicated map browser scenario verifies persistence, two maps/accounts, resize/fullscreen, invalid/blocked storage, changed image dimensions and unchanged saved map records. Minimap, calibrated scale/north, geographic basemaps and route geometry remain open. No VM activation in this increment.
+
 ## Named image maps and shared placements (0.3.0-lab.4)
 
 The Maps section stores a named PNG background and normalized image-local placements referencing canonical point IDs. Create or reuse a point from a map; reuse it on another map without copying its identity. Drag or use arrow keys/percent coordinates, pan/zoom/fit the image, explicitly save or reload positions. Point detail links back to every containing map. Map deletion removes only that image map and its placements, preserving shared points, other maps, routes and cables. Removing a physical point still uses guarded deletion.

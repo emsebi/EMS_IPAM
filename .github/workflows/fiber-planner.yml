@@ -40,7 +40,7 @@ jobs:
       - name: Cable migration, persistence, scopes and conflicts on PostgreSQL 16
         env:
           FIBER_TEST_DATABASE_URL: postgres://fiber_test:fiber_fixture_password@127.0.0.1:5432/fiber_test
-        run: node --test --test-concurrency=1 tests/fiber-cables.test.mjs tests/fiber-routes.test.mjs tests/fiber-maps.test.mjs tests/fiber-planner.test.mjs
+        run: node --test --test-concurrency=1 tests/fiber-cables.test.mjs tests/fiber-routes.test.mjs tests/fiber-maps.test.mjs tests/fiber-map-view.test.mjs tests/fiber-planner.test.mjs
       - run: npx playwright install chromium
       - name: Isolated cable UI acceptance
         run: node tests/fiber-cables-browser.mjs

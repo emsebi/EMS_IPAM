@@ -1,7 +1,7 @@
 {
   "id": "fiber-planner",
   "name": "Fiber Planner",
-  "version": "0.3.0-lab.4",
+  "version": "0.3.1-lab.5",
   "description": "Scoped cables, shared points, ordered routes and named image maps with independent point placements. Optical connections remain under development.",
   "enabled": true,
   "apiVersion": 1,
