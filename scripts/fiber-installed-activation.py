@@ -55,8 +55,17 @@ def private_json(path, value):
     path.chmod(0o600)
 
 
+CONFIGURATION_FIELDS = ('Id', 'Image', 'Config', 'HostConfig', 'Mounts')
+
+
 def configuration(obj):
-    return digest({k: obj[k] for k in ('Id', 'Image', 'Config', 'HostConfig', 'Mounts')})
+    value = {k: obj[k] for k in CONFIGURATION_FIELDS}
+    # Docker's inspect Mounts array has no semantic ordering. Compare every
+    # field of every mount, but not the order produced by Docker's map traversal.
+    destinations = [mount['Destination'] for mount in value['Mounts']]
+    require(len(destinations) == len(set(destinations)), 'Ambiguous installed mount destinations')
+    value['Mounts'] = sorted(value['Mounts'], key=lambda mount: mount['Destination'])
+    return digest(value)
 
 
 def identity():
@@ -324,7 +333,7 @@ class Activation:
         require(obj['State']['Running'], 'Existing app is stopped')
         mounts = [m for m in obj['Mounts'] if m['Destination'] == '/modules']
         require(len(mounts) == 1 and mounts[0]['Type'] == 'bind' and mounts[0]['RW'] is False, 'Unsupported installed module mount')
-        self.state = {'source': SOURCE_SHA, 'upgrade': self.upgrade, 'image': obj['Image'], 'config': configuration(obj),
+        self.state = {'source': SOURCE_SHA, 'upgrade': self.upgrade, 'configuration_format': 'mount-destination-order-v1', 'image': obj['Image'], 'config': configuration(obj),
                       'protected': identity(), 'source_dir': mounts[0]['Source'], 'tree': node(APP, TREE_JS),
                       'data': self.snapshot(APP), 'schema': self.schema(DB), 'portable_schema': self.schema(DB, portable=True), 'rehearsed': False}
         (self.directory / 'schema-before-private.sql').write_bytes(self.schema_dump(DB))
@@ -439,7 +448,17 @@ class Activation:
     def load(self):
         self.state = json.loads(self.evidence.read_text())
         require(self.state['source'] == SOURCE_SHA and self.state.get('upgrade', False) == self.upgrade and self.state['rehearsed'], 'Missing compatible preparation')
+        self.normalize_preparation_configuration()
         return self
+
+    def normalize_preparation_configuration(self):
+        if self.state.get('configuration_format') == 'mount-destination-order-v1':
+            return
+        require('configuration_format' not in self.state, 'Unsupported preparation configuration format')
+        original = json.loads((self.directory / 'installed-container-private.json').read_text())
+        require(digest({k: original[k] for k in CONFIGURATION_FIELDS}) == self.state['config'], 'Original private configuration identity changed')
+        self.state['config'] = configuration(original)
+        self.state['configuration_format'] = 'mount-destination-order-v1'
 
     def current_unchanged(self):
         return (configuration(inspect(APP)) == self.state['config'] and identity() == self.state['protected']
@@ -462,7 +481,12 @@ class Activation:
                 result[name] = check()
             except Exception as error:
                 result[name] = {'error_type': type(error).__name__}
-        return {'status': 'inspected', 'live_mutation': False, 'preconditions': result}
+        original = json.loads((self.directory / 'installed-container-private.json').read_text())
+        current = inspect(APP)
+        differences = [key for key in CONFIGURATION_FIELDS if original[key] != current[key]]
+        return {'status': 'inspected', 'live_mutation': False, 'preconditions': result,
+                'raw_configuration_fields_differ': differences,
+                'equivalent_after_mount_order_normalization': configuration(original) == configuration(current)}
 
     def capture_baseline(self):
         return AppBaseline(self.state['image'], self.state['config'])

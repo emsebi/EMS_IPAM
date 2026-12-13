@@ -323,7 +323,9 @@ class UIUpgradeTests(unittest.TestCase):
         a=self.adapter()
         a.directory=self.root
         a.state.update(config='expected',protected={'identity':'expected'},data={'stored':'expected'},schema='expected',backup_sha256='expected')
-        with patch.object(m,'inspect',return_value={}),patch.object(m,'configuration',return_value='expected'),patch.object(m,'identity',return_value={'identity':'expected'}),patch.object(m,'node',return_value=a.state['tree']),patch.object(a,'snapshot',return_value={'stored':'changed'}),patch.object(a,'schema',side_effect=RuntimeError('private database details')),patch.object(a,'edit_module') as edit:
+        original={key:[] for key in m.CONFIGURATION_FIELDS}
+        (self.root/'installed-container-private.json').write_text(json.dumps(original))
+        with patch.object(m,'inspect',return_value=original),patch.object(m,'configuration',return_value='expected'),patch.object(m,'identity',return_value={'identity':'expected'}),patch.object(m,'node',return_value=a.state['tree']),patch.object(a,'snapshot',return_value={'stored':'changed'}),patch.object(a,'schema',side_effect=RuntimeError('private database details')),patch.object(a,'edit_module') as edit:
             report=a.precondition_status()
             self.assertTrue(report['preconditions']['app_configuration'])
             self.assertTrue(report['preconditions']['protected_identity'])
@@ -332,6 +334,45 @@ class UIUpgradeTests(unittest.TestCase):
             self.assertFalse(report['live_mutation'])
             self.assertNotIn('private',str(report))
             edit.assert_not_called()
+
+
+class ConfigurationIdentityTests(unittest.TestCase):
+    def fixture(self):
+        return {'Id':'same-id','Image':'same-image','Config':{'Env':['VALUE=same']},'HostConfig':{'ReadonlyRootfs':True},
+                'Mounts':[{'Type':'bind','Source':'/a','Destination':'/modules','RW':False},
+                          {'Type':'bind','Source':'/b','Destination':'/backups','RW':True}]}
+
+    def test_mount_order_is_equivalent_but_every_mount_field_is_preserved(self):
+        import copy
+        original=self.fixture()
+        reversed_mounts=copy.deepcopy(original)
+        reversed_mounts['Mounts'].reverse()
+        self.assertEqual(m.configuration(original),m.configuration(reversed_mounts))
+        for field,value in [('Source','/different'),('RW',True),('Destination','/different'),('Type','volume')]:
+            changed=copy.deepcopy(original);changed['Mounts'][0][field]=value
+            self.assertNotEqual(m.configuration(original),m.configuration(changed))
+        for field,value in [('Id','new-id'),('Image','new-image'),('Config',{'Env':['VALUE=changed']}),('HostConfig',{'ReadonlyRootfs':False})]:
+            changed=copy.deepcopy(original);changed[field]=value
+            self.assertNotEqual(m.configuration(original),m.configuration(changed))
+        self.assertEqual(original,self.fixture())
+
+    def test_duplicate_mount_destinations_are_rejected(self):
+        obj=self.fixture();obj['Mounts'].append(dict(obj['Mounts'][0]))
+        with self.assertRaisesRegex(RuntimeError,'Ambiguous'):m.configuration(obj)
+
+    def test_legacy_evidence_is_bound_to_original_private_inspect(self):
+        with tempfile.TemporaryDirectory() as d:
+            a=m.Activation('123',upgrade=True);a.directory=Path(d)
+            original=self.fixture()
+            (a.directory/'installed-container-private.json').write_text(json.dumps(original))
+            a.state={'config':m.digest({k:original[k] for k in m.CONFIGURATION_FIELDS})}
+            a.normalize_preparation_configuration()
+            self.assertEqual(a.state['config'],m.configuration(original))
+            self.assertEqual(a.state['configuration_format'],'mount-destination-order-v1')
+            a.state={'config':'not-the-original-hash'}
+            with self.assertRaisesRegex(RuntimeError,'identity changed'):a.normalize_preparation_configuration()
+            a.state={'config':'irrelevant','configuration_format':'unknown'}
+            with self.assertRaisesRegex(RuntimeError,'Unsupported'):a.normalize_preparation_configuration()
 
 
 if __name__ == '__main__':
