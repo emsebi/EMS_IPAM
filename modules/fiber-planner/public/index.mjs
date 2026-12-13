@@ -133,7 +133,7 @@ export function createUi({state,page,request}){
       coreInfo.replaceChildren(...(core?[swatch(core.color),L('Core ','کور ')+core.number+' · '+L('Tube ','تیوب ')+tube.number+' · '+marked(tube)+' · '+L('Local core ','کور محلی ')+core.local+' · '+marked(core)]:[L('Enter a core number from 1 to ','شمارهٔ کور را از ۱ تا ')+profile.total+L('.',' وارد کنید.')]));
      };
      number.addEventListener('input',showCore);showCore();
-     const rows=E('tbody',{},...layout.map(t=>E('tr',{'data-preview-tube':t.number},E('td',{},swatch(t.color),L('Tube ','تیوب ')+t.number+' · '+marked(t)),E('td',{text:t.cores[0].number+'–'+t.cores.at(-1).number}),E('td',{text:t.cores.length}))));
+     const rows=E('tbody',{},...layout.map(t=>E('tr',{'data-preview-tube':t.number},E('td',{},swatch(t.color),L('Tube ','تیوب ')+t.number+' · '+marked(t)),E('td',{dir:'ltr',text:t.cores[0].number+'–'+t.cores.at(-1).number}),E('td',{text:t.cores.length}))));
      preview.append(E('strong',{id:'fpPreviewSummary',text:profile.total+' '+L('cores','کور')+' · '+profile.tubes.length+' '+L('tubes','تیوب')}),
       E('label',{class:'field'},E('span',{text:L('Inspect a core before saving','بررسی کور پیش از ذخیره')}),number),coreInfo,
       E('div',{class:'fp-preview-table'},E('table',{},E('thead',{},E('tr',{},...['Tube / marking','Global core range','Count'].map((en,i)=>E('th',{scope:'col',text:L(en,['تیوب / نشانه','بازهٔ کور سراسری','تعداد'][i])})))),rows)));

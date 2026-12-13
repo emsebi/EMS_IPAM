@@ -118,6 +118,7 @@ try{
  await page.locator('#fpField-tubes').fill('6,6,12');await page.locator('#fpPreviewProfile').click();
  assert.equal(await page.locator('#fpPreviewSummary').innerText(),'24 کور · 3 تیوب');await page.locator('#fpPreviewCoreNumber').fill('13');
  assert.match(await page.locator('#fpPreviewCoreInfo').innerText(),/تیوب 3 · سبز · کور محلی 1 · آبی/);
+ assert.equal(await page.locator('[data-preview-tube="3"] td').nth(1).evaluate(el=>getComputedStyle(el).direction),'ltr');
  await page.screenshot({path:'../docs/test-results/fiber-cables-profile-preview-fa.png',fullPage:true});
  await page.locator('.fp-dialog').getByRole('button',{name:'انصراف',exact:true}).click();
  assert.equal((await api('GET','/api/fiber-planner/cables?companyId=test-co')).items.length,2);
