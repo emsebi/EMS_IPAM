@@ -16,9 +16,9 @@ jobs:
     runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
     timeout-minutes: 15
     env:
-      FIBER_ACTION: inspect-restore
+      FIBER_ACTION: prepare
       FIBER_SOURCE_SHA: 0d210502bb276867f4341648a29fc6ffb46c0ad5
-      FIBER_PREPARATION: '49043108203'
+      FIBER_PREPARATION: ${{ github.run_id }}
     steps:
       - name: Fetch exact reviewed source into a private temporary checkout
         shell: bash

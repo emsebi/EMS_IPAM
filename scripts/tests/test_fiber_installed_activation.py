@@ -11,6 +11,30 @@ spec.loader.exec_module(m)
 
 
 class ActivationGuardTests(unittest.TestCase):
+    def test_literal_array_cast_restore_is_equivalent_but_strict_identity_is_not_relaxed(self):
+        before=b" CONSTRAINT vendor_check CHECK (((vendor)::text = ANY ((ARRAY['one'::character varying, 'two'::character varying])::text[])))"
+        after=b" CONSTRAINT vendor_check CHECK (((vendor)::text = ANY (ARRAY[('one'::character varying)::text, ('two'::character varying)::text])))"
+        self.assertEqual(m.canonical_constraint_cast(before),after)
+        self.assertEqual(m.schema_fingerprint(before,True),m.schema_fingerprint(after,True))
+        self.assertNotEqual(m.schema_fingerprint(before),m.schema_fingerprint(after))
+        for changed in (after.replace(b'two',b'three'),after.replace(b'ANY',b'ALL'),after.replace(b'character varying',b'character'),after+b' NOT VALID'):
+            if changed!=after:self.assertNotEqual(m.schema_fingerprint(before,True),m.schema_fingerprint(changed,True))
+
+    def test_cast_canonicalization_keeps_literal_order_and_escaped_quotes(self):
+        before=b"CONSTRAINT c CHECK (x = ANY ((ARRAY['a''b'::character varying, 'a,b'::character varying])::text[])))"
+        after=b"CONSTRAINT c CHECK (x = ANY (ARRAY[('a''b'::character varying)::text, ('a,b'::character varying)::text])))"
+        self.assertEqual(m.canonical_constraint_cast(before),after)
+        self.assertNotEqual(m.canonical_constraint_cast(before),after.replace(b"'a''b'",b"__first__").replace(b"'a,b'",b"'a''b'").replace(b"__first__",b"'a,b'"))
+
+    def test_general_array_expressions_and_nonconstraint_sql_remain_strict(self):
+        for line in (b"CONSTRAINT c CHECK (x = ANY ((ARRAY[column_value::character varying])::text[])))",
+                     b"CONSTRAINT c CHECK (x = ANY ((ARRAY['a'::text])::text[])))",
+                     b"SELECT ((ARRAY['a'::character varying])::text[])",
+                     b"CONSTRAINT c CHECK (x = '((ARRAY[''a''::character varying])::text[])')",
+                     b"CONSTRAINT c CHECK (x = $$((ARRAY['a'::character varying])::text[])$$)",
+                     b'CONSTRAINT "c" CHECK (x = ANY ((ARRAY[\'a\'::character varying])::text[])))'):
+            self.assertEqual(m.canonical_constraint_cast(line),line)
+
     def test_schema_diagnostics_do_not_publish_sql_values_or_comments(self):
         before=b"-- Name: t; Type: TABLE; Schema: public; Owner: old\nCREATE TABLE t(id integer);\n\\restrict abc\n"
         after=b"-- Name: t; Type: TABLE; Schema: public; Owner: new\nCREATE TABLE t(id text DEFAULT 'private-value');\n-- private-comment\n\\restrict def\n"

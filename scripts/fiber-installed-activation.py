@@ -114,6 +114,27 @@ def node(name, source):
     return json.loads(command('docker', 'exec', name, 'node', '-e', source, timeout=90))
 
 
+def canonical_constraint_cast(line):
+    """Normalize only PostgreSQL's equivalent varchar-literal array -> text cast.
+
+    Restore reparses an array cast as individual element casts. Keep every
+    literal, its order, the varchar cast and all surrounding CHECK SQL. Do not
+    normalize general expressions, quoted identifiers or escape/dollar strings.
+    Live pre/post identity uses the strict fingerprint, never this conversion.
+    """
+    if not line.lstrip().startswith(b'CONSTRAINT ') or any(x in line for x in (b'\\', b'$', b'"')):
+        return line
+    literal = rb"'(?:[^']|'')*'::character varying"
+    pattern = re.compile(rb"\(\(ARRAY\[(" + literal + rb"(?:, " + literal + rb")*)\]\)::text\[\]\)")
+    strings = [(m.start(), m.end()) for m in re.finditer(rb"'(?:[^']|'')*'", line)]
+    def replace(match):
+        if any(start <= match.start() < end for start, end in strings):
+            return match.group()
+        items = re.findall(literal, match.group(1))
+        return b'(ARRAY[' + b', '.join(b'(' + item + b')::text' for item in items) + b'])'
+    return pattern.sub(replace, line)
+
+
 def schema_fingerprint(raw, portable=False):
     lines = [x for x in raw.splitlines() if not x.startswith((b'\\restrict ', b'\\unrestrict '))]
     if not portable:
@@ -125,7 +146,7 @@ def schema_fingerprint(raw, portable=False):
                 blocks.append(b'\n'.join(current).strip())
             current = [line.split(b'; Owner: ', 1)[0]]
         elif line not in (b'--', b'-- PostgreSQL database dump', b'-- PostgreSQL database dump complete') and not line.startswith((b'-- Dumped from database version ', b'-- Dumped by pg_dump version ')):
-            current.append(line)
+            current.append(canonical_constraint_cast(line))
     if current:
         blocks.append(b'\n'.join(current).strip())
     return hashlib.sha256(b'\n\n'.join(sorted(x for x in blocks if x))).hexdigest()
