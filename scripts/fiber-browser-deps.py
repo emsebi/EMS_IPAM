@@ -8,15 +8,21 @@ Only the browser process receives the private library/font paths.
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
 from xml.sax.saxutils import escape
 
 
 def run(args, cwd=None):
-    result = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=180)
+    result = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=300)
     if result.returncode:
+        # Diagnose transport failures without publishing repository URLs or
+        # any credentials configured in the host's package sources.
+        output = result.stdout + result.stderr
+        known = ['404 Not Found', 'Connection timed out', 'Could not resolve',
+                 'Temporary failure resolving', 'Connection failed',
+                 'Unable to locate package', 'No space left on device']
+        print(json.dumps({'package_errors': [x for x in known if x.lower() in output.lower()]}), flush=True)
         raise RuntimeError(args[0] + ' failed, exit ' + str(result.returncode))
     return result.stdout
 
@@ -27,24 +33,29 @@ def main():
     root.mkdir(mode=0o700)
     archives = root / 'archives'
     archives.mkdir()
+    # Runtime libraries only. APT's recursive graph includes every alternative
+    # font and optional Mesa/LLVM drivers that headless Chromium does not use.
     requested = ['libatk1.0-0t64', 'libatk-bridge2.0-0t64', 'libnss3', 'libnspr4',
                  'libdbus-1-3', 'libcups2t64', 'libdrm2', 'libxkbcommon0',
                  'libxcomposite1', 'libxdamage1', 'libxfixes3', 'libxrandr2',
                  'libgbm1', 'libasound2t64', 'libatspi2.0-0t64', 'libpango-1.0-0',
-                 'libcairo2', 'fonts-liberation', 'fonts-noto-core']
-    graph = run(['apt-cache', 'depends', '--recurse', '--no-recommends', '--no-suggests',
-                 '--no-conflicts', '--no-breaks', '--no-replaces', '--no-enhances', *requested])
-    packages = set(requested)
-    packages.update(line for line in graph.splitlines()
-                    if re.fullmatch(r'[a-z0-9][a-z0-9+.-]*(?::[a-z0-9]+)?', line))
+                 'libcairo2', 'libavahi-client3', 'libavahi-common3', 'libdatrie1',
+                 'libfontconfig1', 'libgraphite2-3', 'libharfbuzz0b', 'libpixman-1-0',
+                 'libthai0', 'libx11-xcb1', 'libxcb-dri3-0', 'libxcb-present0',
+                 'libxcb-randr0', 'libxcb-render0', 'libxcb-shm0', 'libxcb-sync1',
+                 'libxcb-xfixes0', 'libxi6', 'libxcursor1', 'libxrender1', 'libxres1',
+                 'libxshmfence1', 'libwayland-server0', 'fonts-liberation', 'fonts-noto-core']
     missing = []
-    for package in sorted(packages):
+    for package in sorted(set(requested)):
         status = subprocess.run(['dpkg-query', '-W', '-f=${db:Status-Abbrev}', package],
                                 capture_output=True, text=True, timeout=15)
         if status.returncode or not status.stdout.startswith('ii'):
             missing.append(package)
     if missing:
-        run(['apt-get', 'download', *missing], cwd=archives)
+        print(json.dumps({'browser_packages_required': missing}), flush=True)
+        run(['apt-get', '-o', 'Acquire::ForceIPv4=true', '-o', 'Acquire::Retries=0',
+             '-o', 'Acquire::http::Timeout=30', '-o', 'Acquire::https::Timeout=30',
+             'download', *missing], cwd=archives)
         for archive in sorted(archives.glob('*.deb')):
             run(['dpkg-deb', '--extract', str(archive), str(root)])
     (root / 'font-cache').mkdir()
