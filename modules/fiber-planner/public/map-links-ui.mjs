@@ -34,7 +34,7 @@ export function mapLinksUi({root,E,btn,L,request,canEdit,map,point,owns,navigate
    }catch(e){if(n===selection&&current())error.textContent=e.message;}
   }
   async function find(){if(busy)return;const n=++lookup;++selection;clear();maps.replaceChildren();error.textContent='';
-   try{const data=await request(api+'?'+new URLSearchParams({companyId:map.companyId,q:search.value}));if(n!==lookup||!current())return;
+   try{const data=await request(api.slice(0,-1)+'?'+new URLSearchParams({companyId:map.companyId,q:search.value}));if(n!==lookup||!current())return;
     maps.append(E('option',{value:'',text:L('Choose destination map','انتخاب نقشهٔ مقصد')}),...data.items.filter(m=>m.id!==map.id).map(m=>E('option',{value:m.id,text:m.code+' · '+m.name})));
     notice.textContent=data.hasMore?L('First 200 maps; narrow the search.','۲۰۰ نقشهٔ اول؛ جست‌وجو را محدودتر کنید.'):maps.options.length===1?L('No other matching map.','نقشهٔ دیگری با این مشخصات نیست.'):'';
    }catch(e){if(n===lookup&&current())error.textContent=e.message;}
