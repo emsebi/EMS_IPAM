@@ -4,6 +4,9 @@ import sys
 import json
 import subprocess
 import unittest
+import tempfile
+import shutil
+import hashlib
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -133,6 +136,188 @@ class ActivationGuardTests(unittest.TestCase):
             self.assertTrue(a.restore_baseline(None))
             edit.assert_not_called()
             run.assert_not_called()
+
+
+class UIUpgradeTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.old = self.root / 'old'
+        self.new = self.root / 'new'
+        (self.old / 'public').mkdir(parents=True)
+        (self.old / 'migrations').mkdir()
+        (self.old / 'server').mkdir()
+        (self.old / 'module.json').write_text(json.dumps({'id':'fiber-planner','version':'0.5.2-lab.9','permissions':['fiber:view','fiber:edit']}))
+        for path, body in [('public/index.mjs','old UI'), ('public/style.css','old style'), ('server/index.mjs','unchanged backend'), ('migrations/001.sql','unchanged migration')]:
+            (self.old / path).write_text(body)
+        shutil.copytree(self.old, self.new)
+        (self.new / 'public/index.mjs').write_text('new UI')
+        (self.new / 'module.json').write_text((self.new / 'module.json').read_text().replace('0.5.2-lab.9','0.5.3-lab.10'))
+
+    def test_only_reviewed_ui_and_version_are_allowed(self):
+        self.assertEqual(m.assert_ui_upgrade(self.old, self.new), ['module.json','public/index.mjs'])
+        (self.new / 'public/style.css').write_text('new style')
+        self.assertEqual(m.assert_ui_upgrade(self.old, self.new), ['module.json','public/index.mjs','public/style.css'])
+
+    def test_backend_or_migration_changes_are_rejected(self):
+        for path in ('server/index.mjs','migrations/001.sql'):
+            with self.subTest(path=path):
+                original=(self.new/path).read_bytes()
+                (self.new/path).write_text('changed')
+                with self.assertRaisesRegex(RuntimeError,'backend, migration'):
+                    m.assert_ui_upgrade(self.old,self.new)
+                (self.new/path).write_bytes(original)
+
+    def test_added_or_missing_files_are_rejected(self):
+        extra=self.new/'public/extra.mjs'
+        extra.write_text('extra')
+        with self.assertRaisesRegex(RuntimeError,'add or remove'):
+            m.assert_ui_upgrade(self.old,self.new)
+        extra.unlink()
+        (self.new/'public/style.css').unlink()
+        with self.assertRaisesRegex(RuntimeError,'add or remove'):
+            m.assert_ui_upgrade(self.old,self.new)
+
+    def test_manifest_permissions_or_unsupported_version_are_rejected(self):
+        manifest=json.loads((self.new/'module.json').read_text())
+        for change in ({'permissions':['admin']}, {'version':'0.6.0'}):
+            with self.subTest(change=change):
+                (self.new/'module.json').write_text(json.dumps({**manifest,**change}))
+                with self.assertRaises(RuntimeError):m.assert_ui_upgrade(self.old,self.new)
+
+    def test_permissions_symlinks_and_special_files_are_rejected(self):
+        path=self.new/'public/index.mjs'
+        mode=path.stat().st_mode
+        path.chmod(0o777)
+        with self.assertRaisesRegex(RuntimeError,'permissions'):m.assert_ui_upgrade(self.old,self.new)
+        path.chmod(mode)
+        path.unlink()
+        path.symlink_to(self.old/'public/index.mjs')
+        with self.assertRaisesRegex(RuntimeError,'Linked'):m.assert_ui_upgrade(self.old,self.new)
+        path.unlink()
+        import os
+        os.mkfifo(path)
+        with self.assertRaisesRegex(RuntimeError,'Unsupported'):m.assert_ui_upgrade(self.old,self.new)
+
+    def test_candidate_digest_matches_container_verification(self):
+        fixture="process.env.EMS_MODULES_DIR="+json.dumps(str(self.root))+";"
+        result=subprocess.run(['node','-e',fixture+m.TREE_JS],capture_output=True,text=True,check=True)
+        self.assertEqual(json.loads(result.stdout)['new'],m.module_tree(self.new))
+
+    def adapter(self):
+        a=m.Activation('123',upgrade=True)
+        a.state={'tree':{'radius':'original',m.MODULE:'old'},'candidate_tree':'reviewed','modules':['radius',m.MODULE]}
+        return a
+
+    def test_upgrade_does_not_duplicate_existing_module(self):
+        self.assertEqual(self.adapter().expected_modules(),['radius',m.MODULE])
+
+    def test_upgrade_snapshot_includes_fiber_rows_ledger_and_migration_checksums(self):
+        fixture=r"""
+        const realRequire=require,fixtureCrypto=realRequire('crypto');
+        const checksum=fixtureCrypto.createHash('sha256').update('SQL').digest('hex');
+        const ledger=[{module_id:'core',version:'001-baseline-1.7',checksum},{module_id:'fiber-planner',version:'001',checksum}];
+        const fakeFs={
+          readdirSync:p=>p==='/modules'?['fiber-planner']:p.endsWith('/fiber-planner/migrations')?['001.sql']:[],
+          existsSync:()=>true,
+          readFileSync:p=>p.endsWith('module.json')?'{}':'SQL'
+        };
+        class FixturePool{async query(sql){
+          if(sql.includes('pg_tables'))return {rows:[{tablename:'fiber_planner_cables'},{tablename:'companies'},{tablename:'sessions'}]};
+          if(sql.includes('schema_migrations'))return {rows:sql.includes('WHERE module_id')?ledger.slice(0,1):ledger};
+          if(sql.startsWith('SELECT md5'))return {rows:[{h:sql.includes('fiber_planner_cables')?'fiber-content':'company-content'}]};
+          return {rows:[]};
+        }async end(){}}
+        require=name=>name==='pg'?{Pool:FixturePool}:name==='fs'?fakeFs:realRequire(name);
+        """
+        with patch.object(m,'node',side_effect=lambda name,source:json.loads(subprocess.run(['node','-e',fixture+source],capture_output=True,text=True,check=True).stdout)):
+            full=self.adapter().snapshot('fixture')
+            initial=m.Activation('123').snapshot('fixture')
+        self.assertIn('fiber_planner_cables',full['tables'])
+        self.assertNotIn('fiber_planner_cables',initial['tables'])
+        self.assertEqual(len(full['ledger']),2)
+        self.assertEqual(len(initial['ledger']),1)
+        self.assertEqual(full['pendingExisting'],[])
+        self.assertNotIn('sessions',full['tables'])
+
+    def test_upgrade_schema_dump_includes_fiber_schema(self):
+        with patch.object(m,'command',return_value=b'schema') as command:
+            self.adapter().schema_dump('fixture-db')
+            self.assertNotIn('--exclude-table',command.call_args.args[-1])
+            m.Activation('123').schema_dump('fixture-db')
+            self.assertIn('--exclude-table="fiber_planner_*"',command.call_args.args[-1])
+
+    def run_swap(self,operation,dest):
+        return subprocess.run(['sh','-ec',m.upgrade_script(operation,'123',str(dest),str(self.new))],capture_output=True)
+
+    def test_real_swap_rollback_retains_both_versions_and_other_modules(self):
+        dest=self.root/'installed'
+        dest.mkdir()
+        shutil.copytree(self.old,dest/m.MODULE)
+        (dest/'unrelated').mkdir()
+        (dest/'unrelated/config').write_text('untouched')
+        before=m.module_inventory(dest/'unrelated')
+        self.assertEqual(self.run_swap('install',dest).returncode,0)
+        self.assertEqual(m.module_tree(dest/m.MODULE),m.module_tree(self.new))
+        self.assertEqual(m.module_tree(dest/'_fiber_activation_previous_123'),m.module_tree(self.old))
+        self.assertEqual(self.run_swap('rollback',dest).returncode,0)
+        self.assertEqual(m.module_tree(dest/m.MODULE),m.module_tree(self.old))
+        self.assertEqual(m.module_tree(dest/'_fiber_activation_failed_123'),m.module_tree(self.new))
+        self.assertEqual(m.module_inventory(dest/'unrelated'),before)
+
+    def test_partial_swap_with_missing_active_directory_can_be_restored(self):
+        dest=self.root/'installed'
+        dest.mkdir()
+        shutil.copytree(self.old,dest/'_fiber_activation_previous_123')
+        self.assertEqual(self.run_swap('rollback',dest).returncode,0)
+        self.assertEqual(m.module_tree(dest/m.MODULE),m.module_tree(self.old))
+
+    def test_existing_previous_version_is_never_overwritten(self):
+        dest=self.root/'installed'
+        dest.mkdir()
+        shutil.copytree(self.old,dest/m.MODULE)
+        shutil.copytree(self.old,dest/'_fiber_activation_previous_123')
+        before=m.module_inventory(dest)
+        self.assertNotEqual(self.run_swap('install',dest).returncode,0)
+        self.assertEqual(m.module_inventory(dest),before)
+
+    def test_rollback_checks_previous_bytes_and_restarts_only_app(self):
+        for active in (None,'reviewed'):
+            with self.subTest(active=active):
+                a=self.adapter()
+                tree={'radius':'original'} if active is None else {'radius':'original',m.MODULE:active}
+                with patch.object(m,'node',return_value=tree),patch.object(a,'previous_tree',return_value='old'),patch.object(a,'edit_module') as edit,patch.object(m,'command') as run:
+                    self.assertTrue(a.restore_baseline(None))
+                    edit.assert_called_once_with('rollback')
+                    run.assert_called_once_with('docker','restart',m.APP)
+
+    def test_changed_previous_or_active_module_refuses_rollback(self):
+        for active,previous in (('reviewed','unknown'),('unknown','old')):
+            a=self.adapter()
+            with patch.object(m,'node',return_value={m.MODULE:active}),patch.object(a,'previous_tree',return_value=previous),patch.object(a,'edit_module') as edit,patch.object(m,'command') as run:
+                with self.assertRaises(RuntimeError):a.restore_baseline(None)
+                edit.assert_not_called()
+                run.assert_not_called()
+
+    def test_no_restart_if_upgrade_failed_before_swap(self):
+        a=self.adapter()
+        with patch.object(m,'node',return_value=a.state['tree']),patch.object(a,'edit_module') as edit,patch.object(m,'command') as run:
+            self.assertTrue(a.restore_baseline(None))
+            edit.assert_not_called()
+            run.assert_not_called()
+
+    def test_changed_candidate_is_rejected_before_live_edit(self):
+        a=self.adapter()
+        a.directory=self.root
+        shutil.copytree(self.new,self.root/'candidate')
+        (self.root/'database.dump').write_bytes(b'backup')
+        a.state.update(rehearsed=True,backup_sha256=hashlib.sha256(b'backup').hexdigest(),candidate_tree=m.module_tree(self.new))
+        with patch.object(a,'current_unchanged',return_value=True):
+            self.assertTrue(a.verify_preconditions(None))
+            (self.root/'candidate/public/index.mjs').write_text('changed after rehearsal')
+            with self.assertRaisesRegex(RuntimeError,'candidate identity'):a.verify_preconditions(None)
+
 
 
 if __name__ == '__main__':

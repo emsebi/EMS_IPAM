@@ -27,7 +27,7 @@ DB = 'ems-ipam-db-1'
 PROTECTED = (DB, 'ems-ipam-radius_ops-1')
 ROOT = Path('/home/emsrunner/ems-ipam-lab/fiber-activation')
 MODULE = 'fiber-planner'
-SOURCE_SHA = '0d210502bb276867f4341648a29fc6ffb46c0ad5'
+SOURCE_SHA = 'f2db993b5cbfd1c1a7e43b6f756fd64322ad235b'
 CODE = Path(__file__).resolve().parents[1]
 
 
@@ -87,18 +87,18 @@ const sha=x=>c.createHash('sha256').update(x).digest('hex');
 (async()=>{try{
  await q("SET statement_timeout='30s'");
  const tables=(await q("SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename")).rows;
- for(const {tablename:t} of tables){if(skip.has(t)||t.startsWith('fiber_planner_')||t==='schema_migrations')continue;
+ for(const {tablename:t} of tables){if(skip.has(t)||(!includeFiber&&t.startsWith('fiber_planner_'))||t==='schema_migrations')continue;
   if(!/^[a-z0-9_]+$/.test(t))throw Error('Unexpected table');
   const rows=(await q('SELECT md5(row_to_json(t)::text) AS h FROM "'+t+'" t ORDER BY h')).rows;
   result.tables[t]={count:rows.length,sha:sha(JSON.stringify(rows))};
  }
- result.ledger=(await q("SELECT module_id,version,checksum FROM schema_migrations WHERE module_id <> 'fiber-planner' ORDER BY module_id,version")).rows;
+ result.ledger=(await q("SELECT module_id,version,checksum FROM schema_migrations "+(includeFiber?"":"WHERE module_id <> 'fiber-planner'")+" ORDER BY module_id,version")).rows;
  const ledger=new Map(result.ledger.map(x=>[x.module_id+'/'+x.version,x.checksum]));
  const expected=[['core','001-baseline-1.7','/app/server/schema.sql']];
  for(const f of fs.readdirSync('/app/server/migrations').filter(x=>x.endsWith('.sql')))expected.push(['core',f.slice(0,-4),'/app/server/migrations/'+f]);
  const root=process.env.EMS_MODULES_DIR||'/modules';
  for(const name of fs.readdirSync(root)){
-  if(name=== 'fiber-planner'||name.startsWith('_'))continue;
+  if((!includeFiber&&name==='fiber-planner')||name.startsWith('_'))continue;
   const mf=p.join(root,name,'module.json');if(!fs.existsSync(mf))continue;
   const m=JSON.parse(fs.readFileSync(mf));if(m.enabled===false)continue;
   const dir=p.join(root,name,'migrations');if(!fs.existsSync(dir))continue;
@@ -152,13 +152,14 @@ def schema_fingerprint(raw, portable=False):
     return hashlib.sha256(b'\n\n'.join(sorted(x for x in blocks if x))).hexdigest()
 
 
-def schema_dump(db):
+def schema_dump(db, include_fiber=False):
     return command('docker', 'exec', db, 'sh', '-c',
-                  'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --schema-only --no-owner --no-acl --exclude-table="fiber_planner_*"')
+                  'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --schema-only --no-owner --no-acl' +
+                  ('' if include_fiber else ' --exclude-table="fiber_planner_*"'))
 
 
-def schema(db, portable=False):
-    return schema_fingerprint(schema_dump(db), portable)
+def schema(db, portable=False, include_fiber=False):
+    return schema_fingerprint(schema_dump(db, include_fiber), portable)
 
 
 def schema_difference(before, after):
@@ -222,13 +223,90 @@ AUTH_CHECK_JS = r'''
 '''
 
 
+UI_FILES = frozenset(('public/index.mjs', 'public/style.css', 'module.json'))
+
+
+def module_inventory(directory):
+    """Include file/directory permissions and reject links before any live edit."""
+    result = {}
+    def walk(path):
+        require(not path.is_symlink(), 'Linked module source is forbidden')
+        mode = path.stat().st_mode & 0o777
+        key = path.relative_to(directory).as_posix()
+        if path.is_dir():
+            result[key] = ('directory', mode, None)
+            for child in sorted(path.iterdir()):
+                walk(child)
+        else:
+            require(path.is_file(), 'Unsupported module source')
+            result[key] = ('file', mode, hashlib.sha256(path.read_bytes()).hexdigest())
+    walk(directory)
+    return result
+
+
+def module_tree(directory):
+    entries = [[path, mode, checksum] for path, (kind, mode, checksum) in module_inventory(directory).items() if kind == 'file']
+    return hashlib.sha256(json.dumps(entries, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+
+
+def assert_ui_upgrade(previous, candidate):
+    before, after = module_inventory(previous), module_inventory(candidate)
+    require(before.keys() == after.keys(), 'UI upgrade cannot add or remove module files')
+    changed = []
+    for path in before:
+        require(before[path][:2] == after[path][:2], 'UI upgrade cannot change file type or permissions')
+        if before[path] != after[path]:
+            require(path in UI_FILES, 'UI upgrade contains backend, migration or unsupported asset changes')
+            changed.append(path)
+    old = json.loads((previous / 'module.json').read_text())
+    new = json.loads((candidate / 'module.json').read_text())
+    require(old.pop('version') == '0.5.2-lab.9' and new.pop('version') == '0.5.3-lab.10', 'Unreviewed UI upgrade versions')
+    require(old == new, 'UI upgrade cannot change module permissions or configuration')
+    require('module.json' in changed and len(changed) > 1, 'No UI upgrade to install')
+    return sorted(changed)
+
+
+def upgrade_script(operation, preparation, destination='/dest', candidate='/candidate'):
+    """Stage before swapping; retain both versions for a recoverable partial swap."""
+    import shlex
+    require(re.fullmatch(r'[0-9]+', preparation), 'Invalid preparation ID')
+    active = shlex.quote(destination + '/' + MODULE)
+    staging = shlex.quote(destination + '/_fiber_activation_staging_' + preparation)
+    previous = shlex.quote(destination + '/_fiber_activation_previous_' + preparation)
+    failed = shlex.quote(destination + '/_fiber_activation_failed_' + preparation)
+    if operation == 'install':
+        return (f'test -d {active} && test ! -e {previous} && test ! -e {staging} && '
+                f'cp -a {shlex.quote(candidate)} {staging} && mv {active} {previous} && mv {staging} {active}')
+    require(operation == 'rollback', 'Invalid upgrade operation')
+    return (f'test -d {previous} && test ! -e {failed} && '
+            f'if test -e {active}; then mv {active} {failed}; fi && mv {previous} {active}')
+
+
 class Activation:
-    def __init__(self, preparation):
+    def __init__(self, preparation, upgrade=False):
         self.directory = ROOT / preparation
         require(re.fullmatch(r'[0-9]+', preparation), 'Invalid preparation ID')
         self.evidence = self.directory / 'evidence.json'
         self.state = None
         self.staged = False
+        self.upgrade = upgrade
+
+    def snapshot(self, app):
+        return node(app, 'const includeFiber='+json.dumps(self.upgrade)+';\n'+SNAPSHOT_JS)
+
+    def schema(self, db, portable=False):
+        return schema(db, portable, include_fiber=self.upgrade)
+
+    def schema_dump(self, db):
+        return schema_dump(db, include_fiber=self.upgrade)
+
+    def expected_modules(self):
+        return self.state['modules'] if self.upgrade else self.state['modules'] + [MODULE]
+
+    def previous_tree(self):
+        name = '_fiber_activation_previous_' + self.directory.name
+        source = TREE_JS.replace("!name.startsWith('_fiber_activation_')", 'name==='+json.dumps(name))
+        return node(APP, source).get(name)
 
     def save(self):
         private_json(self.evidence, self.state)
@@ -246,11 +324,11 @@ class Activation:
         require(obj['State']['Running'], 'Existing app is stopped')
         mounts = [m for m in obj['Mounts'] if m['Destination'] == '/modules']
         require(len(mounts) == 1 and mounts[0]['Type'] == 'bind' and mounts[0]['RW'] is False, 'Unsupported installed module mount')
-        self.state = {'source': SOURCE_SHA, 'image': obj['Image'], 'config': configuration(obj),
+        self.state = {'source': SOURCE_SHA, 'upgrade': self.upgrade, 'image': obj['Image'], 'config': configuration(obj),
                       'protected': identity(), 'source_dir': mounts[0]['Source'], 'tree': node(APP, TREE_JS),
-                      'data': node(APP, SNAPSHOT_JS), 'schema': schema(DB), 'portable_schema': schema(DB, portable=True), 'rehearsed': False}
-        (self.directory / 'schema-before-private.sql').write_bytes(schema_dump(DB))
-        require(MODULE not in self.state['tree'], 'Fiber is already installed; explicit upgrade review required')
+                      'data': self.snapshot(APP), 'schema': self.schema(DB), 'portable_schema': self.schema(DB, portable=True), 'rehearsed': False}
+        (self.directory / 'schema-before-private.sql').write_bytes(self.schema_dump(DB))
+        require((MODULE in self.state['tree']) == self.upgrade, 'Installed Fiber state does not match explicit operation')
         require(not self.state['data']['pendingExisting'], 'Installed modules have pending or changed migrations')
         health = node(APP, "fetch('http://127.0.0.1:8080/health').then(r=>r.json()).then(x=>console.log(JSON.stringify(x)))")
         self.state['modules'] = health['modules']
@@ -263,12 +341,15 @@ class Activation:
         command('docker', 'cp', APP + ':/modules/.', str(self.directory / 'modules'))
         (self.directory / 'modules').chmod(0o755)
         shutil.copytree(CODE / 'modules' / MODULE, self.directory / 'candidate')
+        if self.upgrade:
+            self.state['changed_ui_files'] = assert_ui_upgrade(self.directory / 'modules' / MODULE, self.directory / 'candidate')
         self.rehearse(obj, dump)
         require(self.current_unchanged(), 'Installed state changed during rehearsal')
         self.state['rehearsed'] = True
         self.save()
         return {'status': 'rehearsed', 'preparation': self.directory.name, 'source': SOURCE_SHA,
-                'checks': self.state['checks'], 'live_mutation': False}
+                'checks': self.state['checks'], 'ui_only_upgrade': self.upgrade,
+                'changed_ui_files': self.state.get('changed_ui_files', []), 'live_mutation': False}
 
     def rehearse(self, original, dump):
         tag = 'ems-fiber-check-' + uuid.uuid4().hex[:12]
@@ -303,7 +384,7 @@ class Activation:
                 time.sleep(1)
             command('docker', 'exec', '-i', db, 'pg_restore', '--exit-on-error', '--no-owner', '--no-acl', '-U', db_user, '-d', db_name, data=dump, timeout=180)
             check('private-backup-restored-on-VM')
-            restored_schema = schema_dump(db)
+            restored_schema = self.schema_dump(db)
             if schema_fingerprint(restored_schema, True) != self.state['portable_schema']:
                 (self.directory / 'schema-restored-private.sql').write_bytes(restored_schema)
                 print(json.dumps({'schema_difference': schema_difference((self.directory / 'schema-before-private.sql').read_bytes(), restored_schema)}), flush=True)
@@ -314,28 +395,34 @@ class Activation:
                     '--mount', 'type=bind,src='+str(modules)+',dst=/modules,readonly',
                     '--mount', 'type=bind,src='+str(backups)+',dst=/backups', original['Image'])
             require(wait_health(app, self.state['modules']), 'Installed baseline failed restored startup')
-            require(node(app, SNAPSHOT_JS) == self.state['data'], 'Existing records or ledger changed at startup')
-            require(schema(db, portable=True) == self.state['portable_schema'], 'Existing schema changed at startup')
+            require(self.snapshot(app) == self.state['data'], 'Existing records or ledger changed at startup')
+            require(self.schema(db, portable=True) == self.state['portable_schema'], 'Existing schema changed at startup')
             check('installed-image-and-frozen-modules-startup-preserved')
+            if self.upgrade:
+                candidate.rename(modules / ('_fiber_activation_previous_'+self.directory.name))
+                check('UI-only-allowlist-and-unchanged-backend-migrations')
             shutil.copytree(self.directory / 'candidate', candidate)
             command('docker', 'restart', app)
-            expected = self.state['modules'] + [MODULE]
+            expected = self.expected_modules()
             require(wait_health(app, expected), 'Fiber did not load with installed runtime')
-            check('fiber-migrations-and-installed-SDK-compatible')
+            check('fiber-UI-upgrade-and-installed-SDK-compatible' if self.upgrade else 'fiber-migrations-and-installed-SDK-compatible')
             self.state['candidate_tree'] = node(app, TREE_JS)[MODULE]
-            require(node(app, SNAPSHOT_JS) == self.state['data'] and schema(db, portable=True) == self.state['portable_schema'], 'Fiber changed existing schema or rows')
+            require(self.snapshot(app) == self.state['data'] and self.schema(db, portable=True) == self.state['portable_schema'], 'Fiber changed existing schema or rows')
             check('existing-schema-records-permissions-and-migration-ledger-preserved')
             self.state['api'] = node(app, AUTH_CHECK_JS)
             require(self.state['api'].get('ok') is True, 'Fiber API compatibility failed at '+str(self.state['api'].get('stage'))+' status '+str(self.state['api'].get('status')))
             check('configured-admin-and-fiber-API-authentication')
             command('docker', 'restart', app)
-            require(wait_health(app, expected) and node(app, SNAPSHOT_JS) == self.state['data'], 'Fiber restart failed or changed existing data')
+            require(wait_health(app, expected) and self.snapshot(app) == self.state['data'], 'Fiber restart failed or changed existing data')
             check('fiber-restart-idempotence')
             candidate.rename(modules / ('_fiber_activation_rollback_'+tag))
+            if self.upgrade:
+                (modules / ('_fiber_activation_previous_'+self.directory.name)).rename(candidate)
             command('docker', 'restart', app)
-            require(wait_health(app, self.state['modules']), 'Module removal rollback failed')
-            require(node(app, SNAPSHOT_JS) == self.state['data'] and schema(db, portable=True) == self.state['portable_schema'], 'Rollback changed existing data/schema')
-            check('original-app-module-removal-rollback-verified')
+            require(wait_health(app, self.state['modules']), 'Module rollback failed')
+            require(node(app, TREE_JS) == self.state['tree'], 'Rollback did not restore exact module bytes')
+            require(self.snapshot(app) == self.state['data'] and self.schema(db, portable=True) == self.state['portable_schema'], 'Rollback changed existing data/schema')
+            check('original-Fiber-version-rollback-verified' if self.upgrade else 'original-app-module-removal-rollback-verified')
         finally:
             # Only unique owned disposable objects may be removed; never a live service.
             for name in (app, db):
@@ -351,13 +438,13 @@ class Activation:
 
     def load(self):
         self.state = json.loads(self.evidence.read_text())
-        require(self.state['source'] == SOURCE_SHA and self.state['rehearsed'], 'Missing compatible preparation')
+        require(self.state['source'] == SOURCE_SHA and self.state.get('upgrade', False) == self.upgrade and self.state['rehearsed'], 'Missing compatible preparation')
         return self
 
     def current_unchanged(self):
         return (configuration(inspect(APP)) == self.state['config'] and identity() == self.state['protected']
-                and node(APP, TREE_JS) == self.state['tree'] and node(APP, SNAPSHOT_JS) == self.state['data']
-                and schema(DB) == self.state['schema'])
+                and node(APP, TREE_JS) == self.state['tree'] and self.snapshot(APP) == self.state['data']
+                and self.schema(DB) == self.state['schema'])
 
     def capture_baseline(self):
         return AppBaseline(self.state['image'], self.state['config'])
@@ -368,6 +455,7 @@ class Activation:
     def verify_preconditions(self, baseline):
         require(self.state['rehearsed'] and self.current_unchanged(), 'Preparation no longer matches installed state')
         require(hashlib.sha256((self.directory / 'database.dump').read_bytes()).hexdigest() == self.state['backup_sha256'], 'Backup identity changed')
+        require(module_tree(self.directory / 'candidate') == self.state['candidate_tree'], 'Prepared candidate identity changed')
         return True
 
     def verify_baseline_identity(self, baseline):
@@ -377,13 +465,15 @@ class Activation:
         return wait_health(APP, self.state['modules'])
 
     def verify_preserved_data(self):
-        return node(APP, SNAPSHOT_JS) == self.state['data'] and schema(DB) == self.state['schema']
+        return self.snapshot(APP) == self.state['data'] and self.schema(DB) == self.state['schema']
 
     def edit_module(self, operation):
         # A helper with no network touches only the new module. The mounted
         # source is observed, not guessed from a checkout or Compose location.
         script = {'install': 'test ! -e /dest/fiber-planner && test ! -e /dest/_fiber_activation_staging && cp -a /candidate /dest/_fiber_activation_staging && mv /dest/_fiber_activation_staging /dest/fiber-planner',
                   'rollback': 'if test -d /dest/fiber-planner; then test ! -e /dest/_fiber_activation_rollback && mv /dest/fiber-planner /dest/_fiber_activation_rollback; fi'}[operation]
+        if self.upgrade:
+            script = upgrade_script(operation, self.directory.name)
         command('docker', 'run', '--rm', '--network', 'none', '--read-only', '--user', '0',
                 '--mount', 'type=bind,src='+self.state['source_dir']+',dst=/dest',
                 '--mount', 'type=bind,src='+str(self.directory / 'candidate')+',dst=/candidate,readonly',
@@ -398,7 +488,7 @@ class Activation:
         return True
 
     def verify_candidate(self):
-        require(wait_health(APP, self.state['modules']+[MODULE]), 'Fiber not loaded on main panel')
+        require(wait_health(APP, self.expected_modules()), 'Fiber not loaded on main panel')
         require(configuration(inspect(APP)) == self.state['config'], 'App configuration changed')
         require(node(APP, TREE_JS) == {**self.state['tree'], MODULE:self.state['candidate_tree']}, 'Module source changed')
         self.state['installed_api'] = node(APP, AUTH_CHECK_JS)
@@ -407,6 +497,14 @@ class Activation:
 
     def restore_baseline(self, baseline):
         tree = node(APP, TREE_JS)
+        if self.upgrade:
+            if tree.get(MODULE) == self.state['tree'][MODULE]:
+                return True
+            require(tree.get(MODULE) in (None, self.state['candidate_tree']), 'Unexpected Fiber source; refusing rollback overwrite')
+            require(self.previous_tree() == self.state['tree'][MODULE], 'Previous Fiber identity changed; refusing rollback')
+            self.edit_module('rollback')
+            command('docker', 'restart', APP)
+            return True
         if MODULE in tree:
             require(tree[MODULE] == self.state['candidate_tree'], 'Unexpected Fiber source; refusing rollback overwrite')
             self.edit_module('rollback')
@@ -418,7 +516,7 @@ class Activation:
         self.state['applied'] = report
         self.state['installed_container'] = inspect(APP)['Id']
         self.save()
-        return {**report, 'source': SOURCE_SHA, 'preparation': self.directory.name,
+        return {**report, 'source': SOURCE_SHA, 'ui_only_upgrade': self.upgrade, 'preparation': self.directory.name,
                 'fiber_version':json.loads((self.directory / 'candidate' / 'module.json').read_text())['version'], 'url':'http://10.1.1.5:8888',
                 'core_image_unchanged': True, 'protected_containers_unchanged': identity() == self.state['protected'],
                 'existing_data_unchanged': self.verify_preserved_data(),
@@ -427,11 +525,11 @@ class Activation:
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('action', choices=['prepare', 'apply', 'prepare-apply', 'inspect-restore'])
+    p.add_argument('action', choices=['prepare', 'apply', 'prepare-apply', 'inspect-restore', 'prepare-upgrade', 'apply-upgrade'])
     p.add_argument('--preparation', required=True)
     p.add_argument('--report', required=True)
     args = p.parse_args()
-    activation = Activation(args.preparation)
+    activation = Activation(args.preparation, upgrade=args.action.endswith('-upgrade'))
     try:
         if args.action == 'inspect-restore':
             result = activation.inspect_restore()
@@ -440,7 +538,7 @@ def main():
             print(json.dumps(preparation), flush=True)
             result = activation.load().apply()
         else:
-            result = activation.prepare() if args.action == 'prepare' else activation.load().apply()
+            result = activation.prepare() if args.action in ('prepare', 'prepare-upgrade') else activation.load().apply()
     except Exception as error:
         result = error.report if isinstance(error, TransitionFailure) else {'status':'failed','reason':str(error) if isinstance(error, RuntimeError) else type(error).__name__}
         private_json(Path(args.report), result)
