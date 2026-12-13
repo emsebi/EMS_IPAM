@@ -18,7 +18,7 @@ jobs:
     runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
     timeout-minutes: 15
     env:
-      FIBER_ACTION: inspect-upgrade
+      FIBER_ACTION: apply-upgrade
       FIBER_SOURCE_SHA: f2db993b5cbfd1c1a7e43b6f756fd64322ad235b
       FIBER_PREPARATION: '49102051979'
     steps:
