@@ -153,6 +153,11 @@ def schema_difference(before, after):
             return 'dump comment'
         if line.startswith('\\'):
             return 'psql dump guard'
+        if line.lstrip().startswith('CONSTRAINT '):
+            # Constraint expressions are schema, but literal values may be
+            # private. Keep only SQL structure and stable hashes of literals.
+            value = re.sub(r"'(?:[^']|'')*'", lambda v: "'<literal:"+hashlib.sha256(v.group().encode()).hexdigest()[:10]+">'", line.strip())
+            return value[:1200]
         token = re.match(r'[A-Z]+\b', line.lstrip())
         return 'SQL ' + (token.group() if token else 'body') + ' (redacted)'
     def lines(raw):
@@ -202,6 +207,11 @@ class Activation:
 
     def save(self):
         private_json(self.evidence, self.state)
+
+    def inspect_restore(self):
+        return {'status': 'diagnosed', 'live_mutation': False,
+                'schema_difference': schema_difference((self.directory / 'schema-before-private.sql').read_bytes(),
+                                                       (self.directory / 'schema-restored-private.sql').read_bytes())}
 
     def prepare(self):
         os.umask(0o077)
@@ -390,13 +400,15 @@ class Activation:
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('action', choices=['prepare', 'apply', 'prepare-apply'])
+    p.add_argument('action', choices=['prepare', 'apply', 'prepare-apply', 'inspect-restore'])
     p.add_argument('--preparation', required=True)
     p.add_argument('--report', required=True)
     args = p.parse_args()
     activation = Activation(args.preparation)
     try:
-        if args.action == 'prepare-apply':
+        if args.action == 'inspect-restore':
+            result = activation.inspect_restore()
+        elif args.action == 'prepare-apply':
             preparation = activation.prepare()
             print(json.dumps(preparation), flush=True)
             result = activation.load().apply()

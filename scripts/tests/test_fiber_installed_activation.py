@@ -26,6 +26,11 @@ class ActivationGuardTests(unittest.TestCase):
         after=before.replace(b'old', b'new').replace(b'abc', b'xyz')
         self.assertEqual(m.schema_difference(before, after)['changed_lines'], 0)
 
+    def test_constraint_diagnostics_hide_escaped_literal_values(self):
+        report=m.schema_difference(b" CONSTRAINT t CHECK (value = 'private''value');", b" CONSTRAINT t CHECK (value = 'another-private-value');")
+        self.assertNotIn('private', str(report))
+        self.assertIn('CONSTRAINT t CHECK', str(report))
+
     def adapter(self):
         a = m.Activation('123')
         a.state = {'tree': {'radius': 'original'}, 'candidate_tree': 'reviewed',
