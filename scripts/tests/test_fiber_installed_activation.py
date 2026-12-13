@@ -319,6 +319,20 @@ class UIUpgradeTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'candidate identity'):a.verify_preconditions(None)
 
 
+    def test_precondition_diagnostics_are_read_only_and_redact_exceptions(self):
+        a=self.adapter()
+        a.directory=self.root
+        a.state.update(config='expected',protected={'identity':'expected'},data={'stored':'expected'},schema='expected',backup_sha256='expected')
+        with patch.object(m,'inspect',return_value={}),patch.object(m,'configuration',return_value='expected'),patch.object(m,'identity',return_value={'identity':'expected'}),patch.object(m,'node',return_value=a.state['tree']),patch.object(a,'snapshot',return_value={'stored':'changed'}),patch.object(a,'schema',side_effect=RuntimeError('private database details')),patch.object(a,'edit_module') as edit:
+            report=a.precondition_status()
+            self.assertTrue(report['preconditions']['app_configuration'])
+            self.assertTrue(report['preconditions']['protected_identity'])
+            self.assertFalse(report['preconditions']['stored_rows_and_ledger'])
+            self.assertEqual(report['preconditions']['schema'],{'error_type':'RuntimeError'})
+            self.assertFalse(report['live_mutation'])
+            self.assertNotIn('private',str(report))
+            edit.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

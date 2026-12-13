@@ -446,6 +446,24 @@ class Activation:
                 and node(APP, TREE_JS) == self.state['tree'] and self.snapshot(APP) == self.state['data']
                 and self.schema(DB) == self.state['schema'])
 
+    def precondition_status(self):
+        checks = {
+            'app_configuration': lambda: configuration(inspect(APP)) == self.state['config'],
+            'protected_identity': lambda: identity() == self.state['protected'],
+            'module_sources': lambda: node(APP, TREE_JS) == self.state['tree'],
+            'stored_rows_and_ledger': lambda: self.snapshot(APP) == self.state['data'],
+            'schema': lambda: self.schema(DB) == self.state['schema'],
+            'backup': lambda: hashlib.sha256((self.directory / 'database.dump').read_bytes()).hexdigest() == self.state['backup_sha256'],
+            'candidate_source': lambda: module_tree(self.directory / 'candidate') == self.state['candidate_tree'],
+        }
+        result = {}
+        for name, check in checks.items():
+            try:
+                result[name] = check()
+            except Exception as error:
+                result[name] = {'error_type': type(error).__name__}
+        return {'status': 'inspected', 'live_mutation': False, 'preconditions': result}
+
     def capture_baseline(self):
         return AppBaseline(self.state['image'], self.state['config'])
 
@@ -525,13 +543,15 @@ class Activation:
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('action', choices=['prepare', 'apply', 'prepare-apply', 'inspect-restore', 'prepare-upgrade', 'apply-upgrade'])
+    p.add_argument('action', choices=['prepare', 'apply', 'prepare-apply', 'inspect-restore', 'prepare-upgrade', 'apply-upgrade', 'inspect-upgrade'])
     p.add_argument('--preparation', required=True)
     p.add_argument('--report', required=True)
     args = p.parse_args()
     activation = Activation(args.preparation, upgrade=args.action.endswith('-upgrade'))
     try:
-        if args.action == 'inspect-restore':
+        if args.action == 'inspect-upgrade':
+            result = activation.load().precondition_status()
+        elif args.action == 'inspect-restore':
             result = activation.inspect_restore()
         elif args.action == 'prepare-apply':
             preparation = activation.prepare()
