@@ -52,14 +52,22 @@ export function createUi({state,page,request}){
   const layout=buildLayout({cableId:item.id,...item.profile});
   const find=E('input',{id:'fpCoreNumber',type:'number',min:1,max:item.profile.total,value:coreNumber});
   const info=E('section',{id:'fpCoreInfo',class:'fp-core-info','aria-live':'polite'}),tree=E('div',{class:'fp-tubes'});
+  const tubeRows=E('tbody'),overview=E('div',{class:'fp-tube-overview'},E('table',{id:'fpTubeOverview'},
+   E('caption',{text:L('Tube overview · Select a tube to inspect its first core.','جدول تیوب‌ها · برای بررسی اولین کور، تیوب را انتخاب کنید.')}),
+   E('thead',{},E('tr',{},...['Tube / marking','Global core range','Count'].map((en,i)=>E('th',{scope:'col',text:L(en,['تیوب / نشانه','بازهٔ کور سراسری','تعداد'][i])})))),tubeRows));
   const choose=(tube,core)=>{
    for(const node of tree.querySelectorAll('[aria-pressed]'))node.setAttribute('aria-pressed',String(node.dataset.coreId===core.id));
+   for(const node of overview.querySelectorAll('[data-tube-select]'))node.setAttribute('aria-pressed',String(Number(node.dataset.tubeSelect)===tube.number));
    find.value=core.number;
    info.replaceChildren(E('strong',{text:L('Core ','کور ')+core.number}),E('p',{text:L('Tube ','تیوب ')+tube.number+' · '+marked(tube)}),
     E('p',{text:L('Local core ','کور محلی ')+core.local+' · '+marked(core)}),E('p',{text:L('Connection: not recorded','اتصال: ثبت نشده')}));
    info.dataset.coreId=core.id;
   };
   for(const tube of layout){
+   const jump=btn('',()=>{find.value=tube.cores[0].number;goto();},{class:'fp-tube-select','data-tube-select':tube.number,'aria-pressed':'false'});
+   jump.append(swatch(tube.color),L('Tube ','تیوب ')+tube.number+' · '+marked(tube));
+   tubeRows.append(E('tr',{'data-tube-row':tube.number},E('th',{scope:'row'},jump),
+    E('td',{dir:'ltr',text:tube.cores[0].number+'–'+tube.cores.at(-1).number}),E('td',{text:tube.cores.length})));
    const content=E('div',{class:'fp-cores'}),group=E('details',{'data-tube':tube.number});
    group.append(E('summary',{},swatch(tube.color),L('Tube ','تیوب ')+tube.number+' · '+marked(tube)+' · '+tube.cores[0].number+'–'+tube.cores.at(-1).number),content);
    const populate=()=>{if(content.childElementCount)return;for(const core of tube.cores)content.append(btn(core.number+' · '+marked(core),()=>choose(tube,core),{'data-core':core.number,'data-core-id':core.id,'aria-pressed':'false',class:'fp-core'},));
@@ -69,7 +77,7 @@ export function createUi({state,page,request}){
   }
   const goto=()=>{const n=Number(find.value);if(!Number.isInteger(n)||n<1||n>item.profile.total)return;const tube=layout.find(t=>t.cores.some(c=>c.number===n)),core=tube.cores.find(c=>c.number===n),group=tree.querySelector(`[data-tube="${tube.number}"]`);group.open=true;group.populate();choose(tube,core);};
   find.addEventListener('change',goto);
-  detail.append(E('div',{class:'fp-toolbar'},E('label',{for:'fpCoreNumber',text:L('Find core','یافتن کور')}),find,btn(L('Show','نمایش'),goto)),info,tree,
+  detail.append(E('div',{class:'fp-toolbar'},E('label',{for:'fpCoreNumber',text:L('Find core','یافتن کور')}),find,btn(L('Show','نمایش'),goto)),info,overview,tree,
    E('p',{class:'fp-notes',text:item.notes||L('No notes','بدون یادداشت')}));
   goto();
  }

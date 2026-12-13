@@ -47,6 +47,18 @@ try{
  await page.locator('#fpCoreNumber').fill('13');await page.locator('#fpCoreNumber').dispatchEvent('change');
  await page.waitForFunction(()=>document.querySelector('#fpCoreInfo')?.textContent.includes('Core 13'));
  assert.match(await page.locator('#fpCoreInfo').innerText(),/Tube 2 · orange/);assert.match(await page.locator('#fpCoreInfo').innerText(),/Local core 1 · blue/);
+ // The saved table derives ranges from the actual profile and navigates the
+ // same stable core identities as the tree/finder, including keyboard use.
+ assert.equal(await page.locator('[data-tube-row]').count(),8);
+ assert.deepEqual(await page.locator('[data-tube-row="2"] td').allTextContents(),['13–24','12']);
+ assert.equal(await page.locator('[data-tube-select="2"]').getAttribute('aria-pressed'),'true');
+ await page.locator('[data-tube-select="8"]').click();
+ assert.equal(await page.locator('#fpCoreNumber').inputValue(),'85');
+ assert.equal(await page.locator('[data-tube="8"]').getAttribute('open'),'');
+ assert.equal(await page.locator('[data-core="85"]').getAttribute('aria-pressed'),'true');
+ assert.equal(await page.locator('[data-tube-select="2"]').getAttribute('aria-pressed'),'false');
+ await page.locator('[data-tube-select="2"]').focus();await page.keyboard.press('Enter');
+ assert.equal(await page.locator('#fpCoreNumber').inputValue(),'13');
  assert.equal(await page.locator('.fp-notes img').count(),0);assert.match(await page.locator('.fp-notes').innerText(),/<img/);
  const coreId=await page.locator('#fpCoreInfo').getAttribute('data-core-id');
  const saved=(await api('GET','/api/fiber-planner/cables?companyId=test-co')).items[0];assert.equal(saved.profile.total,96);assert.equal(saved.profile.tubes.length,8);
@@ -76,6 +88,8 @@ try{
  await page.locator('.fp-dialog button[type=submit]').click();await page.locator('.fp-dialog').waitFor({state:'detached'});
  await page.locator('#fpCoreNumber').fill('20');await page.locator('#fpCoreNumber').dispatchEvent('change');
  assert.match(await page.locator('#fpCoreInfo').innerText(),/black · white ring/);
+ assert.equal(await page.locator('[data-tube-row]').count(),12);
+ assert.deepEqual(await page.locator('[data-tube-row="2"] td').allTextContents(),['25–48','24']);
  await page.reload();await nav.click();await page.locator('#fpCompany option[value="test-co"]').waitFor({state:'attached'});await page.locator('#fpCompany').selectOption('test-co');
  const cable=page.locator('.fp-cable').filter({hasText:'F-96'});await cable.click();
  assert.match(await page.locator('#fpDetails h3').innerText(),/Concurrent name/);
@@ -85,10 +99,14 @@ try{
  await page.locator('#fpCompany option[value="test-co"]').waitFor({state:'attached'});await page.locator('#fpCompany').selectOption('test-co');await cable.click();
  await page.locator('#fpCoreNumber').fill('13');await page.locator('#fpCoreNumber').dispatchEvent('change');
  assert.match(await page.locator('#fpCoreInfo').innerText(),/تیوب 2 · نارنجی/);assert.match(await page.locator('#fpCoreInfo').innerText(),/کور محلی 1 · آبی/);
+ assert.match(await page.locator('#fpTubeOverview caption').innerText(),/جدول تیوب‌ها/);
+ assert.match(await page.locator('[data-tube-select="2"]').innerText(),/تیوب 2 · نارنجی/);
+ assert.equal(await page.locator('[data-tube-select="2"]').getAttribute('aria-pressed'),'true');
  await page.screenshot({path:'../docs/test-results/fiber-cables-fa.png',fullPage:true});
  await page.evaluate(()=>document.documentElement.setAttribute('data-theme','dark'));
  await page.setViewportSize({width:430,height:920});
  assert.ok(await page.locator('.fp-shell').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+ assert.ok(await page.locator('.fp-tube-overview').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
  await page.screenshot({path:'../docs/test-results/fiber-cables-fa-dark-mobile.png',fullPage:true});
  // Return to desktop for the next navigation and authorization scenarios.
  await page.setViewportSize({width:1360,height:1000});
@@ -105,7 +123,7 @@ try{
  assert.equal((await api('GET','/api/fiber-planner/cables?companyId=test-co')).items.length,2);
  // Real login without IPAM: explicit module + company grant is sufficient to read.
  const other=await api('POST','/api/companies',{name:'Other fiber company'},201);
- const b=(await api('POST','/api/fiber-planner/cables?companyId='+other.id,{code:'F-96',name:'Private cable',fiberType:'SM',routeColor:'#3157d5',notes:'',tubes:[12]},201)).item;
+ const b=(await api('POST','/api/fiber-planner/cables?companyId='+other.id,{code:'F-96',name:'Private cable',fiberType:'SM',routeColor:'#3157d5',notes:'',tubes:[6,6,12,...Array(17).fill(1)],tubeMarkers:[{default:'black ring',black:'white ring'}]},201)).item;
  // A late list from the previous company cannot populate the newly selected one.
  await page.reload();await nav.click();await page.locator('#fpCompany option').filter({hasText:'Other fiber company'}).waitFor({state:'attached'});
  let release,held;
@@ -118,18 +136,33 @@ try{
  await page.locator('#fpCompany').selectOption(other.id);await page.locator('.fp-cable').filter({hasText:'Private cable'}).waitFor();
  await release();await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
  assert.equal(await page.locator('.fp-cable').count(),1);assert.match(await page.locator('.fp-cable').innerText(),/Private cable/);
+ assert.equal(await page.locator('#fpTubeOverview').count(),0);
  await page.unroute('**/api/fiber-planner/cables?**');
+ await page.locator('.fp-cable').click();
+ assert.deepEqual(await page.locator('[data-tube-row="3"] td').allTextContents(),['13–24','12']);
+ assert.match(await page.locator('[data-tube-select="20"]').innerText(),/white ring/);
+ await page.locator('[data-tube-select="20"]').click();
+ assert.equal(await page.locator('#fpCoreNumber').inputValue(),'41');
+ assert.match(await page.locator('#fpCoreInfo').innerText(),/white ring/);
+ await api('POST','/api/fiber-planner/cables?companyId='+other.id,{code:'LAN-CAT6',name:'Copper cable',fiberType:'Cat6',routeColor:'#3157d5',notes:''},201);
+ await page.locator('#fpCompany').selectOption('');await page.locator('#fpCompany').selectOption(other.id);
+ await page.locator('.fp-cable').filter({hasText:'LAN-CAT6'}).click();
+ assert.equal(await page.locator('#fpTubeOverview').count(),0);
+ assert.equal(await page.locator('#fpCoreNumber').count(),0);
  await api('POST','/api/users',{username:'fiber-reader',password:'ReadOnly-Test-123',role:'viewer',companyIds:['test-co'],moduleIds:['fiber-planner']},201);
  const viewer=await browser.newContext({baseURL:base});await api('POST','/api/auth/login',{username:'fiber-reader',password:'ReadOnly-Test-123'},200,viewer.request);
  const vp=await viewer.newPage();vp.on('pageerror',e=>errors.push(e.message));await vp.goto('/');await vp.locator('button.module-nav-link[data-module-id="fiber-planner"]').click();
  await vp.locator('#fpCompany option[value="test-co"]').waitFor({state:'attached'});
  assert.equal(await vp.locator('#fpCompany option').count(),2);await vp.locator('#fpCompany').selectOption('test-co');
  await vp.locator('.fp-cable').filter({hasText:'F-96'}).click();assert.equal(await vp.locator('#fpEdit').count(),0);assert.equal(await vp.locator('#fpNew').isDisabled(),true);
+ assert.equal(await vp.locator('[data-tube-row]').count(),8);
+ await vp.locator('[data-tube-select="2"]').click();
+ assert.equal(await vp.locator('#fpCoreInfo').getAttribute('data-core-id'),coreId);
  await api('GET','/api/fiber-planner/cables/'+b.id,null,404,viewer.request);
  await api('GET','/api/fiber-planner/cables?companyId='+other.id,null,404,viewer.request);
  await api('PUT','/api/fiber-planner/cables/'+saved.id,meta,403,viewer.request);
  assert.deepEqual(errors,[]);
- await writeFile('../docs/test-results/fiber-cables-browser-result.json',JSON.stringify({status:'passed',checks:['SDK navigation and real cable creation','Explicit 96F 8x12 and 288F 12x24 profiles','Read-only profile preview distinguishes equal totals and requires explicit confirmation','Profile/marker edits invalidate confirmation; invalid/custom layouts and Persian preview; cancel writes nothing','Core 13 orange tube / blue fiber, black repeat marker','Stable identity after metadata edit and reload','Stale revision cannot overwrite concurrent edit','Stored text is not interpreted as HTML','Persian/English, dark mobile rendering','Late company list cannot replace the current scope','Module-only scoped viewer, cross-company denial and write denial'],errors},null,2));
+ await writeFile('../docs/test-results/fiber-cables-browser-result.json',JSON.stringify({status:'passed',checks:['SDK navigation and real cable creation','Explicit 96F 8x12 and 288F 12x24 profiles','Read-only profile preview distinguishes equal totals and requires explicit confirmation','Profile/marker edits invalidate confirmation; invalid/custom layouts and Persian preview; cancel writes nothing','Core 13 orange tube / blue fiber, black repeat marker','Stable identity after metadata edit and reload','Stale revision cannot overwrite concurrent edit','Stored text is not interpreted as HTML','Persian/English, dark mobile rendering','Late company list cannot replace the current scope','Module-only scoped viewer, cross-company denial and write denial','Saved tube table: correct ranges/counts, selected tube and keyboard jump to stable core','Saved tube table: uneven profile and contrast marking on repeated black tube','Saved tube table: Persian reload, mobile bounds, cleared scope and read-only viewer'],errors},null,2));
  console.log('PASS Fiber cable UI: create, profile, edit, core lookup, reload, stale conflict, bilingual/mobile and scoped viewer');
  await viewer.close();
 }finally{if(browser)await browser.close();runner.kill('SIGTERM');}
