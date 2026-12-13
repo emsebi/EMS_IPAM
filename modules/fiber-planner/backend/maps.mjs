@@ -6,7 +6,7 @@ export function createMapHandler({pool,json,readBody,audit},{scope,fail}){
  const text=(v,max,optional=false)=>{if(typeof v!=='string'||v.trim().length>max||(!optional&&!v.trim())||/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(v))throw fail('Invalid map text');return v.trim();};
  const keys=(body,allowed)=>{if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).some(k=>!allowed.includes(k)))throw fail('Unsupported map field');};
  async function transaction(fn){const db=await pool.connect();try{await db.query('BEGIN');const value=await fn(db);await db.query('COMMIT');return value;}
-  catch(e){await db.query('ROLLBACK');if(e.code==='23505')throw fail('Map code or placement already exists',409);if(['23503','23001'].includes(e.code))throw fail('Referenced item is unavailable or still in use',409);throw e;}finally{db.release();}}
+  catch(e){await db.query('ROLLBACK');if(e.code==='23505')throw fail('Map code or placement already exists',409);if(['fiber_map_link_source_anchor','fiber_map_link_target_anchor'].includes(e.constraint))throw fail('Point is an entry/exit anchor. Remove its map links first.',409);if(['23503','23001'].includes(e.code))throw fail('Referenced item is unavailable or still in use',409);throw e;}finally{db.release();}}
  async function detail(db,id,args,lock='FOR SHARE OF m'){
   const result=await db.query(`SELECT ${fields},m.background FROM fiber_planner_maps m JOIN companies c ON c.id=m.company_id WHERE ${scope} AND m.id=$3 ${lock}`,[...args,id]);
   const item=result.rows[0];if(!item)throw fail('Map not found',404);

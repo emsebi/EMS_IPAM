@@ -1,3 +1,11 @@
+# Fiber explicit map entry/exit links — 2026-12-13
+
+Continue #102 from f2db993; general/Fiber CI and protected module upgrade 49103225900 are green. VM module 0.5.3-lab.10 is installed at 10.1.1.5:8888; full application SHA remains unknown. Do not repeat that upgrade or its tests. The main panel was checked in FA/EN with eight actual screenshots; the selected company had no saved optical cable, so saved-table and full persistence acceptance on the real VM remain open. RADIUS is frozen.
+
+This increment adds persisted, company-scoped map navigation links with explicit source and destination point placements, multiple entrances and three-map breadcrumb navigation. Module migration 006 belongs only to Fiber. Map revisions are checked before create; used anchors cannot be removed until unlinked; deleting a map removes its navigation links while preserving other maps and canonical points/routes/cables. Links never create optical continuity. Viewer reads, admin writes, stale review retention and discarded late responses are covered. Record exact new SHA and CI separately in #89/#101/#102; no DONE claim.
+
+The installed UI-only upgrade adapter intentionally rejects this backend/migration increment. Do not widen it or apply the old first-install path without a reviewed migration-aware preparation that preserves existing Fiber data/schema/ledger and all frozen resources. Keep deployed f2db993 separate from this candidate. Next: safe installation compatibility for this new module migration, stored optical spans/splices/panels/trace, assignable Edit/physical Space, and all remaining FP01–FP11/#89 rows. Older entries below are historical.
+
 # Fiber cable copy and guarded deletion — 2026-12-12
 
 Continue #102 from exact HEAD f3702689642e680c1da383b750c84124c5b4c5d0, with its general/Fiber CI already green and no rerun. Main remains 5c341bc; open #12/#93/#99/#100/#102 and current checks reviewed. Version 0.5.1-lab.8 advances R1/U22: Copy uses a new code/name, preserves explicit profile/markings/details and creates independent cable/core IDs without route/section associations. Delete previews whole/partial route references, including stale assignments, requires confirmation, and rechecks under a transaction/row lock. Duplicate/stale/invalid operations and reference races fail closed; foreign keys prevent orphans. No schema or RADIUS change.

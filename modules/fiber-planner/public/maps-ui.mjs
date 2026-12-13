@@ -1,8 +1,9 @@
+import {mapLinksUi} from './map-links-ui.mjs';
 import {cablesOnSegment} from './sections.mjs';
 import {pointKinds} from './plant.mjs';
 import {defaultView,cameraForView,viewForCamera,viewPreference} from './map-view.mjs';
 export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
- let root,companyId='',canEdit=false,sequence=0,list,detail,status,search,company,newMap,current,draft=[],dirty=false,saving=false,selected='',pending='',geometryPending=false,cleanup=()=>{};
+ let trail=[],root,companyId='',canEdit=false,sequence=0,list,detail,status,search,company,newMap,current,draft=[],dirty=false,saving=false,selected='',pending='',geometryPending=false,cleanup=()=>{};
  const active=()=>root?.isConnected&&state.currentModuleId==='fiber-planner';
  const pointName=k=>L(k,['منهول','مفصل','ODC','ODF','رک','ساختمان','نقطهٔ مسیر','تیر','داکت','ذخیرهٔ کابل','انتهای مسیر','اسپلیتر','سایر'][pointKinds.indexOf(k)]||k);
  const api='/api/fiber-planner/maps',message=s=>{if(active())status.textContent=s;};
@@ -50,7 +51,7 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
   if(!scope){message(L('Choose an authorized company.','یک شرکت مجاز انتخاب کنید.'));return false;}
   message(L('Loading maps…','دریافت نقشه‌ها…'));
   try{const data=await request(api+'?'+new URLSearchParams({companyId:scope,q:search.value}));if(ticket!==sequence||owner!==root||!active()||scope!==companyId)return false;
-   for(const item of data.items)list.append(btn(item.code+' · '+item.name,()=>leave(()=>select(item.id)),{class:'fp-cable fp-plant-item','data-map-id':item.id}));
+   for(const item of data.items)list.append(btn(item.code+' · '+item.name,()=>leave(()=>{trail=[];selected='';select(item.id);}),{class:'fp-cable fp-plant-item','data-map-id':item.id}));
    if(!data.items.length)list.append(E('p',{text:L('No matching maps.','نقشه‌ای با این مشخصات نیست.')}));
    message(data.hasMore?L('First 200 matches; narrow the search.','۲۰۰ نتیجهٔ اول؛ جست‌وجو را محدودتر کنید.'):L('Saved image maps · physical point identity is shared.','نقشه‌های تصویری ذخیره‌شده · هویت نقطهٔ فیزیکی مشترک است.'));return true;
   }catch(e){if(ticket===sequence&&owner===root&&active())message(e.message);return false;}
@@ -63,7 +64,7 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
  }
  function removeMap(){
   if(!canEdit||!current||dirty)return;const item=current,owner=root,scope=companyId,ticket=sequence,{dialog,form,error}=modal(L('Delete map ','حذف نقشهٔ ')+item.code);
-  form.append(E('p',{text:L('Delete this image map and its placements only. Shared points, other maps, routes and cables are retained.','فقط این نقشه و جای‌گذاری‌هایش حذف می‌شود. نقاط مشترک، نقشه‌های دیگر، مسیرها و کابل‌ها حفظ می‌شوند.')}));
+  form.append(E('p',{text:L('Delete this image map, its placements and navigation links. Shared points, other maps, routes and cables are retained.','این نقشه، جای‌گذاری‌ها و پیوندهای ناوبری آن حذف می‌شوند. نقاط مشترک، نقشه‌های دیگر، مسیرها و کابل‌ها حفظ می‌شوند.')}));
   const save=E('button',{type:'submit',class:'btn',text:L('Confirm map deletion','تأیید حذف نقشه')});form.append(error,E('div',{class:'fp-toolbar'},save,btn(L('Cancel','انصراف'),()=>dialog.close())));
   form.addEventListener('submit',async e=>{e.preventDefault();if(save.disabled)return;save.disabled=true;
    try{await request(api+'/'+item.id,{method:'DELETE',body:JSON.stringify({revision:item.revision})});dialog.close();if(owner===root&&active()&&scope===companyId&&ticket===sequence)await refresh();}
@@ -71,7 +72,11 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
   });dialog.showModal();
  }
  function render(item){
-  cleanup();detail.replaceChildren();current=item;draft=item.placements.map(p=>({...p}));dirty=false;geometryPending=false;saving=false;pending='';if(!draft.some(p=>p.pointId===selected))selected='';
+  cleanup();detail.replaceChildren();current=item;
+  const history=trail.filter(entry=>entry.mapId!==item.id),crumbs=E('nav',{class:'fp-map-breadcrumb','aria-label':L('Map navigation','مسیر نقشه‌ها')});
+  for(const [index,entry] of history.entries())crumbs.append(btn(entry.code,()=>leave(()=>open(companyId,entry.mapId,entry.pointId,history.slice(0,index))),{'data-map-back':entry.mapId}));
+  crumbs.append(E('strong',{'aria-current':'page',text:item.code+' · '+item.name}));detail.append(crumbs);
+  draft=item.placements.map(p=>({...p}));dirty=false;geometryPending=false;saving=false;pending='';if(!draft.some(p=>p.pointId===selected))selected='';
   const owner=root,scope=companyId,ticket=sequence,userId=state.bootstrap?.user?.id,viewport=E('div',{id:'fpMapViewport',class:'fp-map-viewport',tabindex:'0','aria-label':L('Image map: drag empty space to pan; select a marker for details','نقشهٔ تصویری: کشیدن فضای خالی برای جابه‌جایی؛ انتخاب نشانگر برای جزئیات')}),
    plane=E('div',{class:'fp-map-plane'}),img=E('img',{src:item.background.dataUrl,alt:item.name,draggable:'false'}),markers=E('div',{class:'fp-map-markers'}),info=E('section',{id:'fpMapPointInfo',class:'fp-core-info'}),localStatus=E('p',{id:'fpMapDraftStatus',role:'status'});
   const owns=()=>owner===root&&active()&&scope===companyId&&ticket===sequence&&current?.id===item.id&&state.bootstrap?.user?.id===userId;
@@ -201,6 +206,8 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
   function showInfo(){
    info.replaceChildren();const p=draft.find(p=>p.pointId===selected);if(!p){info.append(E('p',{text:L('Select a placed point.','یک نقطهٔ روی نقشه را انتخاب کنید.')}));return;}
    info.append(E('strong',{text:p.code+' · '+p.name}),E('p',{text:pointName(p.kind)+' · '+p.location}),btn(L('Open shared point','بازکردن نقطهٔ مشترک'),()=>leave(()=>openPlant('points',scope,p.pointId))));
+   if(!dirty&&!geometryPending&&item.placements.some(anchor=>anchor.pointId===p.pointId))info.append(mapLinksUi({root,E,btn,L,request,canEdit,map:item,point:p,owns:()=>owns()&&selected===p.pointId&&!dirty&&!geometryPending,navigate:(mapId,pointId)=>leave(()=>{const visited=[...history,{mapId:item.id,pointId:p.pointId,code:item.code}];const back=visited.findIndex(entry=>entry.mapId===mapId);open(scope,mapId,pointId,back<0?visited:visited.slice(0,back));})}));
+   else info.append(E('p',{class:'fp-muted',text:L('Save or restore positions before linking maps.','پیش از پیوند نقشه‌ها، موقعیت‌ها را ذخیره یا بازگردانی کنید.')}));
    const x=E('input',{id:'fpPlacementX',type:'number',min:0,max:100,step:.01,value:Number((p.x*100).toFixed(4)),disabled:!canEdit}),y=E('input',{id:'fpPlacementY',type:'number',min:0,max:100,step:.01,value:Number((p.y*100).toFixed(4)),disabled:!canEdit});
    info.append(E('div',{class:'fp-toolbar'},E('label',{},'X % ',x),E('label',{},'Y % ',y),btn(L('Apply position','اعمال موقعیت'),()=>{
     if(saving||!canEdit||geometryEditing||geometryBusy)return;const xx=x.valueAsNumber,yy=y.valueAsNumber;if(![xx,yy].every(v=>Number.isFinite(v)&&v>=0&&v<=100)){localStatus.textContent=L('Coordinates must be 0–100 percent.','مختصات باید بین صفر تا صد درصد باشد.');return;}p.x=xx/100;p.y=yy/100;changed();drawMarkers();
@@ -244,16 +251,17 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant}){
   img.decode().then(()=>{if(!owns())return;ready=true;project();drawMarkers();}).catch(()=>{if(owns())localStatus.textContent=L('Background cannot be decoded. Replace the PNG in map settings.','تصویر قابل نمایش نیست؛ PNG را در تنظیمات نقشه تعویض کنید.');});
   controls();
  }
- async function open(scope='',selectedMapId=''){
+ async function open(scope='',selectedMapId='',anchorId='',history=[]){
+  trail=history;selected=anchorId;
   cleanup();const ticket=++sequence;companyId=scope;dirty=false;geometryPending=false;current=null;state.view='module';state.currentModuleId='fiber-planner';
   root=E('section',{class:'fp-shell','data-map-view':'image'});page.replaceChildren(root);const owner=root;
   company=E('select',{id:'fpMapsCompany','aria-label':L('Company','شرکت')});search=E('input',{id:'fpMapsSearch',type:'search',maxLength:120,placeholder:L('Map code or name','کد یا نام نقشه')});newMap=btn(L('New image map','نقشهٔ تصویری جدید'),()=>mapEditor(),{id:'fpNewMap',disabled:true});
   list=E('nav',{class:'fp-list','aria-label':L('Maps','نقشه‌ها')});detail=E('section',{id:'fpMapDetails',class:'fp-detail'});status=E('p',{id:'fpMapsStatus',class:'fp-muted',role:'status'});
   root.append(E('h2',{text:L('Fiber Planner · Maps','طراحی فیبر · نقشه‌ها')}),E('nav',{class:'fp-toolbar'},btn(L('Maps','نقشه‌ها'),()=>{}, {'aria-current':'page',disabled:true}),btn(L('Fibers','فیبرها'),()=>leave(()=>openCables(companyId))),...['points','routes'].map(k=>btn(L(k==='points'?'Points':'Routes',k==='points'?'نقاط':'مسیرها'),()=>leave(()=>openPlant(k,companyId)),{'data-fp-tab':k}))),
    E('form',{class:'fp-toolbar',onSubmit:e=>{e.preventDefault();leave(refresh);}},company,search,E('button',{type:'submit',class:'btn',text:L('Search / refresh','جست‌وجو / بازخوانی')}),newMap),status,E('div',{class:'fp-map-workspace'},list,detail));
-  company.addEventListener('change',()=>{const next=company.value;if(!leave(()=>{companyId=next;search.value='';refresh();}))company.value=companyId;});
+  company.addEventListener('change',()=>{const next=company.value;if(!leave(()=>{companyId=next;trail=[];selected='';search.value='';refresh();}))company.value=companyId;});
   try{const data=await request('/api/fiber-planner/companies');if(ticket!==sequence||owner!==root||!active())return;canEdit=data.canEdit;company.replaceChildren(E('option',{value:'',text:L('Choose company','انتخاب شرکت')}),...data.items.map(c=>E('option',{value:c.id,text:c.name})));
-   companyId=data.items.some(c=>c.id===scope)?scope:'';company.value=companyId;if(await refresh())if(selectedMapId)await select(selectedMapId);
+   companyId=data.items.some(c=>c.id===scope)?scope:'';company.value=companyId;if(await refresh())if(selectedMapId){selected=anchorId;await select(selectedMapId);}
   }catch(e){if(ticket===sequence&&owner===root&&active())message(e.message);}
  }
  return {open};

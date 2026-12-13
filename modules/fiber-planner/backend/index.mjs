@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {metadata,cableProfile,isNetworkCable} from '../public/cable.mjs';
 import {createPlantHandler} from './plant.mjs';
+import {createMapLinkHandler} from './map-links.mjs';
 import {createMapHandler} from './maps.mjs';
 import {createGeometryHandler} from './geometry.mjs';
 import {createSectionHandler} from './sections.mjs';
@@ -16,6 +17,7 @@ export function createModule({pool,json,readBody,requireAdmin,requireModuleAcces
  const lifecycle=createCableLifecycle({pool,json,readBody,audit},{scope,fields,fail});
  const sections=createSectionHandler({pool,json,readBody,audit},{scope,fail});
  const geometry=createGeometryHandler({pool,json,readBody,audit},{scope,fail});
+ const mapLinks=createMapLinkHandler({pool,json,readBody,audit},{scope,fail});
  const maps=createMapHandler({pool,json,readBody,audit},{scope,fail});
  const plant=createPlantHandler({pool,json,readBody,audit},{scope,fail});
  return {match:(_req,url)=>url.pathname.startsWith(PREFIX),async handle(req,res,url,user){
@@ -25,6 +27,7 @@ export function createModule({pool,json,readBody,requireAdmin,requireModuleAcces
   if(/^\/api\/fiber-planner\/cables\/[^/]+\/(copy|delete-preview)$/.test(path)||(method==='DELETE'&&/^\/api\/fiber-planner\/cables\/[^/]+$/.test(path)))return lifecycle(req,res,url,user,args);
   if(/^\/api\/fiber-planner\/routes\/[^/]+\/cable-sections$/.test(path))return sections(req,res,url,user,args);
   if(/^\/api\/fiber-planner\/maps\/[^/]+\/routes\/[^/]+\/geometry$/.test(path))return geometry(req,res,url,user,args);
+  if(/^\/api\/fiber-planner\/maps\/[^/]+\/links(\/|$)/.test(path))return mapLinks(req,res,url,user,args);
   if(/^\/api\/fiber-planner\/maps(\/|$)/.test(path))return maps(req,res,url,user,args);
   if(/^\/api\/fiber-planner\/(points|routes)(\/|$)/.test(path))return plant(req,res,url,user,args);
   if(path===PREFIX+'companies'&&method==='GET'){
