@@ -6,6 +6,7 @@ on:
       - .github/workflows/fiber-module-activation.yml
       - scripts/fiber-installed-activation.py
       - scripts/tests/test_fiber_installed_activation.py
+      - scripts/fiber-browser-deps.py
       - docker-app/tests/fiber-installed-browser.mjs
 permissions:
   contents: read
@@ -50,13 +51,19 @@ jobs:
         run: |
           cd "$FIBER_CHECKOUT/docker-app"
           npm ci --ignore-scripts
+          python3 "$FIBER_CHECKOUT/scripts/fiber-browser-deps.py" "$FIBER_CHECKOUT/.browser-libs"
+          export LD_LIBRARY_PATH="$FIBER_CHECKOUT/.browser-libs/usr/lib/x86_64-linux-gnu:$FIBER_CHECKOUT/.browser-libs/lib/x86_64-linux-gnu"
+          export FONTCONFIG_FILE="$FIBER_CHECKOUT/.browser-libs/fonts.conf"
           npx --no-install playwright install chromium --only-shell
           node --input-type=module -e "import {chromium} from 'playwright'; const b=await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']}); await b.close();"
       - name: Rehearse or activate the Fiber module with identity and backup guards
         run: |
           python3 "$FIBER_CHECKOUT/scripts/fiber-installed-activation.py" "$FIBER_ACTION" --preparation "$FIBER_PREPARATION" --report "$FIBER_EVIDENCE/report.json"
       - name: Verify the actual installed bilingual UI without saving records
-        run: node "$FIBER_CHECKOUT/docker-app/tests/fiber-installed-browser.mjs"
+        run: |
+          export LD_LIBRARY_PATH="$FIBER_CHECKOUT/.browser-libs/usr/lib/x86_64-linux-gnu:$FIBER_CHECKOUT/.browser-libs/lib/x86_64-linux-gnu"
+          export FONTCONFIG_FILE="$FIBER_CHECKOUT/.browser-libs/fonts.conf"
+          node "$FIBER_CHECKOUT/docker-app/tests/fiber-installed-browser.mjs"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
