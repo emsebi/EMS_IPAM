@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path
 import sys
+import json
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -11,6 +13,29 @@ spec.loader.exec_module(m)
 
 
 class ActivationGuardTests(unittest.TestCase):
+    def test_api_probe_uses_public_asset_urls_and_does_not_log_credentials(self):
+        fixture="""
+        const assert=require('node:assert/strict');let loggedOut=false;
+        process.env.EMS_ADMIN_PASSWORD='private-fixture-password';
+        global.fetch=async (url,options={})=>{
+         const path=new URL(url).pathname;
+         if(path==='/api/auth/login')return {ok:true,headers:{get:()=> 'session=private-cookie; HttpOnly'}};
+         if(path==='/api/auth/logout'){loggedOut=true;return {ok:true};}
+         if(path==='/api/fiber-planner/companies'&&!options.headers)return {status:401};
+         const ok=['/api/modules','/api/fiber-planner/companies','/m/fiber-planner/index.mjs','/m/fiber-planner/style.css'].includes(path);
+         return {ok,status:ok?200:404};
+        };process.on('beforeExit',()=>assert.equal(loggedOut,true));
+        """
+        result=subprocess.run(['node','-e',fixture+m.AUTH_CHECK_JS],capture_output=True,text=True,check=True)
+        self.assertEqual(json.loads(result.stdout),{'ok':True,'authenticatedReads':4,'unauthenticatedStatus':401})
+        self.assertNotIn('private',result.stdout+result.stderr)
+
+    def test_api_probe_reports_authentication_failure_without_secret(self):
+        fixture="process.env.EMS_ADMIN_PASSWORD='private-password';global.fetch=async()=>({ok:false,status:401});"
+        result=subprocess.run(['node','-e',fixture+m.AUTH_CHECK_JS],capture_output=True,text=True,check=True)
+        self.assertEqual(json.loads(result.stdout),{'ok':False,'stage':'login','status':401})
+        self.assertNotIn('private',result.stdout+result.stderr)
+
     def test_literal_array_cast_restore_is_equivalent_but_strict_identity_is_not_relaxed(self):
         before=b" CONSTRAINT vendor_check CHECK (((vendor)::text = ANY ((ARRAY['one'::character varying, 'two'::character varying])::text[])))"
         after=b" CONSTRAINT vendor_check CHECK (((vendor)::text = ANY (ARRAY[('one'::character varying)::text, ('two'::character varying)::text])))"

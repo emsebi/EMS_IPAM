@@ -206,15 +206,19 @@ def wait_health(app, modules):
 AUTH_CHECK_JS = r'''
 (async()=>{
  const base='http://127.0.0.1:8080';
+ let stage='login',cookie;
+ try{
  const login=await fetch(base+'/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json','X-EMS-CSRF':'1'},body:JSON.stringify({username:process.env.EMS_ADMIN_USERNAME,password:process.env.EMS_ADMIN_PASSWORD})});
- if(!login.ok)throw Error('Configured panel authentication failed');
- const cookie=login.headers.get('set-cookie').split(';')[0],h={Cookie:cookie,'X-EMS-CSRF':'1'};
- const paths=['/api/modules','/api/fiber-planner/companies','/m/fiber-planner/public/index.mjs','/m/fiber-planner/public/style.css'];
- for(const path of paths){const r=await fetch(base+path,{headers:h});if(!r.ok)throw Error('Module read failed');}
- const a=await fetch(base+'/api/fiber-planner/companies');if(a.status!==401)throw Error('Authentication guard failed');
- await fetch(base+'/api/auth/logout',{method:'POST',headers:h});
- console.log(JSON.stringify({authenticatedReads:paths.length,unauthenticatedStatus:a.status}));
-})().catch(()=>process.exit(1));
+ if(!login.ok){console.log(JSON.stringify({ok:false,stage,status:login.status}));return;}
+ cookie=login.headers.get('set-cookie').split(';')[0];const h={Cookie:cookie,'X-EMS-CSRF':'1'};
+ const paths=['/api/modules','/api/fiber-planner/companies','/m/fiber-planner/index.mjs','/m/fiber-planner/style.css'];
+ for(const path of paths){stage=path;const r=await fetch(base+path,{headers:h});if(!r.ok){console.log(JSON.stringify({ok:false,stage,status:r.status}));return;}}
+ stage='unauthenticated-guard';const a=await fetch(base+'/api/fiber-planner/companies');
+ if(a.status!==401){console.log(JSON.stringify({ok:false,stage,status:a.status}));return;}
+ console.log(JSON.stringify({ok:true,authenticatedReads:paths.length,unauthenticatedStatus:a.status}));
+ }catch{console.log(JSON.stringify({ok:false,stage,status:null}));}
+ finally{if(cookie)await fetch(base+'/api/auth/logout',{method:'POST',headers:{Cookie:cookie,'X-EMS-CSRF':'1'}}).catch(()=>{});}
+})();
 '''
 
 
@@ -322,6 +326,7 @@ class Activation:
             require(node(app, SNAPSHOT_JS) == self.state['data'] and schema(db, portable=True) == self.state['portable_schema'], 'Fiber changed existing schema or rows')
             check('existing-schema-records-permissions-and-migration-ledger-preserved')
             self.state['api'] = node(app, AUTH_CHECK_JS)
+            require(self.state['api'].get('ok') is True, 'Fiber API compatibility failed at '+str(self.state['api'].get('stage'))+' status '+str(self.state['api'].get('status')))
             check('configured-admin-and-fiber-API-authentication')
             command('docker', 'restart', app)
             require(wait_health(app, expected) and node(app, SNAPSHOT_JS) == self.state['data'], 'Fiber restart failed or changed existing data')
@@ -397,6 +402,7 @@ class Activation:
         require(configuration(inspect(APP)) == self.state['config'], 'App configuration changed')
         require(node(APP, TREE_JS) == {**self.state['tree'], MODULE:self.state['candidate_tree']}, 'Module source changed')
         self.state['installed_api'] = node(APP, AUTH_CHECK_JS)
+        require(self.state['installed_api'].get('ok') is True, 'Installed Fiber API compatibility failed')
         return True
 
     def restore_baseline(self, baseline):
