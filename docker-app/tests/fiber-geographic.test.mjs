@@ -12,7 +12,7 @@ test('Geographic points and physical routes are persistent and independent of im
  const call=(method,path,body,user=admin)=>module.handle({method,body},{},new URL('http://fixture/api/fiber-planner'+path),user);
  const point=code=>({code,name:code,kind:'waypoint',status:'unknown',location:'',notes:''});
  try{
-  await migrateDatabase(pool);await pool.query("INSERT INTO companies(id,name) VALUES('geo-a','A'),('geo-b','B')");
+  await migrateDatabase(pool);await pool.query("INSERT INTO companies(id,name) VALUES('geo-a','Fiber Geographic Fixture A'),('geo-b','Fiber Geographic Fixture B')");
   await pool.query("INSERT INTO users(id,username,password_hash,role) VALUES('geo-viewer','geo-viewer','fixture','viewer')");
   await pool.query("INSERT INTO user_company_access(user_id,company_id) VALUES('geo-viewer','geo-a')");
   const modules=[{id:'fiber-planner',dir:fileURLToPath(new URL('../../modules/fiber-planner',import.meta.url))}];assert.deepEqual((await migrateModuleSchemas(pool,modules)).failed,[]);
