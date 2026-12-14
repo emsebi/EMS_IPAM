@@ -24,6 +24,7 @@ try{
   return range.getClientRects().length<=2&&node.getBoundingClientRect().height<=85;
  })),'Short point/route labels must remain readable within two lines');
  const meta=item=>({code:item.code,name:item.name,notes:item.notes,revision:item.revision,allowRepeatedPoints:item.allowRepeatedPoints,steps:item.steps.map(s=>({id:s.id,pointId:s.pointId})),cableIds:item.cables.map(c=>c.id)});
+ await context.route('https://tile.openstreetmap.org/**',r=>r.fulfill({status:200,contentType:'image/png',body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhYQAAAAASUVORK5CYII=','base64')}));
  await page.goto('/');await page.locator('#loginUsername').fill('test-admin');await page.locator('#loginPassword').fill('Test-Password-01');await page.locator('#loginForm [type=submit]').click();
  const nav=page.locator('button.module-nav-link[data-module-id="fiber-planner"]');await nav.waitFor();
  if(await page.locator('#languageSelect').inputValue()!=='en')await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('en')]);
@@ -101,7 +102,38 @@ try{
  await vp.locator('#fpPlantCompany').selectOption('test-co');await vp.locator('[data-plant-id="'+route.id+'"]').click();await vp.locator('#fpSavedSteps').waitFor();
  assert.equal(await vp.locator('#fpPlantEdit, #fpPlantDelete').count(),0);assert.equal(await vp.locator('#fpPlantNew').isDisabled(),true);
  await api('GET',prefix+'/routes?companyId='+other.id,null,404,viewer.request);await api('PUT',prefix+'/routes/'+route.id,meta(current),403,viewer.request);
+ // Real map-first browser flow, using fixture coordinates and intercepted tiles only.
+ if(await page.locator('#languageSelect').inputValue()!=='en')await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('en')]);
+ for(const [i,p] of [a,b,c].entries())await api('POST',prefix+'/geographic?companyId=test-co',{pointId:p.id,revision:0,latitude:35.7+i*.001,longitude:51.4+i*.002},200);
+ await nav.click();await page.locator('#fpGeoCompany option[value="test-co"]').waitFor({state:'attached'});await page.locator('#fpGeoCompany').selectOption('test-co');
+ const frame=page.frameLocator('.fp-geo-frame');const pin=code=>frame.locator('#pins button').filter({hasText:code});
+ await page.locator('#fpGeoCablePicker option[value="'+cables[0].id+'"]').waitFor({state:'attached'});
+ await page.locator('#fpGeoCablePicker').selectOption(cables[0].id);
+ await page.getByRole('button',{name:'Draw route',exact:true}).click();
+ // Click the actual saved map markers, not a mocked parent postMessage.
+ for(const code of ['P-A','P-B','P-C'])await pin(code).click();
+ const draft=page.locator('#fpGeoDraftRows li');
+ await draft.nth(2).waitFor();
+ assert.deepEqual(await draft.evaluateAll(n=>n.map(x=>x.dataset.geoDraftPoint)),[a.id,b.id,c.id]);
+ await page.getByRole('button',{name:'Move up 3',exact:true}).click();
+ assert.deepEqual(await draft.evaluateAll(n=>n.map(x=>x.dataset.geoDraftPoint)),[a.id,c.id,b.id]);
+ await page.getByRole('button',{name:'Remove point 3',exact:true}).click();
+ await draft.nth(1).locator('select').selectOption(b.id);
+ await pin('P-C').click();await draft.nth(2).waitFor();
+ assert.deepEqual(await draft.evaluateAll(n=>n.map(x=>x.dataset.geoDraftPoint)),[a.id,b.id,c.id]);
+ await page.getByPlaceholder('Route code',{exact:true}).fill('MAP-R');await page.getByPlaceholder('Route name',{exact:true}).fill('Map route fixture');
+ await page.screenshot({path:'../docs/test-results/fiber-routes-geographic-draft.png',fullPage:true});
+ const [geoSaved]=await Promise.all([page.waitForResponse(r=>r.url().includes('/api/fiber-planner/routes?')&&r.request().method()==='POST'),page.locator('#fpGeoSaveRoute').click()]);
+ assert.equal(geoSaved.status(),201,await geoSaved.text());const savedRoute=(await geoSaved.json()).item;
+ assert.deepEqual(savedRoute.steps.map(x=>x.pointId),[a.id,b.id,c.id]);assert.deepEqual(savedRoute.cables.map(x=>x.id),[cables[0].id]);
+ await page.waitForFunction(()=>document.querySelector('#fpGeoDraftRows')?.children.length===0);
+ await pin('P-A').click();await page.locator('#fpGeoEditPoint').click();
+ await page.locator('.fp-dialog').getByLabel('Name',{exact:true}).fill('Renamed on map');await page.locator('.fp-dialog button[type=submit]').click();await page.locator('.fp-dialog').waitFor({state:'detached'});
+ assert.equal((await api('GET',prefix+'/points/'+a.id)).item.name,'Renamed on map');
+ await page.locator('#fpGeoDeletePoint').waitFor();page.once('dialog',d=>d.accept());await page.locator('#fpGeoDeletePoint').click();
+ await page.waitForFunction(()=>Array.from(document.querySelectorAll('.fp-geo-tools [role=status]')).some(n=>n.textContent.includes('in use')));
+ assert.equal((await api('GET',prefix+'/points/'+a.id)).item.name,'Renamed on map');
  assert.deepEqual(errors,[]);
- await writeFile('../docs/test-results/fiber-routes-browser-result.json',JSON.stringify({status:'passed',checks:['Create canonical points, type filtering and reuse','Route builder inserts, drags and keyboard-reorders points; unconfirmed repeats rejected without writes','Two existing cables share one persisted route without changed cable data','One point rename appears on both referencing routes','Undo and persisted reorder preserve occurrence IDs','Stale route write and referenced-point deletion rejected','Persian/English, existing dark theme and narrow layout','Late detail cannot expose previous company data','Module-only viewer and cross-company/write denial'],errors},null,2));
+ await writeFile('../docs/test-results/fiber-routes-browser-result.json',JSON.stringify({status:'passed',checks:['Create canonical points, type filtering and reuse','Route builder inserts, drags and keyboard-reorders points; unconfirmed repeats rejected without writes','Two existing cables share one persisted route without changed cable data','One point rename appears on both referencing routes','Undo and persisted reorder preserve occurrence IDs','Stale route write and referenced-point deletion rejected','Persian/English, existing dark theme and narrow layout','Late detail cannot expose previous company data','Module-only viewer and cross-company/write denial','Map-first entry, cable selection, actual map clicks, row reorder/replace/remove, persisted route, direct point edit and guarded delete'],errors},null,2));
  console.log('PASS Fiber routes UI: shared points, ordered routes, cable reuse, conflicts and scoped reads');await viewer.close();
 }finally{if(browser)await browser.close();runner.kill('SIGTERM');}
