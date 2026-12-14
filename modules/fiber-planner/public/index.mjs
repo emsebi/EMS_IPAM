@@ -205,5 +205,5 @@ export function createUi({state,page,request}){
  const geo=createGeographicUi({state,page,request,E,btn,L,openMaps:(scope,id,anchor)=>maps.open(scope,id,anchor),openCables:scope=>{companyId=scope;return openPage();},openPlant:async(k,scope,id)=>{if(await plant.open(k,scope))if(id)await plant.select(id);}});
  const maps=createMapsUi({state,page,request,E,btn,L,openGeo:scope=>geo.open(scope),openCables:scope=>{companyId=scope;return openPage();},openPlant:async(k,scope,id)=>{if(await plant.open(k,scope))if(id)await plant.select(id);}});
  const plant=createPlantUi({state,page,request,E,btn,L,openGeo:scope=>geo.open(scope),openMaps:(scope,id)=>maps.open(scope,id),openCables:scope=>{companyId=scope;return openPage();}});
- return {openPage};
+ return {openPage:()=>geo.open(companyId)};
 }

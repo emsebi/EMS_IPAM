@@ -22,7 +22,7 @@ try{
  await page.goto('/');await page.locator('#loginUsername').fill('test-admin');await page.locator('#loginPassword').fill('Test-Password-01');await page.locator('#loginForm [type=submit]').click();
  const nav=page.locator('button.module-nav-link[data-module-id="fiber-planner"]');await nav.waitFor();
  if(await page.locator('#languageSelect').inputValue()!=='en')await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('en')]);
- await nav.click();await page.locator('#fpCompany option[value="test-co"]').waitFor({state:'attached'});await page.locator('#fpCompany').selectOption('test-co');
+ await nav.click();await page.locator('[data-fp-tab=fibers]').click();await page.locator('#fpCompany option[value="test-co"]').waitFor({state:'attached'});await page.locator('#fpCompany').selectOption('test-co');
  await page.locator('#fpNew').click();await page.locator('#fpField-code').fill('F-96');await page.locator('#fpField-name').fill('کابل شمال');
  const save=page.locator('.fp-dialog button[type=submit]');assert.equal(await save.isDisabled(),true);
  // Preview is read-only and an explicit grouping review is required, even for equal totals.
@@ -90,12 +90,12 @@ try{
  assert.match(await page.locator('#fpCoreInfo').innerText(),/black · white ring/);
  assert.equal(await page.locator('[data-tube-row]').count(),12);
  assert.deepEqual(await page.locator('[data-tube-row="2"] td').allTextContents(),['25–48','24']);
- await page.reload();await nav.click();await page.locator('#fpCompany option[value="test-co"]').waitFor({state:'attached'});await page.locator('#fpCompany').selectOption('test-co');
+ await page.reload();await nav.click();await page.locator('[data-fp-tab=fibers]').click();await page.locator('#fpCompany option[value="test-co"]').waitFor({state:'attached'});await page.locator('#fpCompany').selectOption('test-co');
  const cable=page.locator('.fp-cable').filter({hasText:'F-96'});await cable.click();
  assert.match(await page.locator('#fpDetails h3').innerText(),/Concurrent name/);
  await page.locator('#fpCoreNumber').fill('13');await page.locator('#fpCoreNumber').dispatchEvent('change');assert.equal(await page.locator('#fpCoreInfo').getAttribute('data-core-id'),coreId);
  // Reload the actual same record in Persian and the existing dark theme.
- await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('fa')]);await nav.click();
+ await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('fa')]);await nav.click();await page.locator('[data-fp-tab=fibers]').click();
  await page.locator('#fpCompany option[value="test-co"]').waitFor({state:'attached'});await page.locator('#fpCompany').selectOption('test-co');await cable.click();
  await page.locator('#fpCoreNumber').fill('13');await page.locator('#fpCoreNumber').dispatchEvent('change');
  assert.match(await page.locator('#fpCoreInfo').innerText(),/تیوب 2 · نارنجی/);assert.match(await page.locator('#fpCoreInfo').innerText(),/کور محلی 1 · آبی/);
@@ -126,7 +126,7 @@ try{
  const other=await api('POST','/api/companies',{name:'Other fiber company'},201);
  const b=(await api('POST','/api/fiber-planner/cables?companyId='+other.id,{code:'F-96',name:'Private cable',fiberType:'SM',routeColor:'#3157d5',notes:'',tubes:[6,6,12,...Array(17).fill(1)],tubeMarkers:[{default:'black ring',black:'white ring'}]},201)).item;
  // A late list from the previous company cannot populate the newly selected one.
- await page.reload();await nav.click();await page.locator('#fpCompany option').filter({hasText:'Other fiber company'}).waitFor({state:'attached'});
+ await page.reload();await nav.click();await page.locator('[data-fp-tab=fibers]').click();await page.locator('#fpCompany option').filter({hasText:'Other fiber company'}).waitFor({state:'attached'});
  let release,held;
  const ready=new Promise(resolve=>{held=resolve;});
  await page.route('**/api/fiber-planner/cables?**',async route=>{
@@ -152,7 +152,7 @@ try{
  assert.equal(await page.locator('#fpCoreNumber').count(),0);
  await api('POST','/api/users',{username:'fiber-reader',password:'ReadOnly-Test-123',role:'viewer',companyIds:['test-co'],moduleIds:['fiber-planner']},201);
  const viewer=await browser.newContext({baseURL:base});await api('POST','/api/auth/login',{username:'fiber-reader',password:'ReadOnly-Test-123'},200,viewer.request);
- const vp=await viewer.newPage();vp.on('pageerror',e=>errors.push(e.message));await vp.goto('/');await vp.locator('button.module-nav-link[data-module-id="fiber-planner"]').click();
+ const vp=await viewer.newPage();vp.on('pageerror',e=>errors.push(e.message));await vp.goto('/');await vp.locator('button.module-nav-link[data-module-id="fiber-planner"]').click();await vp.locator('[data-fp-tab=fibers]').click();
  await vp.locator('#fpCompany option[value="test-co"]').waitFor({state:'attached'});
  assert.equal(await vp.locator('#fpCompany option').count(),2);await vp.locator('#fpCompany').selectOption('test-co');
  await vp.locator('.fp-cable').filter({hasText:'F-96'}).click();assert.equal(await vp.locator('#fpEdit').count(),0);assert.equal(await vp.locator('#fpNew').isDisabled(),true);

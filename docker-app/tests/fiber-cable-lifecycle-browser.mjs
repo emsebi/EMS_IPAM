@@ -20,7 +20,7 @@ try{
  const sections=(await api('PUT',apiRoot+'/routes/'+partial.id+'/cable-sections',{revision:0,routeRevision:partial.revision,assignments:[{cableId:source.id,segments:[{fromStepId:partial.steps[0].id,toStepId:partial.steps[1].id}]}]})).item;
  const routeMeta=r=>({code:r.code,name:r.name,notes:r.notes,revision:r.revision,allowRepeatedPoints:r.allowRepeatedPoints,steps:r.steps.map(s=>({id:s.id,pointId:s.pointId})),cableIds:r.cables.map(c=>c.id)});
  const path=c=>apiRoot+'/cables/'+c.id,dialog=()=>page.locator('#fpCableOperation'),submit=()=>dialog().locator('button[type=submit]');
- const open=async(c,which=page)=>{await which.locator('button.module-nav-link[data-module-id="fiber-planner"]').click();await which.locator('#fpCompany option[value="test-co"]').waitFor({state:'attached'});await which.locator('#fpCompany').selectOption('test-co');await which.locator('[data-cable-id="'+c.id+'"]').click();await which.locator('#fpCoreInfo').waitFor();};
+ const open=async(c,which=page)=>{await which.locator('button.module-nav-link[data-module-id="fiber-planner"]').click();await which.locator('[data-fp-tab=fibers]').click();await which.locator('#fpCompany option[value="test-co"]').waitFor({state:'attached'});await which.locator('#fpCompany').selectOption('test-co');await which.locator('[data-cable-id="'+c.id+'"]').click();await which.locator('#fpCoreInfo').waitFor();};
  const cancel=()=>dialog().getByRole('button',{name:'Cancel',exact:true}).click();
  const count=async()=>(await api('GET',apiRoot+'/cables?companyId=test-co')).items.length;
  const alertContains=text=>page.waitForFunction(text=>document.querySelector('#fpCableOperation [role=alert]')?.textContent.includes(text),text);

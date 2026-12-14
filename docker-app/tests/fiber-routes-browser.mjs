@@ -27,7 +27,7 @@ try{
  await page.goto('/');await page.locator('#loginUsername').fill('test-admin');await page.locator('#loginPassword').fill('Test-Password-01');await page.locator('#loginForm [type=submit]').click();
  const nav=page.locator('button.module-nav-link[data-module-id="fiber-planner"]');await nav.waitFor();
  if(await page.locator('#languageSelect').inputValue()!=='en')await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('en')]);
- await nav.click();await page.locator('[data-fp-tab=points]').click();await page.locator('#fpPlantCompany option[value="test-co"]').waitFor({state:'attached'});await page.locator('#fpPlantCompany').selectOption('test-co');
+ await nav.click();await page.locator('#fpGeoCompany').waitFor();assert.equal(await page.locator('.fp-geo-frame').count(),1);await page.locator('[data-fp-tab=points]').click();await page.locator('#fpPlantCompany option[value="test-co"]').waitFor({state:'attached'});await page.locator('#fpPlantCompany').selectOption('test-co');
  async function createPoint(code,kind){
   await page.locator('#fpPlantNew').click();await page.locator('#fpPlantCode').fill(code);await page.locator('#fpPlantName').fill('Location '+code);await page.locator('#fpPlantKind').selectOption(kind);await page.locator('#fpPlantLocation').fill('Synthetic campus');
   await save().click();await page.locator('.fp-plant-dialog').waitFor({state:'detached'});await page.locator('#fpPlantDetails h3').filter({hasText:code}).waitFor();
