@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {metadata,cableProfile,isNetworkCable} from '../public/cable.mjs';
 import {createPlantHandler} from './plant.mjs';
+import {createGeoHandler} from './geographic.mjs';
 import {createMapLinkHandler} from './map-links.mjs';
 import {createMapHandler} from './maps.mjs';
 import {createGeometryHandler} from './geometry.mjs';
@@ -14,6 +15,7 @@ const fields=`f.id::text,f.company_id AS "companyId",f.code,f.name,f.fiber_type 
 const scope=`c.deleted_at IS NULL AND ($1::boolean OR EXISTS
  (SELECT 1 FROM user_company_access a WHERE a.company_id=c.id AND a.user_id=$2))`;
 export function createModule({pool,json,readBody,requireAdmin,requireModuleAccess,audit}){
+ const geographic=createGeoHandler({pool,json,readBody,audit},{scope,fail});
  const lifecycle=createCableLifecycle({pool,json,readBody,audit},{scope,fields,fail});
  const sections=createSectionHandler({pool,json,readBody,audit},{scope,fail});
  const geometry=createGeometryHandler({pool,json,readBody,audit},{scope,fail});
@@ -24,6 +26,7 @@ export function createModule({pool,json,readBody,requireAdmin,requireModuleAcces
   await requireModuleAccess(user,'fiber-planner');
   const admin=user?.role==='admin',args=[admin,user?.id||''],method=req.method,path=url.pathname;
   if(method!=='GET')requireAdmin(user);
+  if(path===PREFIX+'geographic'||path===PREFIX+'geographic/frame')return geographic(req,res,url,user,args);
   if(/^\/api\/fiber-planner\/cables\/[^/]+\/(copy|delete-preview)$/.test(path)||(method==='DELETE'&&/^\/api\/fiber-planner\/cables\/[^/]+$/.test(path)))return lifecycle(req,res,url,user,args);
   if(/^\/api\/fiber-planner\/routes\/[^/]+\/cable-sections$/.test(path))return sections(req,res,url,user,args);
   if(/^\/api\/fiber-planner\/maps\/[^/]+\/routes\/[^/]+\/geometry$/.test(path))return geometry(req,res,url,user,args);

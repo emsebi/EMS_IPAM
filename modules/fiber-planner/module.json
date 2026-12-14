@@ -1,8 +1,8 @@
 {
   "id": "fiber-planner",
   "name": "Fiber Planner",
-  "version": "0.6.0-lab.11",
-  "description": "Scoped cables, shared points, ordered routes, saved map geometry and explicit entry/exit map links. Optical connections remain under development.",
+  "version": "0.7.0-lab.12",
+  "description": "Scoped cables, shared points, ordered routes, geographic and indoor maps, saved map geometry and explicit entry/exit map links. Optical connections remain under development.",
   "enabled": true,
   "apiVersion": 1,
   "permissions": [

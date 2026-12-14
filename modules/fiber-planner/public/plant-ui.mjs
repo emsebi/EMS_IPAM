@@ -1,7 +1,7 @@
 import {pointKinds,pointStatuses,pointInput,routeInput} from './plant.mjs';
 import {createSectionUi} from './sections-ui.mjs';
 const faKinds=['منهول','مفصل','ODC','ODF','رک','ساختمان','نقطهٔ مسیر','تیر','داکت','ذخیرهٔ کابل','انتهای مسیر','اسپلیتر','سایر'];
-export function createPlantUi({state,page,request,E,btn,L,openCables,openMaps}){
+export function createPlantUi({state,page,request,E,btn,L,openCables,openMaps,openGeo}){
  const sections=createSectionUi({E,btn,L,request});
  let root,kind='points',companyId='',canEdit=false,sequence=0,list,detail,status,search,type,add;
  const name=k=>k==='points'?L('Points','نقاط'):L('Routes','مسیرها');
@@ -10,7 +10,7 @@ export function createPlantUi({state,page,request,E,btn,L,openCables,openMaps}){
  const active=()=>root?.isConnected&&state.currentModuleId==='fiber-planner';
  const message=s=>{if(active())status.textContent=s;};
  function tabs(){return E('nav',{class:'fp-toolbar','aria-label':L('Fiber sections','بخش‌های فیبر')},
-  btn(L('Maps','نقشه‌ها'),()=>openMaps(companyId),{'data-fp-tab':'maps'}),btn(L('Fibers','فیبرها'),()=>openCables(companyId)),...['points','routes'].map(k=>btn(name(k),()=>open(k,companyId),{'aria-current':kind===k?'page':'false','data-fp-tab':k})));}
+  btn(L('Geographic map','نقشه جغرافیایی'),()=>openGeo(companyId)),btn(L('Maps','نقشه‌ها'),()=>openMaps(companyId),{'data-fp-tab':'maps'}),btn(L('Fibers','فیبرها'),()=>openCables(companyId)),...['points','routes'].map(k=>btn(name(k),()=>open(k,companyId),{'aria-current':kind===k?'page':'false','data-fp-tab':k})));}
  async function refresh(){
   const ticket=++sequence,owner=root,scope=companyId;
   list.replaceChildren();detail.replaceChildren();add.disabled=!canEdit||!scope;

@@ -2,6 +2,7 @@ import {buildLayout,colors} from './engine.mjs';
 import {parseTubes,cableProfile,isNetworkCable,NETWORK_TYPES} from './cable.mjs';
 import {createPlantUi} from './plant-ui.mjs';
 import {createMapsUi} from './maps-ui.mjs';
+import {createGeographicUi} from './geographic-ui.mjs';
 import {cableOperation} from './cable-lifecycle-ui.mjs';
 const HEX=['#1677e8','#ef8518','#239f53','#874c2a','#77838f','#ffffff','#e43838','#161616','#f2d53c','#9256cc','#ee8faf','#4fd6d6'];
 const FA=['آبی','نارنجی','سبز','قهوه‌ای','خاکستری','سفید','قرمز','مشکی','زرد','بنفش','صورتی','فیروزه‌ای'];
@@ -189,7 +190,7 @@ export function createUi({state,page,request}){
   const add=btn(L('New fiber cable','کابل فیبر جدید'),()=>editor(),{id:'fpNew',disabled:true});
   const addNetwork=btn(L('New network cable','کابل شبکه جدید'),()=>editor(null,true),{id:'fpNewNetwork',disabled:true});
   root.append(E('h2',{text:L('Fiber & network cables','فیبر و کابل شبکه')}),
-   E('nav',{class:'fp-toolbar','aria-label':L('Fiber sections','بخش‌های فیبر')},btn(L('Maps','نقشه‌ها'),()=>maps.open(companyId),{'data-fp-tab':'maps'}),btn(L('Fibers','فیبرها'),openPage,{'aria-current':'page'}),
+   E('nav',{class:'fp-toolbar','aria-label':L('Fiber sections','بخش‌های فیبر')},btn(L('Geographic map','نقشه جغرافیایی'),()=>geo.open(companyId),{'data-fp-tab':'geographic',class:'btn primary'}),btn(L('Maps','نقشه‌ها'),()=>maps.open(companyId),{'data-fp-tab':'maps'}),btn(L('Fibers','فیبرها'),openPage,{'aria-current':'page'}),
     btn(L('Points','نقاط'),()=>plant.open('points',companyId),{'data-fp-tab':'points'}),btn(L('Routes','مسیرها'),()=>plant.open('routes',companyId),{'data-fp-tab':'routes'})),
    E('p',{class:'fp-muted',text:L('Saved cables and physical routes · Image maps are available; optical connections remain under development.','کابل‌ها و مسیرهای ثبت‌شده · نقشهٔ تصویری موجود است؛ اتصال نوری هنوز در حال توسعه است.')}),
    E('form',{class:'fp-toolbar',onSubmit:e=>{e.preventDefault();refresh();}},company,search,E('button',{type:'submit',class:'btn',text:L('Search / refresh','جست‌وجو / بازخوانی')}),add,addNetwork),status,
@@ -201,7 +202,8 @@ export function createUi({state,page,request}){
    await refresh();
   }catch(e){if(ticket===sequence&&active())msg(e.message);}
  }
- const maps=createMapsUi({state,page,request,E,btn,L,openCables:scope=>{companyId=scope;return openPage();},openPlant:async(k,scope,id)=>{if(await plant.open(k,scope))if(id)await plant.select(id);}});
- const plant=createPlantUi({state,page,request,E,btn,L,openMaps:(scope,id)=>maps.open(scope,id),openCables:scope=>{companyId=scope;return openPage();}});
+ const geo=createGeographicUi({state,page,request,E,btn,L,openMaps:(scope,id,anchor)=>maps.open(scope,id,anchor),openCables:scope=>{companyId=scope;return openPage();},openPlant:async(k,scope,id)=>{if(await plant.open(k,scope))if(id)await plant.select(id);}});
+ const maps=createMapsUi({state,page,request,E,btn,L,openGeo:scope=>geo.open(scope),openCables:scope=>{companyId=scope;return openPage();},openPlant:async(k,scope,id)=>{if(await plant.open(k,scope))if(id)await plant.select(id);}});
+ const plant=createPlantUi({state,page,request,E,btn,L,openGeo:scope=>geo.open(scope),openMaps:(scope,id)=>maps.open(scope,id),openCables:scope=>{companyId=scope;return openPage();}});
  return {openPage};
 }
