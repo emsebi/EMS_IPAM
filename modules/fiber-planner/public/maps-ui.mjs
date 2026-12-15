@@ -1,3 +1,4 @@
+import {opticalUi} from './optical-ui.mjs';
 import {mapLinksUi} from './map-links-ui.mjs';
 import {cablesOnSegment} from './sections.mjs';
 import {pointKinds} from './plant.mjs';
@@ -208,6 +209,7 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant,op
   function showInfo(){
    info.replaceChildren();const p=draft.find(p=>p.pointId===selected);if(!p){info.append(E('p',{text:L('Select a placed point.','یک نقطهٔ روی نقشه را انتخاب کنید.')}));return;}
    info.append(E('strong',{text:p.code+' · '+p.name}),E('p',{text:pointName(p.kind)+' · '+p.location}),btn(L('Open shared point','بازکردن نقطهٔ مشترک'),()=>leave(()=>openPlant('points',scope,p.pointId))));
+   if(!dirty&&!geometryPending&&item.placements.some(anchor=>anchor.pointId===p.pointId))info.append(opticalUi({E,btn,L,request,pointId:p.pointId,canEdit,owns:()=>owns()&&selected===p.pointId&&!dirty&&!geometryPending}));
    if(!dirty&&!geometryPending&&item.placements.some(anchor=>anchor.pointId===p.pointId))info.append(mapLinksUi({root,E,btn,L,request,canEdit,map:item,point:p,owns:()=>owns()&&selected===p.pointId&&!dirty&&!geometryPending,navigate:(mapId,pointId)=>leave(()=>{const visited=[...history,{mapId:item.id,pointId:p.pointId,code:item.code}];const back=visited.findIndex(entry=>entry.mapId===mapId);open(scope,mapId,pointId,back<0?visited:visited.slice(0,back));})}));
    else info.append(E('p',{class:'fp-muted',text:L('Save or restore positions before linking maps.','پیش از پیوند نقشه‌ها، موقعیت‌ها را ذخیره یا بازگردانی کنید.')}));
    const x=E('input',{id:'fpPlacementX',type:'number',min:0,max:100,step:.01,value:Number((p.x*100).toFixed(4)),disabled:!canEdit}),y=E('input',{id:'fpPlacementY',type:'number',min:0,max:100,step:.01,value:Number((p.y*100).toFixed(4)),disabled:!canEdit});

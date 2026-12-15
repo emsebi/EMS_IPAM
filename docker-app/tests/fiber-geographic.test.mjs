@@ -30,5 +30,24 @@ test('Geographic points and physical routes are persistent and independent of im
   assert.equal(data.points.length,3);assert.equal(data.lines.length,1);assert.equal(data.lines[0].from,a.id);assert.deepEqual(data.lines[0].cables.map(c=>c.fiberType).sort(),['Cat6','SM']);assert.equal(data.canEdit,false);
   assert.equal(data.points.find(p=>p.id===indoor.id).geoRevision,0);
   await assert.rejects(call('GET','/geographic?companyId=geo-b',null,viewer),{status:404});
+  // Connect two complete routes at the same actual endpoint, then terminate in a numbered panel.
+  const second=(await call('POST','/cables?companyId=geo-a',{code:'F2',name:'Branch',fiberType:'SM',routeColor:'#238866',notes:'',tubes:[12]})).item;
+  const end=(await call('POST','/points?companyId=geo-a',point('END'))).item;
+  await call('POST','/routes?companyId=geo-a',{code:'R2',name:'Branch route',notes:'',allowRepeatedPoints:false,steps:[{pointId:indoor.id},{pointId:end.id}],cableIds:[second.id]});
+  const read=id=>call('GET','/optical/'+id,null,viewer);
+  const here=await read(indoor.id);
+  const spec=(x,first,last)=>Object.fromEntries([...['cableId','endSide','routeId','routeRevision','stepId'].map(k=>[k,x[k]]),['first',first],['last',last]]);
+  const mapping={a:spec(here.ends.find(e=>e.cableId===fiber.id),3,4),b:spec(here.ends.find(e=>e.cableId===second.id),1,2)};
+  const group=await call('POST','/optical/'+indoor.id+'/links',mapping);assert.equal(group.count,2);
+  await assert.rejects(call('POST','/optical/'+indoor.id+'/links',mapping),{status:409});assert.equal((await read(indoor.id)).links.length,2);
+  await assert.rejects(call('POST','/optical/'+indoor.id+'/links',mapping,viewer),{status:403});
+  const panel=await call('POST','/optical/'+end.id+'/panels',{code:'ODF3',name:'Rack panel',adapters:12,duplex:true});
+  const branch=(await read(end.id)).ends.find(e=>e.cableId===second.id);
+  await call('POST','/optical/'+end.id+'/links',{a:spec(branch,1,2),b:{panelId:panel.id,first:5,last:6}});
+  const t=await call('GET','/optical/'+a.id+'/trace?cableId='+fiber.id+'&endSide=start&core=3',null,viewer);
+  assert.deepEqual(t.directions[0].hops.map(h=>h.kind),['cable','splice','cable','panel']);
+  assert.equal(t.directions[0].hops.at(-1).port,5);assert.equal(t.directions[0].hops.at(-1).adapter,3);assert.equal(t.directions[0].hops.at(-1).position,'upper');
+  await call('DELETE','/optical/'+indoor.id+'/links/'+group.id);
+  const disconnected=await call('GET','/optical/'+a.id+'/trace?cableId='+fiber.id+'&endSide=start&core=3',null,viewer);assert.equal(disconnected.directions[0].reason,'unconnected');
  }finally{await pool.end();}
 });

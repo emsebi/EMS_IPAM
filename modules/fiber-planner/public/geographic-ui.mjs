@@ -1,3 +1,4 @@
+import {opticalUi} from './optical-ui.mjs';
 import {isNetworkCable} from './cable.mjs';
 import {pointKinds,pointStatuses} from './plant.mjs';
 export function createGeographicUi({state,page,request,E,btn,L,openCables,openMaps,openPlant}){
@@ -36,6 +37,7 @@ export function createGeographicUi({state,page,request,E,btn,L,openCables,openMa
   const owner=root,token=seq;try{const {item}=await request('/api/fiber-planner/points/'+id);if(!active()||owner!==root||token!==seq||selected!==id)return;
    pointInfo.append(E('p',{dir:'ltr',text:p.geoRevision?p.latitude.toFixed(6)+', '+p.longitude.toFixed(6):''}));
    if(canEdit)pointInfo.append(E('div',{class:'fp-toolbar'},btn(L('Edit point','ویرایش نقطه'),()=>editPoint(item),{id:'fpGeoEditPoint'}),btn(L('Delete point','حذف نقطه'),()=>deletePoint(item),{id:'fpGeoDeletePoint'})));
+   pointInfo.append(opticalUi({E,btn,L,request,pointId:id,canEdit,owns:()=>active()&&owner===root&&token===seq&&selected===id}));
    for(const m of item.maps)pointInfo.append(btn(L('Open indoor map: ','باز کردن پلان: ')+m.name,()=>leave(()=>openMaps(companyId,m.id,id))));
    for(const r of item.routes)pointInfo.append(btn(r.code+' · '+r.name,()=>leave(()=>openPlant('routes',companyId,r.id))));
   }catch(e){if(active()&&owner===root&&token===seq)notify(e.message);}
