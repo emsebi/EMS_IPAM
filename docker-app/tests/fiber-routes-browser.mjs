@@ -106,7 +106,8 @@ try{
  if(await page.locator('#languageSelect').inputValue()!=='en')await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('en')]);
  for(const [i,p] of [a,b,c].entries())await api('POST',prefix+'/geographic?companyId=test-co',{pointId:p.id,revision:0,latitude:35.7+i*.001,longitude:51.4+i*.002},200);
  await nav.click();await page.locator('#fpGeoCompany option[value="test-co"]').waitFor({state:'attached'});await page.locator('#fpGeoCompany').selectOption('test-co');
- const frame=page.frameLocator('.fp-geo-frame');const pin=code=>frame.locator('#pins button').filter({hasText:code});
+ const frame=page.frameLocator('.fp-geo-frame');const pin=code=>frame.getByRole('button',{name:new RegExp('^'+code+' · ')});
+ await page.locator('#fpGeoFrameStatus').waitFor({state:'hidden'});
  await page.locator('#fpGeoCablePicker option[value="'+cables[0].id+'"]').waitFor({state:'attached'});
  await page.locator('#fpGeoCablePicker').selectOption(cables[0].id);
  await page.getByRole('button',{name:'Draw route',exact:true}).click();

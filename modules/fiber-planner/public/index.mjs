@@ -116,7 +116,7 @@ export function createUi({state,page,request}){
   const invalidateReview=()=>{reviewed='';if(preview)preview.replaceChildren();if(confirmation){confirmation.checked=false;confirmation.disabled=true;}saveState();};
   if(!item&&!network){
    const preset=E('select',{id:'fpPreset'},E('option',{value:'',text:L('Choose an explicit profile','انتخاب پروفایل صریح')}),
-    ...[[[12,12],'24F · 2×12'],[Array(8).fill(12),'96F · 8×12'],[Array(4).fill(24),'96F · 4×24'],[Array(12).fill(24),'288F · 12×24']].map(([t,label])=>E('option',{value:t.join(','),text:label})));
+    ...[[[2],'2F · 1×2'],[[4],'4F · 1×4'],[[6],'6F · 1×6'],[[8],'8F · 1×8'],[[12],'12F · 1×12'],[[12,12],'24F · 2×12'],[Array(3).fill(12),'36F · 3×12'],[Array(4).fill(12),'48F · 4×12'],[Array(6).fill(12),'72F · 6×12'],[Array(8).fill(12),'96F · 8×12'],[Array(4).fill(24),'96F · 4×24'],[Array(12).fill(12),'144F · 12×12'],[Array(6).fill(24),'144F · 6×24'],[Array(12).fill(24),'288F · 12×24']].map(([t,label])=>E('option',{value:t.join(','),text:label})));
    form.append(E('label',{class:'field'},E('span',{text:L('Profile shortcut','الگوی پروفایل')}),preset),field('tubes',L('Cores per tube, in order (comma-separated)','تعداد کور هر تیوب به‌ترتیب، جداشده با کاما')));
    fields.tubes.required=true;fields.tubes.maxLength=50000;
    markersBox=E('div',{class:'fp-markers'});form.append(markersBox);

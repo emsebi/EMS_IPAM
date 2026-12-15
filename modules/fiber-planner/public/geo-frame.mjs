@@ -20,13 +20,13 @@ function draw(){
  for(let i=1;i<draft.length;i++)line(coords.get(draft[i-1]),coords.get(draft[i]),draftColor,4,'5 4');
  lines.replaceChildren(fragment);const layer=document.createDocumentFragment();
  for(const p of points){const v=coords.get(p.id);if(v.x<-120||v.x>r.width+120||v.y<-40||v.y>r.height+80)continue;
-  const b=document.createElement('button');b.type='button';b.className=p.id===selected?'selected':'';b.style.left=v.x+'px';b.style.top=v.y+'px';b.textContent=zoom>=14||p.id===selected?p.code+' · '+p.name:'●';b.title=p.code+' · '+p.name;b.setAttribute('aria-label',b.title);b.addEventListener('pointerdown',e=>e.stopPropagation());b.addEventListener('click',()=>send({type:'select',id:p.id}));layer.append(b);
+  const b=document.createElement('button');b.type='button';b.className=p.id===selected?'selected':'';b.style.left=v.x+'px';b.style.top=v.y+'px';b.textContent=zoom>=14||p.id===selected?p.code+' · '+p.name:zoom>=11?p.code:'●';b.title=p.code+' · '+p.name;b.setAttribute('aria-label',b.title);b.addEventListener('pointerdown',e=>e.stopPropagation());b.addEventListener('click',()=>send({type:'select',id:p.id}));layer.append(b);
  }pins.replaceChildren(layer);
 }
 function redraw(){if(!scheduled){scheduled=true;requestAnimationFrame(draw);}}
 function fit(){const r=map.getBoundingClientRect(),v=fitGeoPoints(points,r.width,r.height);if(v){center=v;zoom=v.zoom;}redraw();}
 function moveZoom(delta,x,y){const r=map.getBoundingClientRect(),next=clamp(zoom+delta,2,18);if(next===zoom)return;const anchor=unpixel(x,y,r),v=geoProject(anchor.latitude,anchor.longitude,next);center=geoUnproject(v.x-x+r.width/2,v.y-y+r.height/2,next);zoom=next;redraw();}
-window.addEventListener('message',e=>{if(e.origin!==location.origin||e.source!==window.parent||e.data?.type!=='ems:fiber:geo:data')return;const d=e.data;
+window.addEventListener('message',e=>{if(e.origin!==location.origin||e.source!==window.parent)return;if(e.data?.type==='ems:fiber:geo:ping'){send({type:'ready'});return;}if(e.data?.type!=='ems:fiber:geo:data')return;const d=e.data;
  points=d.points.filter(p=>Number.isFinite(p.latitude)&&Number.isFinite(p.longitude));segments=d.lines;draft=d.draft;draftColor=/^#[0-9a-f]{6}$/i.test(d.draftColor||'')?d.draftColor:'#a33ad0';selected=d.selected;mode=d.mode;fa=d.fa;map.style.cursor=mode==='view'?'grab':'crosshair';if(d.focus){center=d.focus;zoom=14;}else if(d.fit)fit();redraw();});
 map.addEventListener('pointerdown',e=>{if(e.button!==0||e.target.closest('button,a'))return;pan={x:e.clientX,y:e.clientY,center:{...center},id:e.pointerId,drag:false};map.setPointerCapture(e.pointerId);});
 map.addEventListener('pointermove',e=>{if(!pan||pan.id!==e.pointerId)return;if(Math.hypot(e.clientX-pan.x,e.clientY-pan.y)>5)pan.drag=true;if(pan.drag){const p=geoProject(pan.center.latitude,pan.center.longitude,zoom);center=geoUnproject(p.x+pan.x-e.clientX,clamp(p.y+pan.y-e.clientY,0,256*2**zoom),zoom);redraw();}});
