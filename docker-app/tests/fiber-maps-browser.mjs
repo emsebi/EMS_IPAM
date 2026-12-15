@@ -54,10 +54,14 @@ try{
  assert.deepEqual((await api('GET',apiRoot+'/routes/'+route.id)).item.steps.map(s=>s.id),route.steps.map(s=>s.id));assert.deepEqual((await api('GET',apiRoot+'/cables/'+cable.id)).item,cable);
  // The view is presentation only: restore per map/account, not a geometry write.
  const readView=(target=page)=>target.locator('#fpMapViewport').evaluate(el=>{const img=el.querySelector('img'),m=new DOMMatrix(img.parentElement.style.transform),fit=Math.min(el.clientWidth/img.naturalWidth,el.clientHeight/img.naturalHeight);return {x:(el.clientWidth/2-m.e)/(img.naturalWidth*m.a),y:(el.clientHeight/2-m.f)/(img.naturalHeight*m.a),zoom:m.a/fit};});
- const assertView=async expected=>{await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));const actual=await readView();for(const k of ['x','y','zoom'])assert.ok(Math.abs(actual[k]-expected[k])<.00001,k+' '+JSON.stringify({actual,expected}));};
+ // Fullscreen and resize change the fitted image size. Compare the CSS projection in
+ // rendered pixels and poll until layout settles, not at DOMMatrix decimal precision.
+ const assertView=async expected=>{await page.waitForFunction(v=>{const el=document.querySelector('#fpMapViewport'),img=el?.querySelector('img');if(!img?.naturalWidth||!el.clientWidth||!el.clientHeight)return false;const fit=Math.min(el.clientWidth/img.naturalWidth,el.clientHeight/img.naturalHeight),scale=fit*v.zoom,m=new DOMMatrix(img.parentElement.style.transform);
+ return Math.max(Math.abs(m.a-scale)*Math.max(img.naturalWidth,img.naturalHeight),Math.abs(m.e-(el.clientWidth/2-v.x*img.naturalWidth*scale)),Math.abs(m.f-(el.clientHeight/2-v.y*img.naturalHeight*scale)))<.5;},expected,{timeout:4000});};
+ const readStoredFirst=()=>page.evaluate(id=>{const prefix='ems.fiber.map-view.v1:',key=Object.keys(localStorage).find(k=>k.startsWith(prefix)&&JSON.parse(k.slice(prefix.length))[2]===id);return key?JSON.parse(localStorage.getItem(key)):null;},first.id);
  const openFirst=async()=>{await nav.click();await page.locator('[data-fp-tab=maps]').click();await page.locator('#fpMapsCompany option[value="test-co"]').waitFor({state:'attached'});await page.locator('#fpMapsCompany').selectOption('test-co');await page.locator('[data-map-id="'+first.id+'"]').click();await ready();};
  const unchangedMap=(await api('GET',apiRoot+'/maps/'+first.id)).item;
- await page.locator('#fpMapZoomIn').click();await page.locator('#fpMapZoomIn').click();await page.locator('#fpMapViewport').focus();await page.locator('#fpMapViewport').press('ArrowRight');const remembered=await readView();
+ await page.locator('#fpMapZoomIn').click();await page.locator('#fpMapZoomIn').click();await page.locator('#fpMapViewport').focus();await page.locator('#fpMapViewport').press('ArrowRight');const remembered=await readStoredFirst();assert.equal(remembered?.zoom,1.5625);await assertView(remembered);
  await page.locator('[data-map-id="'+second.id+'"]').click();await ready();await assertView({x:.5,y:.5,zoom:1});await page.locator('#fpMapZoomIn').click();const secondView=await readView();
  await page.locator('[data-map-id="'+first.id+'"]').click();await ready();await assertView(remembered);
  await page.reload();await openFirst();await assertView(remembered);
@@ -65,7 +69,7 @@ try{
  await page.locator('#fpMapRoutePicker option[value="'+route.id+'"]').waitFor({state:'attached'});await page.locator('#fpMapRoutePicker').selectOption(route.id);await page.locator('#fpMapRouteOverlay line').waitFor();
  await page.locator('#fpMapFullscreen').focus();await page.locator('#fpMapFullscreen').press('Enter');await page.waitForFunction(()=>document.fullscreenElement?.id==='fpMapStage');await assertView(remembered);assert.equal(await page.locator('#fpMapFullscreen').getAttribute('aria-pressed'),'true');assert.equal(await page.locator('#fpMapStage #fpMapRouteOverlay line').count(),1);
  await page.screenshot({path:'../docs/test-results/fiber-maps-fullscreen-en.png'});await page.locator('#fpMapFullscreen').click();await page.waitForFunction(()=>!document.fullscreenElement);await assertView(remembered);
- assert.deepEqual((await api('GET',apiRoot+'/maps/'+first.id)).item,unchangedMap);assert.equal(await page.locator('#fpMapSave').isDisabled(),true);
+ assert.deepEqual(await readStoredFirst(),remembered);assert.deepEqual((await api('GET',apiRoot+'/maps/'+first.id)).item,unchangedMap);assert.equal(await page.locator('#fpMapSave').isDisabled(),true);
  let adminViews=await page.evaluate(()=>Object.fromEntries(Object.entries(localStorage).filter(([k])=>k.startsWith('ems.fiber.map-view.v1:'))));assert.equal(Object.keys(adminViews).length,2);
  const firstViewKey=Object.keys(adminViews).find(k=>JSON.parse(k.slice('ems.fiber.map-view.v1:'.length))[2]===first.id);
  await page.evaluate(k=>localStorage.setItem(k,'{bad json'),firstViewKey);await page.reload();await openFirst();await assertView({x:.5,y:.5,zoom:1});assert.match(await page.locator('#fpMapViewStatus').innerText(),/could not be read/);
