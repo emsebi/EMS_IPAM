@@ -72,7 +72,7 @@ c204a0439a7920da9d65f68cd63ccbbf30145601520986c34625bef65742d408  docker-app/tes
 d5388296494a21dfc5683eb513471863f4a3ff1acc20f11ca897c210c70baf37  docker-app/tests/fiber-map-links-browser.mjs
 aa4067beb76d6da753eb78b93e9b1bd567234ccc79b7e4f4140d0575508caa5a  docker-app/tests/fiber-map-links.test.mjs
 2ad08bc11faa0ca71edcc8739d8c6ad82cbbed2cb2da86d4c49f2957f0ba0fb4  docker-app/tests/fiber-map-view.test.mjs
-2cc9fe2be44b4a224698dd5f1657d940e7aa30312f396c370871d8101148b937  docker-app/tests/fiber-maps-browser.mjs
+9565cf89b7c8d9222fc1bed6952742de8c6e30a371804068289f97e63818a8b2  docker-app/tests/fiber-maps-browser.mjs
 2cd92f4136910382c1286270112cb36f501823e0f332207d41966dada98b065c  docker-app/tests/fiber-maps.test.mjs
 f831b75247cf2fded0bbf602ce2d57c018953b88de5d0ae222b8ba29ff2dbfc8  docker-app/tests/fiber-planner.test.mjs
 52e6dd4b6f2dd060cd553ce6dd3c7213b06688cca503bd42542d1e608399bf35  docker-app/tests/fiber-routes-browser.mjs
