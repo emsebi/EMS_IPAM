@@ -448,10 +448,10 @@ class AdditiveUpgradeTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'lost new'):a.verify_rehearsal_extension('clone','clone-db')
         with patch.object(a,'added_schema',return_value='changed'),self.assertRaisesRegex(RuntimeError,'schema'):a.verify_rehearsal_extension('clone','clone-db')
 
-    def test_live_preservation_rejects_missing_migration_after_staging(self):
+    def test_rollback_without_committed_migrations_preserves_the_original_baseline(self):
         a=m.AdditiveActivation('123');a.staged=True
         with patch.object(m.Activation,'verify_preserved_data',return_value=True), patch.object(a,'full_snapshot',return_value=self.baseline()):
-            self.assertFalse(a.verify_preserved_data())
+            self.assertTrue(a.verify_preserved_data())
 
     def test_live_preservation_checks_new_schema_even_after_code_rollback(self):
         a=m.AdditiveActivation('123');a.state={'added_schema':'expected'}
@@ -462,6 +462,23 @@ class AdditiveUpgradeTests(unittest.TestCase):
         a=m.AdditiveActivation('123')
         with patch.object(m.Activation,'verify_candidate',return_value=True), patch.object(a,'full_snapshot',return_value=self.upgraded()), patch.object(m,'command',side_effect=RuntimeError('browser failure')):
             with self.assertRaisesRegex(RuntimeError,'browser failure'):a.verify_candidate()
+
+
+    def test_candidate_cannot_pass_with_missing_migrations(self):
+        a=m.AdditiveActivation('123')
+        with patch.object(m.Activation,'verify_candidate',return_value=True),patch.object(a,'full_snapshot',return_value=self.baseline()),patch.object(m,'command') as run:
+            with self.assertRaisesRegex(RuntimeError,'did not apply'):a.verify_candidate()
+            run.assert_not_called()
+
+    def test_preparation_reuse_requires_all_original_preconditions(self):
+        a=m.AdditiveActivation('123');a.state={'checks':['original rehearsal']}
+        with tempfile.TemporaryDirectory() as d:
+            a.evidence=Path(d)/'evidence.json';a.evidence.write_text('{}')
+            with patch.object(a,'load',return_value=a) as load,patch.object(a,'capture_baseline',return_value='baseline'),patch.object(a,'verify_preconditions',side_effect=RuntimeError('candidate changed')),patch.object(m.Activation,'prepare') as prepare:
+                with self.assertRaisesRegex(RuntimeError,'candidate changed'):a.prepare()
+                load.assert_called_once();prepare.assert_not_called()
+            with patch.object(a,'load',return_value=a),patch.object(a,'capture_baseline',return_value='baseline'),patch.object(a,'verify_preconditions',return_value=True),patch.object(m.Activation,'prepare') as prepare:
+                self.assertTrue(a.prepare()['reused_verified_preparation']);prepare.assert_not_called()
 
 
 if __name__ == '__main__':

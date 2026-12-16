@@ -22,7 +22,7 @@ jobs:
     env:
       FIBER_ACTION: prepare-additive
       FIBER_SOURCE_SHA: 06d0666ebe7590d50d504805e543924a3fd18610
-      FIBER_PREPARATION: ${{ github.run_id }}
+      FIBER_PREPARATION: '49879822773'
     steps:
       - name: Fetch exact reviewed source into a private temporary checkout
         shell: bash

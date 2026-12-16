@@ -662,6 +662,14 @@ class AdditiveActivation(Activation):
         return not(set(raw['tables']) & ADDED_TABLES) and not added_ledger(raw)
 
     def prepare(self):
+        if self.evidence.exists():
+            # Reuse only this exact source/backup after all installed preconditions.
+            # This avoids a second backup/rehearsal when a queued run resumes.
+            self.load()
+            self.verify_preconditions(self.capture_baseline())
+            return {'status': 'rehearsed', 'preparation': self.directory.name, 'source': self.source,
+                    'checks': self.state['checks'], 'additive_migration_upgrade': True,
+                    'reused_verified_preparation': True, 'live_mutation': False}
         require(self.additions_absent(APP), 'Additive release is already present or partially applied; inspect before proceeding')
         return super().prepare()
 
@@ -700,7 +708,9 @@ class AdditiveActivation(Activation):
         raw = self.full_snapshot(APP)
         if set(raw['tables']) & ADDED_TABLES:
             return self.added_schema(DB) == self.state['added_schema']
-        return not self.staged
+        # A failed startup may commit no migrations at all. Restored baseline
+        # data is still valid; verify_candidate separately requires every addition.
+        return True
 
     def verify_candidate(self):
         super().verify_candidate()
