@@ -299,6 +299,20 @@ class Activation:
         self.state = None
         self.staged = False
         self.upgrade = upgrade
+        self.source = SOURCE_SHA
+        self.migration_upgrade = False
+
+    def review_upgrade(self, previous, candidate):
+        return assert_ui_upgrade(previous, candidate)
+
+    def prepare_rehearsal_records(self, app, db):
+        pass
+
+    def rehearsal_snapshot(self, app):
+        return self.snapshot(app)
+
+    def verify_rehearsal_extension(self, app, db):
+        pass
 
     def snapshot(self, app):
         return node(app, 'const includeFiber='+json.dumps(self.upgrade)+';\n'+SNAPSHOT_JS)
@@ -333,7 +347,7 @@ class Activation:
         require(obj['State']['Running'], 'Existing app is stopped')
         mounts = [m for m in obj['Mounts'] if m['Destination'] == '/modules']
         require(len(mounts) == 1 and mounts[0]['Type'] == 'bind' and mounts[0]['RW'] is False, 'Unsupported installed module mount')
-        self.state = {'source': SOURCE_SHA, 'upgrade': self.upgrade, 'configuration_format': 'mount-destination-order-v1', 'image': obj['Image'], 'config': configuration(obj),
+        self.state = {'source': self.source, 'upgrade': self.upgrade, 'configuration_format': 'mount-destination-order-v1', 'image': obj['Image'], 'config': configuration(obj),
                       'protected': identity(), 'source_dir': mounts[0]['Source'], 'tree': node(APP, TREE_JS),
                       'data': self.snapshot(APP), 'schema': self.schema(DB), 'portable_schema': self.schema(DB, portable=True), 'rehearsed': False}
         (self.directory / 'schema-before-private.sql').write_bytes(self.schema_dump(DB))
@@ -351,13 +365,13 @@ class Activation:
         (self.directory / 'modules').chmod(0o755)
         shutil.copytree(CODE / 'modules' / MODULE, self.directory / 'candidate')
         if self.upgrade:
-            self.state['changed_ui_files'] = assert_ui_upgrade(self.directory / 'modules' / MODULE, self.directory / 'candidate')
+            self.state['changed_ui_files'] = self.review_upgrade(self.directory / 'modules' / MODULE, self.directory / 'candidate')
         self.rehearse(obj, dump)
         require(self.current_unchanged(), 'Installed state changed during rehearsal')
         self.state['rehearsed'] = True
         self.save()
-        return {'status': 'rehearsed', 'preparation': self.directory.name, 'source': SOURCE_SHA,
-                'checks': self.state['checks'], 'ui_only_upgrade': self.upgrade,
+        return {'status': 'rehearsed', 'preparation': self.directory.name, 'source': self.source,
+                'checks': self.state['checks'], 'ui_only_upgrade': self.upgrade and not self.migration_upgrade, 'additive_migration_upgrade': self.migration_upgrade,
                 'changed_ui_files': self.state.get('changed_ui_files', []), 'live_mutation': False}
 
     def rehearse(self, original, dump):
@@ -409,20 +423,22 @@ class Activation:
             check('installed-image-and-frozen-modules-startup-preserved')
             if self.upgrade:
                 candidate.rename(modules / ('_fiber_activation_previous_'+self.directory.name))
-                check('UI-only-allowlist-and-unchanged-backend-migrations')
+                check('reviewed-additive-module-migrations' if self.migration_upgrade else 'UI-only-allowlist-and-unchanged-backend-migrations')
             shutil.copytree(self.directory / 'candidate', candidate)
             command('docker', 'restart', app)
             expected = self.expected_modules()
             require(wait_health(app, expected), 'Fiber did not load with installed runtime')
-            check('fiber-UI-upgrade-and-installed-SDK-compatible' if self.upgrade else 'fiber-migrations-and-installed-SDK-compatible')
+            check('fiber-migrations-and-installed-SDK-compatible' if self.migration_upgrade or not self.upgrade else 'fiber-UI-upgrade-and-installed-SDK-compatible')
             self.state['candidate_tree'] = node(app, TREE_JS)[MODULE]
             require(self.snapshot(app) == self.state['data'] and self.schema(db, portable=True) == self.state['portable_schema'], 'Fiber changed existing schema or rows')
             check('existing-schema-records-permissions-and-migration-ledger-preserved')
             self.state['api'] = node(app, AUTH_CHECK_JS)
             require(self.state['api'].get('ok') is True, 'Fiber API compatibility failed at '+str(self.state['api'].get('stage'))+' status '+str(self.state['api'].get('status')))
             check('configured-admin-and-fiber-API-authentication')
+            self.prepare_rehearsal_records(app, db)
+            retained_data = self.rehearsal_snapshot(app)
             command('docker', 'restart', app)
-            require(wait_health(app, expected) and self.snapshot(app) == self.state['data'], 'Fiber restart failed or changed existing data')
+            require(wait_health(app, expected) and self.rehearsal_snapshot(app) == retained_data, 'Fiber restart failed or changed existing data')
             check('fiber-restart-idempotence')
             candidate.rename(modules / ('_fiber_activation_rollback_'+tag))
             if self.upgrade:
@@ -430,7 +446,8 @@ class Activation:
             command('docker', 'restart', app)
             require(wait_health(app, self.state['modules']), 'Module rollback failed')
             require(node(app, TREE_JS) == self.state['tree'], 'Rollback did not restore exact module bytes')
-            require(self.snapshot(app) == self.state['data'] and self.schema(db, portable=True) == self.state['portable_schema'], 'Rollback changed existing data/schema')
+            require(self.rehearsal_snapshot(app) == retained_data and self.schema(db, portable=True) == self.state['portable_schema'], 'Rollback changed existing data/schema')
+            self.verify_rehearsal_extension(app, db)
             check('original-Fiber-version-rollback-verified' if self.upgrade else 'original-app-module-removal-rollback-verified')
         finally:
             # Only unique owned disposable objects may be removed; never a live service.
@@ -447,7 +464,7 @@ class Activation:
 
     def load(self):
         self.state = json.loads(self.evidence.read_text())
-        require(self.state['source'] == SOURCE_SHA and self.state.get('upgrade', False) == self.upgrade and self.state['rehearsed'], 'Missing compatible preparation')
+        require(self.state['source'] == self.source and self.state.get('upgrade', False) == self.upgrade and self.state['rehearsed'], 'Missing compatible preparation')
         self.normalize_preparation_configuration()
         return self
 
@@ -558,22 +575,150 @@ class Activation:
         self.state['applied'] = report
         self.state['installed_container'] = inspect(APP)['Id']
         self.save()
-        return {**report, 'source': SOURCE_SHA, 'ui_only_upgrade': self.upgrade, 'preparation': self.directory.name,
+        return {**report, 'source': self.source, 'ui_only_upgrade': self.upgrade and not self.migration_upgrade, 'additive_migration_upgrade': self.migration_upgrade, 'preparation': self.directory.name,
                 'fiber_version':json.loads((self.directory / 'candidate' / 'module.json').read_text())['version'], 'url':'http://10.1.1.5:8888',
                 'core_image_unchanged': True, 'protected_containers_unchanged': identity() == self.state['protected'],
                 'existing_data_unchanged': self.verify_preserved_data(),
                 'whole_application_sha': None, 'user_acceptance': 'pending'}
 
 
+REHEARSAL_FIXTURE_JS = r"""
+(async()=>{
+ let cookie,stage='login';
+ try{
+ const login=await fetch('http://127.0.0.1:8080/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json','X-EMS-CSRF':'1'},body:JSON.stringify({username:process.env.EMS_ADMIN_USERNAME,password:process.env.EMS_ADMIN_PASSWORD})});
+ if(!login.ok)throw Error('Login failed');cookie=login.headers.get('set-cookie').split(';')[0];
+ const api=async(method,path,body,status=200)=>{
+  stage=method+' '+path.split('?')[0].replace(/[a-f0-9-]{36}/g,'<fixture>');
+  const r=await fetch('http://127.0.0.1:8080'+path,{method,headers:{Cookie:cookie,'Content-Type':'application/json','X-EMS-CSRF':'1'},...(body?{body:JSON.stringify(body)}:{})});
+  if(r.status!==status)throw Error('Unexpected API result');return r.json();
+ };
+ const {items}=await api('GET','/api/fiber-planner/companies');if(!items.length)throw Error('No existing company');
+ await createFixture(api,items[0].id,background,'all');
+ console.log(JSON.stringify({ok:true}));
+ }catch{console.log(JSON.stringify({ok:false,stage}));}
+ finally{if(cookie)await fetch('http://127.0.0.1:8080/api/auth/logout',{method:'POST',headers:{Cookie:cookie,'X-EMS-CSRF':'1'}}).catch(()=>{});}
+})();
+"""
+
+# Exact reviewed additive release. Rollback keeps these tables and all new rows;
+# old Fiber ignores them. No live database restore or DROP is permitted.
+ADDITIVE_SOURCE = '06d0666ebe7590d50d504805e543924a3fd18610'
+PREVIOUS_TREE = '681e7dfa5d968f242afa426a4cd263de09c9e1ff717ce42d2fb3d46143e22044'
+ADDITIVE_TREE = 'deafe3324dd10e0eaede59eaeb51cfe916be0a978a2b34aace6d113937e5ccc0'
+ADDED_TABLES = frozenset(('fiber_planner_map_links', 'fiber_planner_geo_points',
+                          'fiber_planner_panels', 'fiber_planner_optical_links', 'fiber_planner_optical_ends'))
+ADDED_MIGRATIONS = {
+ '006-map-links': '6674f42833ed2291447622e97287c4e257c17e59445613e9be6a84d2af171751',
+ '007-geographic-points': 'ae80c7bd3b06c9e3a724a51c78923a392c5d511ed09547062d0d151abd78407e',
+ '008-optical-terminations': '90ef82103391b3683d139ce4b64845d0d7bc33d39a52218e0853a60acc84a1a8',
+}
+
+
+def added_ledger(snapshot):
+    return [r for r in snapshot['ledger'] if r['module_id'] == MODULE and r['version'] in ADDED_MIGRATIONS]
+
+
+def stable_snapshot(snapshot):
+    tables = set(snapshot['tables']) & ADDED_TABLES
+    ledger = added_ledger(snapshot)
+    if tables or ledger:
+        require(tables == ADDED_TABLES, 'Incomplete additive Fiber schema')
+        require(len(ledger) == len(ADDED_MIGRATIONS) and
+                {r['version']: r['checksum'] for r in ledger} == ADDED_MIGRATIONS, 'Unexpected additive migration ledger')
+    return {**snapshot, 'tables': {k:v for k,v in snapshot['tables'].items() if k not in ADDED_TABLES},
+            'ledger': [r for r in snapshot['ledger'] if r not in ledger]}
+
+
+class AdditiveActivation(Activation):
+    def __init__(self, preparation):
+        super().__init__(preparation, upgrade=True)
+        self.source = ADDITIVE_SOURCE
+        self.migration_upgrade = True
+
+    def full_snapshot(self, app):
+        return super().snapshot(app)
+
+    def snapshot(self, app):
+        return stable_snapshot(self.full_snapshot(app))
+
+    def schema_dump(self, db):
+        # Exact new tables only; every pre-existing Fiber and other schema stays checked.
+        return command('docker', 'exec', db, 'sh', '-c',
+                       'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --schema-only --no-owner --no-acl ' +
+                       ' '.join('--exclude-table=public.'+t for t in sorted(ADDED_TABLES)))
+
+    def schema(self, db, portable=False):
+        return schema_fingerprint(self.schema_dump(db), portable)
+
+    def added_schema(self, db):
+        raw = command('docker', 'exec', db, 'sh', '-c',
+                      'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --schema-only --no-owner --no-acl ' +
+                      ' '.join('--table=public.'+t for t in sorted(ADDED_TABLES)))
+        return schema_fingerprint(raw, True)
+
+    def additions_absent(self, app):
+        raw = self.full_snapshot(app)
+        return not(set(raw['tables']) & ADDED_TABLES) and not added_ledger(raw)
+
+    def prepare(self):
+        require(self.additions_absent(APP), 'Additive release is already present or partially applied; inspect before proceeding')
+        return super().prepare()
+
+    def review_upgrade(self, previous, candidate):
+        require(module_tree(previous) == PREVIOUS_TREE, 'Installed Fiber is not the reviewed 0.5.3 baseline')
+        require(module_tree(candidate) == ADDITIVE_TREE, 'Candidate is not the reviewed 0.8.0 source')
+        before, after = module_inventory(previous), module_inventory(candidate)
+        require(before.keys() <= after.keys(), 'Additive upgrade cannot remove existing module files')
+        require(all(before[p][:2] == after[p][:2] for p in before), 'Existing module permissions changed')
+        return sorted(p for p in after if before.get(p) != after[p])
+
+    def current_unchanged(self):
+        return self.additions_absent(APP) and super().current_unchanged()
+
+    def prepare_rehearsal_records(self, app, db):
+        raw = self.full_snapshot(app)
+        stable_snapshot(raw)
+        require(all(raw['tables'][t]['count'] == 0 for t in ADDED_TABLES), 'New Fiber tables must start empty')
+        self.state['added_schema'] = self.added_schema(db)
+        helper = (CODE / 'scripts/fiber-installed-fixture.cjs').read_text()
+        fixture = node(app, helper + REHEARSAL_FIXTURE_JS)
+        require(fixture.get('ok') is True, 'Isolated Fiber fixture failed at '+str(fixture.get('stage')))
+        self.state['checks'].append('saved-map-links-geographic-positions-splices-panels-and-trace')
+
+    def rehearsal_snapshot(self, app):
+        return self.full_snapshot(app)
+
+    def verify_rehearsal_extension(self, app, db):
+        require(self.added_schema(db) == self.state['added_schema'], 'Rollback changed new Fiber schema')
+        require(all(self.full_snapshot(app)['tables'][t]['count'] > 0 for t in ADDED_TABLES), 'Rollback lost new Fiber records')
+        self.state['checks'].append('old-Fiber-rollback-retains-all-new-records-and-ledger')
+
+    def verify_preserved_data(self):
+        if not super().verify_preserved_data():
+            return False
+        raw = self.full_snapshot(APP)
+        if set(raw['tables']) & ADDED_TABLES:
+            return self.added_schema(DB) == self.state['added_schema']
+        return not self.staged
+
+    def verify_candidate(self):
+        super().verify_candidate()
+        require(set(self.full_snapshot(APP)['tables']) >= ADDED_TABLES, 'New Fiber migrations did not apply')
+        # Browser checks participate in the transition, so a failed UI check rolls back.
+        command('node', str(CODE / 'docker-app/tests/fiber-installed-additive-browser.mjs'), timeout=180)
+        return True
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('action', choices=['prepare', 'apply', 'prepare-apply', 'inspect-restore', 'prepare-upgrade', 'apply-upgrade', 'inspect-upgrade'])
+    p.add_argument('action', choices=['prepare', 'apply', 'prepare-apply', 'inspect-restore', 'prepare-upgrade', 'apply-upgrade', 'inspect-upgrade', 'prepare-additive', 'apply-additive', 'inspect-additive'])
     p.add_argument('--preparation', required=True)
     p.add_argument('--report', required=True)
     args = p.parse_args()
-    activation = Activation(args.preparation, upgrade=args.action.endswith('-upgrade'))
+    activation = AdditiveActivation(args.preparation) if args.action.endswith('-additive') else Activation(args.preparation, upgrade=args.action.endswith('-upgrade'))
     try:
-        if args.action == 'inspect-upgrade':
+        if args.action in ('inspect-upgrade', 'inspect-additive'):
             result = activation.load().precondition_status()
         elif args.action == 'inspect-restore':
             result = activation.inspect_restore()
@@ -582,7 +727,7 @@ def main():
             print(json.dumps(preparation), flush=True)
             result = activation.load().apply()
         else:
-            result = activation.prepare() if args.action in ('prepare', 'prepare-upgrade') else activation.load().apply()
+            result = activation.prepare() if args.action in ('prepare', 'prepare-upgrade', 'prepare-additive') else activation.load().apply()
     except Exception as error:
         result = error.report if isinstance(error, TransitionFailure) else {'status':'failed','reason':str(error) if isinstance(error, RuntimeError) else type(error).__name__}
         private_json(Path(args.report), result)

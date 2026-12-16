@@ -375,5 +375,94 @@ class ConfigurationIdentityTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'Unsupported'):a.normalize_preparation_configuration()
 
 
+class AdditiveUpgradeTests(unittest.TestCase):
+    def baseline(self):
+        return {'tables': {'companies': {'count': 1, 'sha': 'company'}, 'fiber_planner_cables': {'count': 2, 'sha': 'cables'}, 'radius_fixture': {'count': 1, 'sha': 'frozen'}},
+                'ledger': [{'module_id': 'core', 'version': '001', 'checksum': 'core'}, {'module_id': m.MODULE, 'version': '006-network-cable-types', 'checksum': 'copper'}], 'pendingExisting': []}
+
+    def upgraded(self):
+        raw = self.baseline()
+        raw['tables'].update({t: {'count': 1, 'sha': 'retained-new-record'} for t in m.ADDED_TABLES})
+        raw['ledger'] += [{'module_id': m.MODULE, 'version': v, 'checksum': c} for v,c in m.ADDED_MIGRATIONS.items()]
+        return raw
+
+    def test_only_exact_new_tables_and_ledger_are_excluded_from_old_data_comparison(self):
+        raw = self.upgraded()
+        self.assertEqual(m.stable_snapshot(raw), self.baseline())
+        self.assertEqual(len(raw['tables']), len(self.baseline()['tables'])+len(m.ADDED_TABLES))
+        for name in ('companies', 'fiber_planner_cables', 'radius_fixture'):
+            changed = self.upgraded();changed['tables'][name]['sha']='changed'
+            self.assertNotEqual(m.stable_snapshot(changed), self.baseline())
+
+    def test_missing_tables_partial_ledger_and_altered_checksums_fail_closed(self):
+        for change in ('table', 'ledger', 'checksum', 'duplicate'):
+            raw = self.upgraded()
+            if change == 'table':raw['tables'].pop(next(iter(m.ADDED_TABLES)))
+            elif change == 'ledger':raw['ledger'].pop()
+            elif change == 'checksum':raw['ledger'][-1]['checksum']='tampered'
+            else:raw['ledger'].append(dict(raw['ledger'][-1]))
+            with self.subTest(change=change), self.assertRaises(RuntimeError):m.stable_snapshot(raw)
+
+    def test_other_schema_migration_and_new_unreviewed_table_remain_visible(self):
+        raw=self.upgraded();raw['ledger'][0]['checksum']='changed'
+        self.assertNotEqual(m.stable_snapshot(raw),self.baseline())
+        raw=self.upgraded();raw['tables']['fiber_planner_unknown']={'count':0,'sha':'unknown'}
+        self.assertIn('fiber_planner_unknown',m.stable_snapshot(raw)['tables'])
+        raw=self.upgraded();raw['pendingExisting']=['radius/changed']
+        self.assertNotEqual(m.stable_snapshot(raw),self.baseline())
+
+    def test_review_binds_both_installed_and_candidate_bytes(self):
+        a=m.AdditiveActivation('123')
+        for trees in (['unexpected',m.ADDITIVE_TREE],[m.PREVIOUS_TREE,'unexpected']):
+            with patch.object(m,'module_tree',side_effect=trees), self.assertRaises(RuntimeError):a.review_upgrade(Path('old'),Path('new'))
+
+    def test_preexisting_addition_blocks_preparation_without_backup_or_mutation(self):
+        a=m.AdditiveActivation('123')
+        with patch.object(a,'full_snapshot',return_value=self.upgraded()), patch.object(m.Activation,'prepare') as prepare:
+            with self.assertRaisesRegex(RuntimeError,'already present'):a.prepare()
+            prepare.assert_not_called()
+
+    def test_new_additions_appearing_after_preparation_block_apply(self):
+        a=m.AdditiveActivation('123')
+        with patch.object(a,'full_snapshot',return_value=self.upgraded()), patch.object(m.Activation,'current_unchanged',return_value=True):
+            self.assertFalse(a.current_unchanged())
+
+    def test_preparation_fails_with_no_new_table_but_new_ledger(self):
+        a=m.AdditiveActivation('123');raw=self.baseline();raw['ledger']+=self.upgraded()['ledger'][2:]
+        with patch.object(a,'full_snapshot',return_value=raw):self.assertFalse(a.additions_absent('fixture'))
+
+    def test_schema_projection_retains_all_preexisting_fiber_schema(self):
+        a=m.AdditiveActivation('123')
+        with patch.object(m,'command',return_value=b'schema') as run:
+            a.schema_dump('fixture-db');sql=run.call_args.args[-1]
+            self.assertNotIn('fiber_planner_*',sql)
+            self.assertEqual(sql.count('--exclude-table='),len(m.ADDED_TABLES))
+            self.assertNotIn('DROP',sql);self.assertNotIn('DELETE',sql)
+
+    def test_rollback_checks_include_new_data_and_new_schema(self):
+        a=m.AdditiveActivation('123');raw=self.upgraded();a.state={'added_schema':'expected','checks':[]}
+        with patch.object(a,'full_snapshot',return_value=raw), patch.object(a,'added_schema',return_value='expected'):
+            self.assertEqual(a.rehearsal_snapshot('clone'),raw)
+            a.verify_rehearsal_extension('clone','clone-db')
+            raw['tables'][next(iter(m.ADDED_TABLES))]['count']=0
+            with self.assertRaisesRegex(RuntimeError,'lost new'):a.verify_rehearsal_extension('clone','clone-db')
+        with patch.object(a,'added_schema',return_value='changed'),self.assertRaisesRegex(RuntimeError,'schema'):a.verify_rehearsal_extension('clone','clone-db')
+
+    def test_live_preservation_rejects_missing_migration_after_staging(self):
+        a=m.AdditiveActivation('123');a.staged=True
+        with patch.object(m.Activation,'verify_preserved_data',return_value=True), patch.object(a,'full_snapshot',return_value=self.baseline()):
+            self.assertFalse(a.verify_preserved_data())
+
+    def test_live_preservation_checks_new_schema_even_after_code_rollback(self):
+        a=m.AdditiveActivation('123');a.state={'added_schema':'expected'}
+        with patch.object(m.Activation,'verify_preserved_data',return_value=True), patch.object(a,'full_snapshot',return_value=self.upgraded()),patch.object(a,'added_schema',return_value='changed'):
+            self.assertFalse(a.verify_preserved_data())
+
+    def test_browser_failure_is_inside_candidate_verification(self):
+        a=m.AdditiveActivation('123')
+        with patch.object(m.Activation,'verify_candidate',return_value=True), patch.object(a,'full_snapshot',return_value=self.upgraded()), patch.object(m,'command',side_effect=RuntimeError('browser failure')):
+            with self.assertRaisesRegex(RuntimeError,'browser failure'):a.verify_candidate()
+
+
 if __name__ == '__main__':
     unittest.main()

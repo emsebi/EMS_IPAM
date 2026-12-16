@@ -7,6 +7,8 @@ on:
       - scripts/fiber-installed-activation.py
       - scripts/tests/test_fiber_installed_activation.py
       - scripts/fiber-browser-deps.py
+      - scripts/fiber-installed-fixture.cjs
+      - docker-app/tests/fiber-installed-additive-browser.mjs
       - docker-app/tests/fiber-installed-browser.mjs
 permissions:
   contents: read
@@ -18,9 +20,9 @@ jobs:
     runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
     timeout-minutes: 15
     env:
-      FIBER_ACTION: apply-upgrade
-      FIBER_SOURCE_SHA: f2db993b5cbfd1c1a7e43b6f756fd64322ad235b
-      FIBER_PREPARATION: '49102051979'
+      FIBER_ACTION: prepare-additive
+      FIBER_SOURCE_SHA: 06d0666ebe7590d50d504805e543924a3fd18610
+      FIBER_PREPARATION: ${{ github.run_id }}
     steps:
       - name: Fetch exact reviewed source into a private temporary checkout
         shell: bash
@@ -35,7 +37,7 @@ jobs:
           test "$(git -C "$checkout" rev-parse FETCH_HEAD)" = "$FIBER_SOURCE_SHA"
           rm -rf "$checkout/modules/fiber-planner"
           git -C "$checkout" archive "$FIBER_SOURCE_SHA" modules/fiber-planner | tar -x -C "$checkout"
-          test "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$checkout/modules/fiber-planner/module.json")" = "0.5.3-lab.10"
+          test "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$checkout/modules/fiber-planner/module.json")" = "0.8.0-lab.15"
           echo "FIBER_CHECKOUT=$checkout" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_BROWSERS_PATH=$checkout/.playwright" >> "$GITHUB_ENV"
           evidence=$(mktemp -d "$RUNNER_TEMP/fiber-evidence.XXXXXX")
@@ -48,7 +50,7 @@ jobs:
         run: |
           python3 -m unittest discover -s "$FIBER_CHECKOUT/scripts/tests" -p test_fiber_installed_activation.py
       - name: Prepare disposable browser tooling before any live activation
-        if: env.FIBER_ACTION == 'apply-upgrade'
+        if: env.FIBER_ACTION == 'apply-additive'
         run: |
           cd "$FIBER_CHECKOUT/docker-app"
           npm ci --ignore-scripts
@@ -59,6 +61,8 @@ jobs:
           node --input-type=module -e "import {chromium} from 'playwright'; const b=await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']}); await b.close();"
       - name: Rehearse or activate the Fiber module with identity and backup guards
         run: |
+          export LD_LIBRARY_PATH="$FIBER_CHECKOUT/.browser-libs/usr/lib/x86_64-linux-gnu:$FIBER_CHECKOUT/.browser-libs/lib/x86_64-linux-gnu"
+          export FONTCONFIG_FILE="$FIBER_CHECKOUT/.browser-libs/fonts.conf"
           python3 "$FIBER_CHECKOUT/scripts/fiber-installed-activation.py" "$FIBER_ACTION" --preparation "$FIBER_PREPARATION" --report "$FIBER_EVIDENCE/report.json"
       - name: Verify the actual installed bilingual UI without saving records
         if: env.FIBER_ACTION == 'apply-upgrade'
