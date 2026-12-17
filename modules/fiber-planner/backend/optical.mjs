@@ -29,7 +29,7 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
  const int=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
  const text=(v,max)=>typeof v==='string'&&v.trim()&&v.trim().length<=max?v.trim():null;
  const checked=(b,allowed)=>{if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).some(k=>!allowed.includes(k)))throw fail('Invalid optical fields');};
- const panelSql='SELECT id::text,point_id::text AS "pointId",code,name,adapters,duplex FROM fiber_planner_panels WHERE company_id=$1';
+ const panelSql='SELECT id::text,point_id::text AS "pointId",code,name,adapters,duplex,revision FROM fiber_planner_panels WHERE company_id=$1';
  async function txn(fn){const db=await pool.connect();try{await db.query('BEGIN ISOLATION LEVEL REPEATABLE READ');const result=await fn(db);await db.query('COMMIT');return result;}catch(e){await db.query('ROLLBACK');if(['23505','23503','23001','40001','40P01'].includes(e.code))throw fail('Occupied endpoint, changed record or duplicate code; refresh before retrying.',409);throw e;}finally{db.release();}}
  async function readEnds(db,company){const result=await db.query(endpointSql+' ORDER BY f.code,s.position LIMIT 20001',[company]);if(result.rows.length>20000)throw fail('Too many cable ends to load safely',409);return result.rows;}
  async function readLinks(db,company,point){const r=await db.query(linkSql+(point?' AND l.point_id=$2':'')+' ORDER BY l.id,e.side LIMIT 40001',point?[company,point]:[company]);if(r.rows.length>40000)throw fail('Too many connections to load safely',409);return pack(r.rows);}
@@ -56,6 +56,28 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
    const panels=(await db.query(panelSql+(action==='trace'?'':' AND point_id=$2')+' ORDER BY code,id',action==='trace'?[cid]:[cid,pointId])).rows;
    if(method==='GET'&&!action)return {companyId:cid,payload:{ends:here,panels,canEdit:user.role==='admin',links:(await readLinks(db,cid,pointId)).map(l=>({...l,stale:!current(l.a,all)||!current(l.b,all)}))}};
    if(method==='POST'&&action==='panels'&&!groupId){checked(body,['code','name','adapters','duplex']);const code=text(body.code,64),name=text(body.name,120);if(!code||!name||!int(body.adapters,1,288)||typeof body.duplex!=='boolean')throw fail('Invalid panel details');const id=randomUUID();await db.query('INSERT INTO fiber_planner_panels(id,company_id,point_id,code,name,adapters,duplex) VALUES($1,$2,$3,$4,$5,$6,$7)',[id,cid,pointId,code,name,body.adapters,body.duplex]);return {companyId:cid,payload:{id},status:201,operation:'panel.create'};}
+   if(['PUT','DELETE'].includes(method)&&action==='panels'&&uuid(groupId)){
+    const panel=(await db.query(panelSql+' AND point_id=$2 AND id=$3 FOR UPDATE',[cid,pointId,groupId])).rows[0];
+    if(!panel)throw fail('Panel not found',404);
+    let revision;
+    if(method==='PUT'){checked(body,['code','name','revision']);revision=body.revision;}
+    else{const q=url.searchParams;if([...q.keys()].some(k=>k!=='revision')||q.getAll('revision').length!==1)throw fail('Panel revision is required');revision=Number(q.get('revision'));}
+    if(!int(revision,1,method==='PUT'?2147483646:2147483647))throw fail('Panel revision is required');
+    if(panel.revision!==revision)throw fail('Panel changed. Reload connections before editing or deleting.',409);
+    if(method==='PUT'){
+     const code=text(body.code,64),name=text(body.name,120);if(!code||!name)throw fail('Enter a panel code and name');
+     const updated=await db.query('UPDATE fiber_planner_panels SET code=$1,name=$2,revision=revision+1 WHERE id=$3 AND company_id=$4 AND revision=$5',[code,name,panel.id,cid,revision]);
+     if(updated.rowCount!==1)throw fail('Panel changed. Reload connections before editing.',409);
+     const after={...panel,code,name,revision:revision+1};
+     return {companyId:cid,payload:{id:panel.id,revision:after.revision},operation:'panel.update',auditDetails:{before:panel,after}};
+    }
+    // Never delete attached ends, even when their route evidence is stale.
+    // The FK also rejects a concurrent attachment committed after our snapshot.
+    if((await db.query('SELECT 1 FROM fiber_planner_optical_ends WHERE panel_id=$1 LIMIT 1',[panel.id])).rows.length)throw fail('Panel has recorded connections. Review and disconnect them before deleting the panel.',409);
+    const deleted=await db.query('DELETE FROM fiber_planner_panels WHERE id=$1 AND company_id=$2 AND revision=$3',[panel.id,cid,revision]);
+    if(deleted.rowCount!==1)throw fail('Panel changed. Reload connections before deleting.',409);
+    return {companyId:cid,payload:{id:panel.id,deleted:1},operation:'panel.delete',auditDetails:{panel}};
+   }
    if(method==='POST'&&action==='links'&&!groupId){
     checked(body,['a','b']);const a=resolve(body.a,all,panels,pointId),b=resolve(body.b,all,panels,pointId);
     if(!a[0].cableId||a.length!==b.length)throw fail('Choose a cable and equal-size ranges');

@@ -28,3 +28,5 @@
 .fp-panel-adapter{display:grid;align-content:start;gap:6px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--card)}
 
 .fp-face-edit{display:flex;flex-direction:column;gap:4px;min-width:100px}.fp-face-edit select{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:6px}
+
+.fp-panel-editor{display:grid;gap:8px;max-width:32rem;margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card)}.fp-panel-editor .field{min-width:0}.fp-panel-editor input{width:100%;min-width:0;box-sizing:border-box}

@@ -70,6 +70,36 @@ export function opticalUi({E,btn,L,request,pointId,owns,canEdit}){
     for(const p of data.panels){
      const d=E('details',{'data-optical-panel':p.id},E('summary',{text:p.code+' · '+p.name+' · '+p.adapters+' '+L('adapters','آداپتور')}));
      const connections=new Map();for(const l of data.links)for(const e of [l.a,l.b])if(e.panelId===p.id)connections.set(e.port,l);
+     if(canEdit&&data.canEdit){
+      const editor=E('div'),occupied=connections.size>0;
+      const removePanel=btn(L('Delete empty panel','حذف پنل خالی'),async()=>{
+       if(busy||!active()||occupied)return;
+       if(!confirm(L('Delete this empty patch panel?\n','این پچ پنل خالی حذف شود؟\n')+p.code+' · '+p.name))return;
+       removePanel.disabled=editPanel.disabled=true;
+       if(!await mutate('/panels/'+p.id+'?revision='+p.revision,'DELETE')&&active()&&body.contains(d))removePanel.disabled=editPanel.disabled=false;
+      },{'data-panel-delete':p.id,disabled:occupied});
+      const editPanel=btn(L('Edit panel','ویرایش پنل'),()=>{
+       if(busy||!active())return;clearTrace();editPanel.disabled=removePanel.disabled=true;
+       const code=E('input',{value:p.code,maxLength:64,required:'','data-panel-code':p.id}),name=E('input',{value:p.name,maxLength:120,required:'','data-panel-name':p.id});
+       const form=E('form',{class:'fp-panel-editor','data-panel-editor':p.id});
+       const savePanel=E('button',{type:'submit',class:'btn',text:L('Save changes','ذخیره تغییرات'),'data-panel-save':p.id,disabled:true});
+       const cancel=btn(L('Cancel','انصراف'),()=>{if(busy)return;editor.replaceChildren();editPanel.disabled=false;removePanel.disabled=occupied;editPanel.focus();},{'data-panel-cancel':p.id});
+       const valid=()=>code.value.trim()&&name.value.trim()&&(code.value.trim()!==p.code||name.value.trim()!==p.name);
+       for(const input of [code,name])input.oninput=()=>{savePanel.disabled=!valid();};
+       form.onsubmit=async ev=>{
+        ev.preventDefault();if(busy||!active()||!valid())return;
+        const payload={code:code.value.trim(),name:name.value.trim(),revision:p.revision};
+        for(const el of [code,name,savePanel,cancel])el.disabled=true;
+        const success=await mutate('/panels/'+p.id,'PUT',payload);
+        if(!success&&active()&&body.contains(form)){for(const el of [code,name,cancel])el.disabled=false;savePanel.disabled=!valid();}
+       };
+       form.append(field(L('Panel code','شماره پچ پنل'),code),field(L('Panel name','نام پچ پنل'),name),E('p',{class:'fp-muted',text:L('Port numbering and saved connections stay the same.','شماره‌گذاری پورت‌ها و اتصال‌های ذخیره‌شده حفظ می‌شوند.')}),E('div',{class:'fp-toolbar'},savePanel,cancel));
+       editor.replaceChildren(form);code.focus();
+      },{'data-panel-edit':p.id});
+      d.append(E('div',{class:'fp-toolbar'},editPanel,removePanel));
+      if(occupied)d.append(E('p',{class:'fp-muted',text:L('Review and disconnect the recorded connections before deleting this panel.','پیش از حذف این پنل، اتصال‌های ثبت‌شده را بررسی و قطع کنید.')}));
+      d.append(editor);
+     }
      const adapters=E('div',{class:'fp-cores'});
      for(let i=1;i<=p.adapters;i++){
       const adapter=E('div',{class:'fp-panel-adapter',role:'group','aria-label':L('Adapter ','آداپتور ')+i},E('strong',{text:L('Adapter ','آداپتور ')+i}));
