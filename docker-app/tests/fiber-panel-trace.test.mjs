@@ -15,7 +15,7 @@ test('Trace the recorded termination from an exact scoped panel port',async t=>{
  const call=(method,path,body,user=admin)=>module.handle({method,body},{},new URL('http://fixture/api/fiber-planner'+path),user);
  const spec=(x,first,last)=>Object.fromEntries([...['cableId','endSide','routeId','routeRevision','stepId'].map(k=>[k,x[k]]),['first',first],['last',last]]);
  try{
-  await migrateDatabase(pool);await pool.query("INSERT INTO companies(id,name) VALUES('pt-a','Panel trace fixture'),('pt-b','Other company')");
+  await migrateDatabase(pool);await pool.query("INSERT INTO companies(id,name) VALUES('pt-a','Panel trace fixture'),('pt-b','Panel trace other company')");
   await pool.query("INSERT INTO users(id,username,password_hash,role) VALUES('pt-viewer','pt-viewer','fixture','viewer')");
   await pool.query("INSERT INTO user_company_access(user_id,company_id) VALUES('pt-viewer','pt-a')");
   assert.deepEqual((await migrateModuleSchemas(pool,[{id:'fiber-planner',dir:fileURLToPath(new URL('../../modules/fiber-planner',import.meta.url))}])).failed,[]);
