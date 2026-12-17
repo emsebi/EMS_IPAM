@@ -86,7 +86,7 @@ try{
  await expect(save).toBeDisabled();await expect(check).not.toBeChecked();await expect(root.getByRole('spinbutton',{name:'First core',exact:true})).toHaveValue('25');assert.equal((await api('GET',path)).links.length,13);
  // A panel review shows the actual duplex positions and saves the reviewed ports.
  const rack=points[2],rackPath=prefix+'/optical/'+rack.id;
- await api('POST',rackPath+'/panels',{code:'ODF3',name:'Rack panel',adapters:12,duplex:true},201);
+ const rackPanel=await api('POST',rackPath+'/panels',{code:'ODF3',name:'Rack panel',adapters:12,duplex:true},201);
  await open(rack.id);await root.getByRole('combobox',{name:'Destination cable / panel',exact:true}).selectOption('p0');
  await root.getByRole('spinbutton',{name:'First core',exact:true}).fill('1');await root.getByRole('spinbutton',{name:'Last core',exact:true}).fill('12');
  await root.getByRole('spinbutton',{name:'First destination core/port',exact:true}).fill('3');await root.getByRole('spinbutton',{name:'Last destination core/port',exact:true}).fill('14');
@@ -94,20 +94,49 @@ try{
  const [panelSave]=await Promise.all([page.waitForResponse(r=>r.url().endsWith(rackPath+'/links')&&r.request().method()==='POST'),save.click()]);assert.equal(panelSave.status(),201);
  const trace=await api('GET',prefix+'/optical/'+points[0].id+'/trace?'+new URLSearchParams({cableId:cables[0].id,endSide:'start',core:'13'}));
  assert.deepEqual(trace.directions[0].hops.map(h=>h.kind),['cable','splice','cable','panel']);assert.equal(trace.directions[0].hops.at(-1).port,3);
+ // Read-only panel ports start the reverse trace from an exact duplex position.
+ const panelDetails=()=>root.locator('[data-optical-panel="'+rackPanel.id+'"]');
+ const panelPort=n=>panelDetails().locator('[data-panel-port="'+n+'"]'),traceOut=root.locator('[data-optical-trace]');
+ await panelDetails().locator('summary').click();await expect(panelPort(3)).toContainText('upper');await expect(panelPort(4)).toContainText('lower');
+ const panelSnapshot=await api('GET',rackPath);
+ await panelPort(3).click();await expect(traceOut.locator('[data-trace-kind]')).toHaveCount(4);await expect(traceOut).toContainText('Core 13');await expect(traceOut.locator('[data-trace-reason]')).toHaveAttribute('data-trace-reason','unconnected');await expect(panelPort(3)).toHaveAttribute('aria-pressed','true');
+ await page.screenshot({path:'../docs/test-results/fiber-optical-panel-trace-en.png',fullPage:true});
+ await panelPort(1).click();await expect(traceOut.locator('[data-trace-kind]')).toHaveCount(1);await expect(panelPort(3)).toHaveAttribute('aria-pressed','false');
+ // A failed read is retryable; an obsolete failure cannot replace a newer port's result.
+ const traceUrl='**'+rackPath+'/trace?*';
+ await page.route(traceUrl,r=>r.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic panel trace retry'})}));
+ await panelPort(3).click();await expect(root.locator('> [role=status]')).toContainText('Synthetic panel trace retry');await expect(traceOut.locator('[data-trace-kind]')).toHaveCount(0);await page.unroute(traceUrl);
+ await panelPort(3).click();await expect(traceOut.locator('[data-trace-kind]')).toHaveCount(4);
+ let releaseTrace,traceReadyResolve;const traceReady=new Promise(r=>{traceReadyResolve=r;});
+ await page.route(traceUrl,async r=>{if(new URL(r.request().url()).searchParams.get('port')==='3'){releaseTrace=()=>r.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Obsolete panel failure'})});traceReadyResolve();}else await r.continue();});
+ await panelPort(3).click();await traceReady;await panelPort(4).click();await expect(traceOut).toContainText('Core 14');await releaseTrace();await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));await expect(root.locator('> [role=status]')).toHaveText('');await expect(traceOut).toContainText('Core 14');await expect(panelPort(4)).toHaveAttribute('aria-pressed','true');await page.unroute(traceUrl);
+ // Reload derives the same path from saved records; tracing never writes anything.
+ await page.reload();await open(rack.id);await panelDetails().locator('summary').click();await panelPort(3).click();await expect(traceOut).toContainText('Core 13');assert.deepEqual(await api('GET',rackPath),panelSnapshot);
  // Persian / narrow dark review still requires keyboard confirmation.
  await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('fa')]);await open(rack.id);
  await root.getByRole('combobox',{name:'کابل مقصد / پچ پنل',exact:true}).selectOption('p0');await root.getByRole('spinbutton',{name:'کور ابتدا',exact:true}).fill('13');await root.getByRole('spinbutton',{name:'کور انتها',exact:true}).fill('14');
  await root.getByRole('spinbutton',{name:'کور/پورت ابتدا',exact:true}).fill('15');await root.getByRole('spinbutton',{name:'کور/پورت انتها',exact:true}).fill('16');
  await root.getByRole('button',{name:'پیش‌نمایش ردیف‌ها',exact:true}).click();await expect(preview.locator('tbody tr')).toHaveCount(2);await check.focus();await page.keyboard.press('Space');await expect(save).toBeEnabled();
  const panelConnection=(await api('GET',rackPath)).links.find(l=>l.b.port===3);page.once('dialog',async d=>{assert.match(d.message(),/فقط همین اتصال ثبت‌شده/);await d.dismiss();});await root.locator('[data-optical-disconnect="'+panelConnection.id+'"]').click();assert.equal((await api('GET',rackPath)).links.length,12);await expect(save).toBeEnabled();
- await page.screenshot({path:'../docs/test-results/fiber-optical-review-fa.png',fullPage:true});await page.setViewportSize({width:430,height:1000});await page.evaluate(()=>document.documentElement.setAttribute('data-theme','dark'));
+ await page.screenshot({path:'../docs/test-results/fiber-optical-review-fa.png',fullPage:true});
+ await panelDetails().locator('summary').click();await panelPort(4).focus();await page.keyboard.press('Enter');await expect(traceOut).toContainText('کور 14');await expect(traceOut).toContainText('پورت 4');await expect(save).toBeEnabled();
+ await page.screenshot({path:'../docs/test-results/fiber-optical-panel-trace-fa.png',fullPage:true});await page.setViewportSize({width:430,height:1000});await page.evaluate(()=>document.documentElement.setAttribute('data-theme','dark'));
  await page.screenshot({path:'../docs/test-results/fiber-optical-review-mobile.png',fullPage:true});
+ await page.screenshot({path:'../docs/test-results/fiber-optical-panel-trace-mobile.png',fullPage:true});
+ await page.setViewportSize({width:1440,height:1100});
+ // A delayed successful trace cannot appear after switching company.
+ let scopeRelease,scopeReadyResolve;const scopeReady=new Promise(r=>{scopeReadyResolve=r;});
+ await page.route(traceUrl,async r=>{const response=await r.fetch();scopeRelease=()=>r.fulfill({response});scopeReadyResolve();});
+ await panelPort(3).click();await scopeReady;
  // Switching company discards the reviewed request instead of carrying it across scopes.
- await page.locator('#fpPlantCompany').selectOption('');await expect(root).toHaveCount(0);assert.equal((await api('GET',rackPath)).links.length,12);
+ await page.locator('#fpPlantCompany').selectOption('');await expect(root).toHaveCount(0);assert.equal((await api('GET',rackPath)).links.length,12);await scopeRelease();await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));await expect(page.locator('[data-optical-trace]')).toHaveCount(0);await page.unroute(traceUrl);
  await api('POST','/api/users',{username:'optical-viewer',password:'ReadOnly-Test-123',role:'viewer',companyIds:['test-co'],moduleIds:['fiber-planner']},201);
  const viewer=await browser.newContext({baseURL:base});await api('POST','/api/auth/login',{username:'optical-viewer',password:'ReadOnly-Test-123'},200,viewer.request);const vp=await viewer.newPage();vp.on('pageerror',e=>errors.push(e.message));await vp.goto('/');await open(point.id,vp);await expect(vp.locator('[data-optical-save],[data-optical-confirm],[data-optical-disconnect]')).toHaveCount(0);
- await api('POST',path+'/links',{a:spec(here.ends[0],40,40),b:spec(here.ends[1],40,40)},403,viewer.request);await api('DELETE',path+'/connections/'+restored[0].id,null,403,viewer.request);await viewer.close();
+ await api('POST',path+'/links',{a:spec(here.ends[0],40,40),b:spec(here.ends[1],40,40)},403,viewer.request);await api('DELETE',path+'/connections/'+restored[0].id,null,403,viewer.request);
+ await open(rack.id,vp);await vp.locator('[data-optical-panel="'+rackPanel.id+'"] > summary').click();await vp.locator('[data-panel-port="3"]').click();await expect(vp.locator('[data-optical-trace] [data-trace-kind]')).toHaveCount(4);await expect(vp.locator('[data-optical-save],[data-optical-disconnect]')).toHaveCount(0);
+ // Viewer-only controls also invalidate a trace when the origin changes.
+ await vp.locator('[data-optical-point] input[type=number]').first().fill('2');await expect(vp.locator('[data-optical-trace] [data-trace-kind]')).toHaveCount(0);assert.deepEqual(await api('GET',rackPath),panelSnapshot);await viewer.close();
  assert.deepEqual(errors,[]);
- await writeFile('../docs/test-results/fiber-optical-browser-result.json',JSON.stringify({status:'passed',checks:['Exact 12-row review and explicit confirmation','Changed or programmatically modified inputs invalidate review','Bounds and unequal counts cannot be confirmed','Failed save retains draft and requires renewed review','Saved splice survives reload; occupied ends rejected','Concurrent endpoint conflict is atomic','Panel adapter positions and saved trace match preview','Persian/English, keyboard and narrow dark review','Company switch discards review; viewer cannot write','Single disconnect cancel/error/retry preserves the other 11 pairs','Disconnect survives reload and trace stops at the selected core','Explicit reviewed reconnection uses a fresh ID; stale delete cannot remove it'],errors},null,2));
- console.log('PASS Fiber optical review: confirmation, stale inputs, conflict, panel mapping, persistence and scopes');
+ await writeFile('../docs/test-results/fiber-optical-browser-result.json',JSON.stringify({status:'passed',checks:['Exact 12-row review and explicit confirmation','Changed or programmatically modified inputs invalidate review','Bounds and unequal counts cannot be confirmed','Failed save retains draft and requires renewed review','Saved splice survives reload; occupied ends rejected','Concurrent endpoint conflict is atomic','Panel adapter positions and saved trace match preview','Persian/English, keyboard and narrow dark review','Company switch discards review; viewer cannot write','Single disconnect cancel/error/retry preserves the other 11 pairs','Disconnect survives reload and trace stops at the selected core','Explicit reviewed reconnection uses a fresh ID; stale delete cannot remove it','Duplex panel port starts a reverse persisted trace; free port stays unconnected','Panel trace retry, newer-selection ownership and scope change discard stale responses','Persian keyboard and scoped viewer panel trace without record writes'],errors},null,2));
+ console.log('PASS Fiber optical review and panel trace: confirmation, individual disconnect, reverse trace, stale responses, persistence and scopes');
 }finally{if(browser)await browser.close();runner.kill('SIGTERM');}

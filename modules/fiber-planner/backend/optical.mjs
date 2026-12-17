@@ -78,11 +78,19 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
    }
    if(method==='DELETE'&&action==='links'&&uuid(groupId)){const deleted=await db.query('DELETE FROM fiber_planner_optical_links WHERE company_id=$1 AND point_id=$2 AND group_id=$3',[cid,pointId,groupId]);if(!deleted.rowCount)throw fail('Connection group not found',404);return {companyId:cid,payload:{deleted:deleted.rowCount},operation:'links.delete'};}
    if(method==='GET'&&action==='trace'&&!groupId){
-    const start=here.find(e=>e.cableId===url.searchParams.get('cableId')&&e.endSide===url.searchParams.get('endSide')),n=Number(url.searchParams.get('core'));if(!start||!int(n,1,start.profile.total))throw fail('Choose a valid cable end and core');
+    const q=url.searchParams,panelStart=q.has('panelId');
+    const keys=panelStart?['panelId','port']:['cableId','endSide','core'];
+    if([...q.keys()].some(k=>!keys.includes(k)||q.getAll(k).length!==1))throw fail('Choose one trace origin');
+    const panel=panelStart&&panels.find(x=>x.id===q.get('panelId')&&x.pointId===pointId);
+    if(panelStart&&!panel)throw fail('Panel not found',404);
+    const start=panelStart?null:here.find(e=>e.cableId===q.get('cableId')&&e.endSide===q.get('endSide'));
+    const n=Number(q.get(panelStart?'port':'core'));
+    if(!int(n,1,panelStart?panel.adapters*(panel.duplex?2:1):start?.profile.total))throw fail('Choose a valid cable core or panel port');
     const links=await readLinks(db,cid),byCore=new Map();for(const l of links)for(const e of [l.a,l.b])if(e.cableId)byCore.set(coreKey(e),l);
     const panelById=new Map(panels.map(p=>[p.id,p]));
+    const panelHop=(p,port)=>({kind:'panel',panelId:p.id,pointId:p.pointId,code:p.code,name:p.name,port,adapter:p.duplex?Math.ceil(port/2):port,position:p.duplex?(port%2?'upper':'lower'):'single'});
     async function walk(initial,followLocal){
-     let e={...initial,core:n};const visited=new Set(),hops=[];let reason='unconnected';
+     let e={...initial};const visited=new Set(),hops=[];let reason='unconnected';
      for(let i=0;i<200;i++){
       const key=coreKey(e);if(visited.has(key)){reason='loop';break;}visited.add(key);
       if(!followLocal){
@@ -94,11 +102,21 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
       }
       const l=byCore.get(coreKey(e));if(!l){reason='unconnected';break;}if(!current(l.a,all)||!current(l.b,all)){reason='route-changed';break;}
       const other=coreKey(l.a)===coreKey(e)?l.b:l.a;
-      if(other.panelId){const p=panelById.get(other.panelId);if(!p){reason='panel-unavailable';break;}hops.push({kind:'panel',pointId:l.pointId,code:p.code,name:p.name,port:other.port,adapter:p.duplex?Math.ceil(other.port/2):other.port,position:p.duplex?(other.port%2?'upper':'lower'):'single'});reason='panel';break;}
+      if(other.panelId){const p=panelById.get(other.panelId);if(!p){reason='panel-unavailable';break;}hops.push(panelHop(p,other.port));reason='panel';break;}
       hops.push({kind:'splice',pointId:l.pointId,fromCore:e.core,toCore:other.core});e=other;followLocal=false;reason='limit';
      }return {hops,reason};
     }
-    return {companyId:cid,payload:{directions:[await walk(start,false),await walk(start,true)]}};
+    if(panelStart){
+     const origin=panelHop(panel,n),link=links.find(l=>[l.a,l.b].some(e=>e.panelId===panel.id&&e.port===n));
+     let path={hops:[],reason:'unconnected'};
+     // Do not infer continuity through the adapter or enter a stale cable route.
+     if(link){
+      if(!current(link.a,all)||!current(link.b,all))path.reason='route-changed';
+      else path=await walk(link.a.cableId?link.a:link.b,false);
+     }
+     return {companyId:cid,payload:{origin,directions:[{...path,hops:[origin,...path.hops]}]}};
+    }
+    return {companyId:cid,payload:{directions:[await walk({...start,core:n},false),await walk({...start,core:n},true)]}};
    }
    throw fail('Optical operation not found',404);
   });
