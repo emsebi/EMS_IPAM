@@ -17,6 +17,7 @@ export function opticalUi({E,btn,L,request,pointId,owns,canEdit}){
    const label=e=>e.code+' · '+e.name+' · '+L(e.endSide,e.endSide==='start'?'ابتدا':'انتها');
    const endLabel=e=>{if(e.panelId){const p=data.panels.find(p=>p.id===e.panelId);return (p?.code||'Panel')+' / '+e.port;}const x=data.ends.find(x=>x.cableId===e.cableId&&x.endSide===e.endSide);return (x?label(x):e.cableId)+' / '+e.core;};
    body.append(E('p',{class:'fp-muted',text:L('Only cable ends on one complete route are connectable here. Mid-span cuts and partial routes are not supported yet.','در این نسخه فقط ابتدا یا انتهای کابل دارای یک مسیر کامل قابل اتصال است؛ برش میانی و قطعات مسیر هنوز پشتیبانی نمی‌شوند.')}));
+   const faceName=v=>L({front:'Front',rear:'Rear',unknown:'Face unknown'}[v]||'Face unknown',{front:'جلو',rear:'پشت',unknown:'سمت نامشخص'}[v]||'سمت نامشخص');
    if(data.links.length){
     const editable=canEdit&&data.canEdit;
     const rows=data.links.map(l=>{
@@ -25,9 +26,23 @@ export function opticalUi({E,btn,L,request,pointId,owns,canEdit}){
       if(busy||!active())return;
       if(confirm(L('Disconnect only this recorded connection? Other connections in the group will remain.\n','فقط همین اتصال ثبت‌شده قطع شود؟ سایر اتصال‌های گروه حفظ می‌شوند.\n')+description))mutate('/connections/'+l.id,'DELETE');
      },{'data-optical-disconnect':l.id,'aria-label':L('Disconnect ','قطع اتصال ')+description}):null;
-     return E('tr',{'data-optical-link':l.id},E('td',{text:endLabel(l.a)}),E('td',{text:endLabel(l.b)}),E('td',{text:l.stale?L('Route changed','مسیر تغییر کرده'):L('Recorded','ثبت‌شده')}),editable?E('td',{},disconnect):null);
+     const faceCell=E('td',{},E('span',{'data-termination-face':l.id,text:l.kind==='termination'?faceName(l.panelFace):'—'}));
+     if(editable&&l.kind==='termination'){
+      const choice=E('select',{'aria-label':L('Termination face ','سمت اتصال ')+description,'data-face-choice':l.id},...['unknown','front','rear'].map(value=>E('option',{value,text:faceName(value)})));choice.value=l.panelFace;
+      const saveFace=btn(L('Save face','ثبت سمت'),async()=>{
+       if(busy||!active())return;
+       const selected=choice.value;
+       if(!confirm(L('Record this termination face? This does not add a connection.\n','این سمت برای اتصال ثبت شود؟ اتصال تازه‌ای ساخته نمی‌شود.\n')+description+' · '+faceName(selected)))return;
+       choice.disabled=saveFace.disabled=true;
+       const success=await mutate('/connections/'+l.id,'PUT',{panelFace:selected,faceRevision:l.faceRevision});
+       if(!success&&active()&&body.contains(choice)){choice.disabled=false;saveFace.disabled=choice.value===l.panelFace;}
+      },{'data-face-save':l.id,disabled:true});
+      choice.onchange=()=>{saveFace.disabled=choice.value===l.panelFace;};
+      faceCell.append(E('div',{class:'fp-face-edit'},choice,saveFace));
+     }
+     return E('tr',{'data-optical-link':l.id},E('td',{text:endLabel(l.a)}),E('td',{text:endLabel(l.b)}),E('td',{text:l.stale?L('Route changed','مسیر تغییر کرده'):L('Recorded','ثبت‌شده')}),faceCell,editable?E('td',{},disconnect):null);
     });
-    const headers=[L('From','مبدأ'),L('To','مقصد'),L('Status','وضعیت'),...(editable?[L('Action','عملیات')]:[])];
+    const headers=[L('From','مبدأ'),L('To','مقصد'),L('Status','وضعیت'),L('Termination face','سمت اتصال'),...(editable?[L('Action','عملیات')]:[])];
     body.append(E('div',{style:'overflow:auto'},E('table',{'data-optical-links':''},E('thead',{},E('tr',{},...headers.map(text=>E('th',{text})))),E('tbody',{},...rows))));
    }
    if(canEdit&&data.canEdit){
@@ -39,7 +54,7 @@ export function opticalUi({E,btn,L,request,pointId,owns,canEdit}){
    const traceOut=E('div',{'data-optical-trace':'','aria-live':'polite'});
    const clearTrace=()=>{++ticket;msg('');traceOut.replaceChildren();for(const el of body.querySelectorAll('[data-panel-port]'))el.setAttribute('aria-pressed','false');};
    const positionName=v=>L(v,{'upper':'بالا','lower':'پایین','single':'تکی'}[v]||v);
-   const panelLabel=h=>h.code+' · '+L('Adapter ','آداپتور ')+h.adapter+' · '+L('Port ','پورت ')+h.port+' · '+positionName(h.position);
+   const panelLabel=h=>h.code+' · '+L('Adapter ','آداپتور ')+h.adapter+' · '+L('Port ','پورت ')+h.port+' · '+positionName(h.position)+' · '+faceName(h.face);
    async function runTrace(params,title,selected){
     if(busy||!active())return;
     clearTrace();selected?.setAttribute('aria-pressed','true');const t=ticket;msg(L('Tracing recorded connections…','در حال ردیابی اتصال‌های ثبت‌شده…'));
@@ -51,7 +66,7 @@ export function opticalUi({E,btn,L,request,pointId,owns,canEdit}){
     }catch(e){if(active()&&ticket===t)msg(e.message);}
    }
    if(data.panels.length){
-    body.append(E('h5',{text:L('Patch panels','پچ پنل‌ها')}),E('p',{class:'fp-muted',text:L('Select a port to trace its recorded termination. Ports do not imply front/rear or patch-cord continuity.','برای ردیابی اتصال ثبت‌شده، پورت را انتخاب کنید. از پورت‌ها اتصال جلو/پشت یا پچ‌کورد استنباط نمی‌شود.')}));
+    body.append(E('h5',{text:L('Patch panels','پچ پنل‌ها')}),E('p',{class:'fp-muted',text:L('Select a port to trace its recorded termination. The recorded face describes this termination only; patch-cord continuity is not inferred.','برای ردیابی اتصال ثبت‌شده، پورت را انتخاب کنید. سمت ثبت‌شده فقط متعلق به همین اتصال است؛ پیوستگی پچ‌کورد فرض نمی‌شود.')}));
     for(const p of data.panels){
      const d=E('details',{'data-optical-panel':p.id},E('summary',{text:p.code+' · '+p.name+' · '+p.adapters+' '+L('adapters','آداپتور')}));
      const connections=new Map();for(const l of data.links)for(const e of [l.a,l.b])if(e.panelId===p.id)connections.set(e.port,l);
@@ -61,8 +76,8 @@ export function opticalUi({E,btn,L,request,pointId,owns,canEdit}){
       for(let j=0;j<(p.duplex?2:1);j++){
        const port=p.duplex?(i-1)*2+j+1:i,connection=connections.get(port),position=p.duplex?(j?'lower':'upper'):'single';
        const state=!connection?L('No recorded termination','اتصال ثبت نشده'):connection.stale?L('Route changed','مسیر تغییر کرده'):L('Recorded termination','اتصال ثبت‌شده');
-       const title=panelLabel({code:p.code,adapter:i,port,position});
-       const button=btn(L('Port ','پورت ')+port+' · '+positionName(position)+' · '+state,()=>runTrace({panelId:p.id,port},title,button),{class:'fp-core','data-panel-port':port,'aria-pressed':'false','aria-label':L('Trace ','ردیابی ')+title+' · '+state});
+       const title=panelLabel({code:p.code,adapter:i,port,position,face:connection?.panelFace});
+       const button=btn(L('Port ','پورت ')+port+' · '+positionName(position)+' · '+state+(connection?' · '+faceName(connection.panelFace):''),()=>runTrace({panelId:p.id,port},title,button),{class:'fp-core','data-panel-port':port,'aria-pressed':'false','aria-label':L('Trace ','ردیابی ')+title+' · '+state});
        adapter.append(button);
       }
       adapters.append(adapter);

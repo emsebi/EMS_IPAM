@@ -15,14 +15,16 @@ const endpointSql=`SELECT f.id::text AS "cableId",f.code,f.name,f.profile,f.rout
  AND (SELECT count(*) FROM fiber_planner_route_cables x WHERE x.cable_id=f.id)=1
  AND NOT EXISTS(SELECT 1 FROM fiber_planner_route_cable_sections x WHERE x.cable_id=f.id)`;
 const linkSql=`SELECT l.id::text,l.group_id::text AS "groupId",l.point_id::text AS "pointId",l.kind,
+ COALESCE(f.face,'unknown') AS "panelFace",COALESCE(f.revision,0) AS "faceRevision",
  e.side,e.cable_id::text AS "cableId",e.route_id::text AS "routeId",e.step_id::text AS "stepId",
  e.route_revision AS "routeRevision",e.end_side AS "endSide",e.core,e.panel_id::text AS "panelId",e.port
  FROM fiber_planner_optical_links l JOIN fiber_planner_optical_ends e ON e.link_id=l.id
+ LEFT JOIN fiber_planner_termination_faces f ON f.link_id=l.id AND f.company_id=l.company_id
  WHERE l.company_id=$1`;
 function endpointKey(e){return JSON.stringify([e.cableId,e.endSide]);}
 function coreKey(e){return JSON.stringify([e.cableId,e.endSide,e.core]);}
 function sameEnd(a,b){return !!b&&a.routeId===b.routeId&&a.routeRevision===b.routeRevision&&a.stepId===b.stepId;}
-function pack(rows){const links=new Map();for(const r of rows){let l=links.get(r.id);if(!l){l={id:r.id,groupId:r.groupId,pointId:r.pointId,kind:r.kind};links.set(r.id,l);}l[r.side]={cableId:r.cableId,routeId:r.routeId,routeRevision:r.routeRevision,stepId:r.stepId,endSide:r.endSide,core:r.core,panelId:r.panelId,port:r.port};}return [...links.values()];}
+function pack(rows){const links=new Map();for(const r of rows){let l=links.get(r.id);if(!l){l={id:r.id,groupId:r.groupId,pointId:r.pointId,kind:r.kind,panelFace:r.panelFace,faceRevision:r.faceRevision};links.set(r.id,l);}l[r.side]={cableId:r.cableId,routeId:r.routeId,routeRevision:r.routeRevision,stepId:r.stepId,endSide:r.endSide,core:r.core,panelId:r.panelId,port:r.port};}return [...links.values()];}
 export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
  const int=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
  const text=(v,max)=>typeof v==='string'&&v.trim()&&v.trim().length<=max?v.trim():null;
@@ -44,7 +46,7 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
  return async(req,res,url,user,args)=>{
   const match=url.pathname.match(/^\/api\/fiber-planner\/optical\/([^/]+)(?:\/(panels|links|connections|trace)(?:\/([^/]+))?)?$/);
   if(!match||!uuid(match[1]))throw fail('Point not found',404);
-  const [,pointId,action,groupId]=match,method=req.method,body=method==='POST'?await readBody(req):null;
+  const [,pointId,action,groupId]=match,method=req.method,body=['POST','PUT'].includes(method)?await readBody(req):null;
   const result=await txn(async db=>{
    const p=(await db.query('SELECT p.id::text,p.company_id AS "companyId",p.kind FROM fiber_planner_points p JOIN companies c ON c.id=p.company_id WHERE '+scope+' AND p.id=$3 FOR SHARE OF p',[...args,pointId])).rows[0];if(!p)throw fail('Point not found',404);
    const cid=p.companyId;
@@ -67,6 +69,18 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
      for(const [side,e] of [['a',a[i]],['b',b[i]]])await db.query('INSERT INTO fiber_planner_optical_ends(link_id,company_id,side,cable_id,route_id,step_id,route_revision,end_side,core,panel_id,port) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[id,cid,side,e.cableId||null,e.routeId||null,e.stepId||null,e.routeRevision||null,e.endSide||null,e.core||null,e.panelId||null,e.port||null]);}
     return {companyId:cid,payload:{id:group,count:a.length},status:201,operation:'links.create'};
    }
+   if(method==='PUT'&&action==='connections'&&uuid(groupId)){
+    checked(body,['panelFace','faceRevision']);
+    if(!['unknown','front','rear'].includes(body.panelFace)||!int(body.faceRevision,0,2147483646))throw fail('Choose a valid termination face and revision');
+    const connection=pack((await db.query(linkSql+' AND l.point_id=$2 AND l.id=$3 ORDER BY e.side',[cid,pointId,groupId])).rows)[0];
+    if(!connection)throw fail('Connection not found',404);
+    if(connection.kind!=='termination')throw fail('Only a panel termination has a front/rear face');
+    if(connection.faceRevision!==body.faceRevision)throw fail('Termination face changed. Reload connections before editing.',409);
+    const revision=connection.faceRevision+1;
+    await db.query(`INSERT INTO fiber_planner_termination_faces(link_id,company_id,face,revision) VALUES($1,$2,$3,$4)
+      ON CONFLICT(link_id) DO UPDATE SET face=EXCLUDED.face,revision=EXCLUDED.revision`,[groupId,cid,body.panelFace,revision]);
+    return {companyId:cid,payload:{id:groupId,panelFace:body.panelFace,faceRevision:revision},operation:'termination.face',auditDetails:{connection,before:connection.panelFace,after:body.panelFace,faceRevision:revision}};
+   }
    if(method==='DELETE'&&action==='connections'&&uuid(groupId)){
     // Link IDs are immutable: a stale request cannot remove a replacement link
     // or the other connections originally created in the same group.
@@ -88,7 +102,7 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
     if(!int(n,1,panelStart?panel.adapters*(panel.duplex?2:1):start?.profile.total))throw fail('Choose a valid cable core or panel port');
     const links=await readLinks(db,cid),byCore=new Map();for(const l of links)for(const e of [l.a,l.b])if(e.cableId)byCore.set(coreKey(e),l);
     const panelById=new Map(panels.map(p=>[p.id,p]));
-    const panelHop=(p,port)=>({kind:'panel',panelId:p.id,pointId:p.pointId,code:p.code,name:p.name,port,adapter:p.duplex?Math.ceil(port/2):port,position:p.duplex?(port%2?'upper':'lower'):'single'});
+    const panelHop=(p,port,face='unknown')=>({kind:'panel',face,panelId:p.id,pointId:p.pointId,code:p.code,name:p.name,port,adapter:p.duplex?Math.ceil(port/2):port,position:p.duplex?(port%2?'upper':'lower'):'single'});
     async function walk(initial,followLocal){
      let e={...initial};const visited=new Set(),hops=[];let reason='unconnected';
      for(let i=0;i<200;i++){
@@ -102,12 +116,12 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
       }
       const l=byCore.get(coreKey(e));if(!l){reason='unconnected';break;}if(!current(l.a,all)||!current(l.b,all)){reason='route-changed';break;}
       const other=coreKey(l.a)===coreKey(e)?l.b:l.a;
-      if(other.panelId){const p=panelById.get(other.panelId);if(!p){reason='panel-unavailable';break;}hops.push(panelHop(p,other.port));reason='panel';break;}
+      if(other.panelId){const p=panelById.get(other.panelId);if(!p){reason='panel-unavailable';break;}hops.push(panelHop(p,other.port,l.panelFace));reason='panel';break;}
       hops.push({kind:'splice',pointId:l.pointId,fromCore:e.core,toCore:other.core});e=other;followLocal=false;reason='limit';
      }return {hops,reason};
     }
     if(panelStart){
-     const origin=panelHop(panel,n),link=links.find(l=>[l.a,l.b].some(e=>e.panelId===panel.id&&e.port===n));
+     const link=links.find(l=>[l.a,l.b].some(e=>e.panelId===panel.id&&e.port===n)),origin=panelHop(panel,n,link?.panelFace);
      let path={hops:[],reason:'unconnected'};
      // Do not infer continuity through the adapter or enter a stale cable route.
      if(link){
