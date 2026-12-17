@@ -1,7 +1,7 @@
 {
   "id": "fiber-planner",
   "name": "Fiber Planner",
-  "version": "0.8.0-lab.15",
+  "version": "0.8.1-lab.16",
   "description": "Scoped cables, shared points, ordered routes, geographic and indoor maps, saved map geometry and explicit entry/exit map links. Explicit whole-route cable-end splices, numbered panels and optical trace; mid-span connections remain under development.",
   "enabled": true,
   "apiVersion": 1,

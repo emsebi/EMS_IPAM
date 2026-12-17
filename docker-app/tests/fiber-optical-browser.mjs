@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {chromium,expect} from 'playwright/test';
+
+const base='http://127.0.0.1:18896',prefix='/api/fiber-planner';
+const runner=spawn(process.execPath,['tests/helpers/embedded-server.mjs'],{cwd:new URL('..',import.meta.url).pathname,env:{...process.env,EMS_TEST_PORT:'18896'},stdio:['ignore','pipe','pipe']});
+let output='',browser;
+try{
+ await new Promise((resolve,reject)=>{
+  const timer=setTimeout(()=>reject(new Error('Startup timeout: '+output.slice(-3000))),40000);
+  for(const stream of [runner.stdout,runner.stderr])stream.on('data',c=>{output+=c;if(output.includes('TEST_FIXTURES_READY')){clearTimeout(timer);resolve();}});
+  runner.on('exit',code=>{clearTimeout(timer);reject(new Error('Startup exited '+code+': '+output.slice(-3000)));});
+ });
+ await mkdir('../docs/test-results',{recursive:true});browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
+ const context=await browser.newContext({baseURL:base,viewport:{width:1440,height:1100}}),page=await context.newPage(),errors=[];
+ page.on('pageerror',e=>errors.push(e.message));
+ const api=async(method,path,body,status=200,client=context.request)=>{
+  const r=await client.fetch(path,{method,headers:{'X-EMS-CSRF':'1'},...(body?{data:body}:{})});assert.equal(r.status(),status,method+' '+path+' '+await r.text());return r.json();
+ };
+ await api('POST','/api/auth/login',{username:'test-admin',password:'Test-Password-01'});
+ const points=[];for(const code of ['ORIGIN','SPLICE','RACK'])points.push((await api('POST',prefix+'/points?companyId=test-co',{code,name:code+' نمونه',kind:'closure',status:'planned',location:'Synthetic fixture',notes:''},201)).item);
+ const cables=[];for(const code of ['A','B'])cables.push((await api('POST',prefix+'/cables?companyId=test-co',{code,name:'Cable '+code,fiberType:'SM',routeColor:'#3157d5',notes:'',tubes:Array(8).fill(12)},201)).item);
+ for(let i=0;i<2;i++)await api('POST',prefix+'/routes?companyId=test-co',{code:'R'+i,name:'Route '+i,notes:'',allowRepeatedPoints:false,steps:points.slice(i,i+2).map(p=>({pointId:p.id})),cableIds:[cables[i].id]},201);
+ const point=points[1],path=prefix+'/optical/'+point.id,here=await api('GET',path);
+ const spec=(x,first,last)=>Object.fromEntries([...['cableId','endSide','routeId','routeRevision','stepId'].map(k=>[k,x[k]]),['first',first],['last',last]]);
+ await page.goto('/');await page.locator('#languageSelect').waitFor();
+ if(await page.locator('#languageSelect').inputValue()!=='en')await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('en')]);
+ const open=async(id=point.id,p=page)=>{
+  await p.locator('button.module-nav-link[data-module-id="fiber-planner"]').click();await p.locator('[data-fp-tab=points]').click();
+  await p.locator('#fpPlantCompany option[value="test-co"]').waitFor({state:'attached'});await p.locator('#fpPlantCompany').selectOption('test-co');
+  await p.locator('[data-plant-id="'+id+'"]').click();await p.locator('[data-optical-point] > button').click();
+  await p.locator('[data-optical-point] select').first().waitFor();
+ };
+ await open();const root=page.locator('[data-optical-point]'),save=root.locator('[data-optical-save]'),check=root.locator('[data-optical-confirm]'),preview=root.locator('[data-optical-preview]');
+ const selectRanges=async(first='13',last='24',destFirst='1',destLast='12')=>{
+  await root.getByRole('combobox',{name:'Source cable',exact:true}).selectOption(String(here.ends.findIndex(e=>e.cableId===cables[0].id)));
+  await root.getByRole('combobox',{name:'Destination cable / panel',exact:true}).selectOption('c'+here.ends.findIndex(e=>e.cableId===cables[1].id));
+  await root.getByRole('spinbutton',{name:'First core',exact:true}).fill(first);await root.getByRole('spinbutton',{name:'Last core',exact:true}).fill(last);
+  await root.getByRole('spinbutton',{name:'First destination core/port',exact:true}).fill(destFirst);await root.getByRole('spinbutton',{name:'Last destination core/port',exact:true}).fill(destLast);
+ };
+ await selectRanges();await expect(save).toBeDisabled();assert.equal((await api('GET',path)).links.length,0);
+ await root.getByRole('button',{name:'Preview rows',exact:true}).click();await expect(preview.locator('tbody tr')).toHaveCount(12);
+ await expect(preview).toContainText('Tube 2 orange');await expect(save).toBeDisabled();await check.check();await expect(save).toBeEnabled();
+ // Editing any range removes old rows and confirmation; no request is sent.
+ await root.getByRole('spinbutton',{name:'Last core',exact:true}).fill('23');await expect(preview.locator('tr')).toHaveCount(0);await expect(check).not.toBeChecked();await expect(save).toBeDisabled();
+ await root.getByRole('button',{name:'Preview rows',exact:true}).click();await expect(root.locator('[data-optical-review-status]')).toContainText('equal counts');
+ await selectRanges('0','11');await root.getByRole('button',{name:'Preview rows',exact:true}).click();await expect(root.locator('[data-optical-review-status]')).toContainText('valid core/port');await expect(check).toBeDisabled();
+ await selectRanges();await root.getByRole('button',{name:'Preview rows',exact:true}).click();await check.check();
+ // Even a programmatic value change without an input event cannot submit a stale review.
+ await root.getByRole('spinbutton',{name:'First core',exact:true}).evaluate(el=>{el.value='25';});await save.click();await expect(save).toBeDisabled();assert.equal((await api('GET',path)).links.length,0);
+ await selectRanges();await root.getByRole('button',{name:'Preview rows',exact:true}).click();await check.check();
+ // Failed writes retain the draft but require a new explicit review before retry.
+ await page.route('**'+path+'/links',r=>r.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic save retry'})}));
+ await save.click();await expect(root.locator('> [role=status]')).toContainText('Synthetic save retry');await expect(save).toBeDisabled();await expect(check).not.toBeChecked();
+ await expect(root.getByRole('spinbutton',{name:'First core',exact:true})).toHaveValue('13');assert.equal((await api('GET',path)).links.length,0);await page.unroute('**'+path+'/links');
+ await root.getByRole('button',{name:'Preview rows',exact:true}).click();await check.check();
+ await page.screenshot({path:'../docs/test-results/fiber-optical-review-en.png',fullPage:true});
+ const [saved]=await Promise.all([page.waitForResponse(r=>r.url().endsWith(path+'/links')&&r.request().method()==='POST'),save.click()]);assert.equal(saved.status(),201,await saved.text());
+ await expect(save).toBeDisabled();assert.equal((await api('GET',path)).links.length,12);
+ await page.reload();await open();assert.equal((await api('GET',path)).links.length,12);
+ await selectRanges();await root.getByRole('button',{name:'Preview rows',exact:true}).click();await expect(root.locator('[data-optical-review-status]')).toContainText('already connected');await expect(save).toBeDisabled();
+ // Another writer occupies one end after preview. Server rejection must be atomic.
+ await selectRanges('25','36','13','24');await root.getByRole('button',{name:'Preview rows',exact:true}).click();await check.check();
+ await api('POST',path+'/links',{a:spec(here.ends.find(e=>e.cableId===cables[0].id),30,30),b:spec(here.ends.find(e=>e.cableId===cables[1].id),30,30)},201);
+ const [conflict]=await Promise.all([page.waitForResponse(r=>r.url().endsWith(path+'/links')&&r.request().method()==='POST'),save.click()]);assert.equal(conflict.status(),409);
+ await expect(save).toBeDisabled();await expect(check).not.toBeChecked();await expect(root.getByRole('spinbutton',{name:'First core',exact:true})).toHaveValue('25');assert.equal((await api('GET',path)).links.length,13);
+ // A panel review shows the actual duplex positions and saves the reviewed ports.
+ const rack=points[2],rackPath=prefix+'/optical/'+rack.id;
+ await api('POST',rackPath+'/panels',{code:'ODF3',name:'Rack panel',adapters:12,duplex:true},201);
+ await open(rack.id);await root.getByRole('combobox',{name:'Destination cable / panel',exact:true}).selectOption('p0');
+ await root.getByRole('spinbutton',{name:'First core',exact:true}).fill('1');await root.getByRole('spinbutton',{name:'Last core',exact:true}).fill('12');
+ await root.getByRole('spinbutton',{name:'First destination core/port',exact:true}).fill('3');await root.getByRole('spinbutton',{name:'Last destination core/port',exact:true}).fill('14');
+ await root.getByRole('button',{name:'Preview rows',exact:true}).click();await expect(preview).toContainText('Adapter 2 · Port 3 · upper');await check.check();
+ const [panelSave]=await Promise.all([page.waitForResponse(r=>r.url().endsWith(rackPath+'/links')&&r.request().method()==='POST'),save.click()]);assert.equal(panelSave.status(),201);
+ const trace=await api('GET',prefix+'/optical/'+points[0].id+'/trace?'+new URLSearchParams({cableId:cables[0].id,endSide:'start',core:'13'}));
+ assert.deepEqual(trace.directions[0].hops.map(h=>h.kind),['cable','splice','cable','panel']);assert.equal(trace.directions[0].hops.at(-1).port,3);
+ // Persian / narrow dark review still requires keyboard confirmation.
+ await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('fa')]);await open(rack.id);
+ await root.getByRole('combobox',{name:'کابل مقصد / پچ پنل',exact:true}).selectOption('p0');await root.getByRole('spinbutton',{name:'کور ابتدا',exact:true}).fill('13');await root.getByRole('spinbutton',{name:'کور انتها',exact:true}).fill('14');
+ await root.getByRole('spinbutton',{name:'کور/پورت ابتدا',exact:true}).fill('15');await root.getByRole('spinbutton',{name:'کور/پورت انتها',exact:true}).fill('16');
+ await root.getByRole('button',{name:'پیش‌نمایش ردیف‌ها',exact:true}).click();await expect(preview.locator('tbody tr')).toHaveCount(2);await check.focus();await page.keyboard.press('Space');await expect(save).toBeEnabled();
+ await page.screenshot({path:'../docs/test-results/fiber-optical-review-fa.png',fullPage:true});await page.setViewportSize({width:430,height:1000});await page.evaluate(()=>document.documentElement.setAttribute('data-theme','dark'));
+ await page.screenshot({path:'../docs/test-results/fiber-optical-review-mobile.png',fullPage:true});
+ // Switching company discards the reviewed request instead of carrying it across scopes.
+ await page.locator('#fpPlantCompany').selectOption('');await expect(root).toHaveCount(0);assert.equal((await api('GET',rackPath)).links.length,12);
+ await api('POST','/api/users',{username:'optical-viewer',password:'ReadOnly-Test-123',role:'viewer',companyIds:['test-co'],moduleIds:['fiber-planner']},201);
+ const viewer=await browser.newContext({baseURL:base});await api('POST','/api/auth/login',{username:'optical-viewer',password:'ReadOnly-Test-123'},200,viewer.request);const vp=await viewer.newPage();vp.on('pageerror',e=>errors.push(e.message));await vp.goto('/');await open(point.id,vp);await expect(vp.locator('[data-optical-save],[data-optical-confirm]')).toHaveCount(0);
+ await api('POST',path+'/links',{a:spec(here.ends[0],40,40),b:spec(here.ends[1],40,40)},403,viewer.request);await viewer.close();
+ assert.deepEqual(errors,[]);
+ await writeFile('../docs/test-results/fiber-optical-browser-result.json',JSON.stringify({status:'passed',checks:['Exact 12-row review and explicit confirmation','Changed or programmatically modified inputs invalidate review','Bounds and unequal counts cannot be confirmed','Failed save retains draft and requires renewed review','Saved splice survives reload; occupied ends rejected','Concurrent endpoint conflict is atomic','Panel adapter positions and saved trace match preview','Persian/English, keyboard and narrow dark review','Company switch discards review; viewer cannot write'],errors},null,2));
+ console.log('PASS Fiber optical review: confirmation, stale inputs, conflict, panel mapping, persistence and scopes');
+}finally{if(browser)await browser.close();runner.kill('SIGTERM');}

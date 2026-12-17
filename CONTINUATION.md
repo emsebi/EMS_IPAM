@@ -1,3 +1,9 @@
+# Fiber reviewed bulk connections — 2026-12-17
+
+Continue draft #102 from exact 06d0666 (0.8.0-lab.15; general 49609375493 and Fiber 49609375436 green). This increment requires a current valid preview and explicit confirmation before saving optical connection ranges. It shows cable/end, tube/core/marking and real simplex/duplex panel positions, invalidates the review on every input change, and retains drafts but requires a fresh review after failed writes. Server revision/occupancy checks remain authoritative and atomic. No backend/schema or other-module change. Targeted pure/API and actual-browser tests cover stale input, occupied ends, concurrent conflict, persistence, panels and scopes; report exact new SHA/CI separately in #89.
+
+Last proven installed Fiber remains f2db993 / 0.5.3-lab.10, run49103225900, in app8888. Additive installer code ebee92d on the separate ops/fiber-main-activation-20261212 branch pins source06d0666: preparation49879822773 is queued without a runner;49880798448 is pending. No new VM stage has executed. Do not duplicate those preparations or claim this increment installed. The new source needs a separately reviewed exact-byte target before activation; never silently repoint prepared evidence. All open FP01–FP11, 37-row UI matrix and #89 requirements persist; no ready-for-test/DONE claim. RADIUS freeze is absolute. Older entries below are historical.
+
 # Fiber explicit map entry/exit links — 2026-12-13
 
 Continue #102 from f2db993; general/Fiber CI and protected module upgrade 49103225900 are green. VM module 0.5.3-lab.10 is installed at 10.1.1.5:8888; full application SHA remains unknown. Do not repeat that upgrade or its tests. The main panel was checked in FA/EN with eight actual screenshots; the selected company had no saved optical cable, so saved-table and full persistence acceptance on the real VM remain open. RADIUS is frozen.
