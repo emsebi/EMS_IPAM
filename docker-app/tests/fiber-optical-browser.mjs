@@ -60,6 +60,25 @@ try{
  await expect(save).toBeDisabled();assert.equal((await api('GET',path)).links.length,12);
  await page.reload();await open();assert.equal((await api('GET',path)).links.length,12);
  await selectRanges();await root.getByRole('button',{name:'Preview rows',exact:true}).click();await expect(root.locator('[data-optical-review-status]')).toContainText('already connected');await expect(save).toBeDisabled();
+ // Remove one core pair, never the surrounding group; cancellation and errors are read-only.
+ const originalLinks=(await api('GET',path)).links,selectedLink=originalLinks.find(l=>l.a.core===13);
+ const disconnect=()=>root.locator('[data-optical-disconnect="'+selectedLink.id+'"]');
+ page.once('dialog',async d=>{assert.match(d.message(),/only this recorded connection/);assert.match(d.message(),/13/);await d.dismiss();});
+ await disconnect().click();assert.deepEqual((await api('GET',path)).links,originalLinks);
+ const deleteUrl='**'+path+'/connections/'+selectedLink.id;
+ await page.route(deleteUrl,r=>r.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic disconnect retry'})}));
+ page.once('dialog',d=>d.accept());await disconnect().click();await expect(root.locator('> [role=status]')).toContainText('Synthetic disconnect retry');assert.deepEqual((await api('GET',path)).links,originalLinks);await page.unroute(deleteUrl);
+ page.once('dialog',d=>d.accept());const [removed]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/connections/'+selectedLink.id)&&r.request().method()==='DELETE'),disconnect().click()]);assert.equal(removed.status(),200);
+ await expect(root.locator('[data-optical-link="'+selectedLink.id+'"]')).toHaveCount(0);
+ const retained=originalLinks.filter(l=>l.id!==selectedLink.id);assert.deepEqual((await api('GET',path)).links,retained);
+ const disconnected=await api('GET',prefix+'/optical/'+points[0].id+'/trace?'+new URLSearchParams({cableId:cables[0].id,endSide:'start',core:'13'}));assert.deepEqual(disconnected.directions[0].hops.map(h=>h.kind),['cable']);assert.equal(disconnected.directions[0].reason,'unconnected');
+ await page.reload();await open();await expect(root.locator('[data-optical-link]')).toHaveCount(11);assert.deepEqual((await api('GET',path)).links,retained);
+ await page.screenshot({path:'../docs/test-results/fiber-optical-single-disconnect-en.png',fullPage:true});
+ // Reconnection is an explicit new reviewed operation, with a different immutable ID.
+ await selectRanges('13','13','1','1');await root.getByRole('button',{name:'Preview rows',exact:true}).click();await check.check();
+ const [reconnected]=await Promise.all([page.waitForResponse(r=>r.url().endsWith(path+'/links')&&r.request().method()==='POST'),save.click()]);assert.equal(reconnected.status(),201);
+ await expect(root.locator('[data-optical-link]')).toHaveCount(12);const restored=(await api('GET',path)).links;assert.notEqual(restored.find(l=>l.a.core===13).id,selectedLink.id);
+ await api('DELETE',path+'/connections/'+selectedLink.id,null,404);assert.deepEqual((await api('GET',path)).links,restored);
  // Another writer occupies one end after preview. Server rejection must be atomic.
  await selectRanges('25','36','13','24');await root.getByRole('button',{name:'Preview rows',exact:true}).click();await check.check();
  await api('POST',path+'/links',{a:spec(here.ends.find(e=>e.cableId===cables[0].id),30,30),b:spec(here.ends.find(e=>e.cableId===cables[1].id),30,30)},201);
@@ -80,14 +99,15 @@ try{
  await root.getByRole('combobox',{name:'کابل مقصد / پچ پنل',exact:true}).selectOption('p0');await root.getByRole('spinbutton',{name:'کور ابتدا',exact:true}).fill('13');await root.getByRole('spinbutton',{name:'کور انتها',exact:true}).fill('14');
  await root.getByRole('spinbutton',{name:'کور/پورت ابتدا',exact:true}).fill('15');await root.getByRole('spinbutton',{name:'کور/پورت انتها',exact:true}).fill('16');
  await root.getByRole('button',{name:'پیش‌نمایش ردیف‌ها',exact:true}).click();await expect(preview.locator('tbody tr')).toHaveCount(2);await check.focus();await page.keyboard.press('Space');await expect(save).toBeEnabled();
+ const panelConnection=(await api('GET',rackPath)).links.find(l=>l.b.port===3);page.once('dialog',async d=>{assert.match(d.message(),/فقط همین اتصال ثبت‌شده/);await d.dismiss();});await root.locator('[data-optical-disconnect="'+panelConnection.id+'"]').click();assert.equal((await api('GET',rackPath)).links.length,12);await expect(save).toBeEnabled();
  await page.screenshot({path:'../docs/test-results/fiber-optical-review-fa.png',fullPage:true});await page.setViewportSize({width:430,height:1000});await page.evaluate(()=>document.documentElement.setAttribute('data-theme','dark'));
  await page.screenshot({path:'../docs/test-results/fiber-optical-review-mobile.png',fullPage:true});
  // Switching company discards the reviewed request instead of carrying it across scopes.
  await page.locator('#fpPlantCompany').selectOption('');await expect(root).toHaveCount(0);assert.equal((await api('GET',rackPath)).links.length,12);
  await api('POST','/api/users',{username:'optical-viewer',password:'ReadOnly-Test-123',role:'viewer',companyIds:['test-co'],moduleIds:['fiber-planner']},201);
- const viewer=await browser.newContext({baseURL:base});await api('POST','/api/auth/login',{username:'optical-viewer',password:'ReadOnly-Test-123'},200,viewer.request);const vp=await viewer.newPage();vp.on('pageerror',e=>errors.push(e.message));await vp.goto('/');await open(point.id,vp);await expect(vp.locator('[data-optical-save],[data-optical-confirm]')).toHaveCount(0);
- await api('POST',path+'/links',{a:spec(here.ends[0],40,40),b:spec(here.ends[1],40,40)},403,viewer.request);await viewer.close();
+ const viewer=await browser.newContext({baseURL:base});await api('POST','/api/auth/login',{username:'optical-viewer',password:'ReadOnly-Test-123'},200,viewer.request);const vp=await viewer.newPage();vp.on('pageerror',e=>errors.push(e.message));await vp.goto('/');await open(point.id,vp);await expect(vp.locator('[data-optical-save],[data-optical-confirm],[data-optical-disconnect]')).toHaveCount(0);
+ await api('POST',path+'/links',{a:spec(here.ends[0],40,40),b:spec(here.ends[1],40,40)},403,viewer.request);await api('DELETE',path+'/connections/'+restored[0].id,null,403,viewer.request);await viewer.close();
  assert.deepEqual(errors,[]);
- await writeFile('../docs/test-results/fiber-optical-browser-result.json',JSON.stringify({status:'passed',checks:['Exact 12-row review and explicit confirmation','Changed or programmatically modified inputs invalidate review','Bounds and unequal counts cannot be confirmed','Failed save retains draft and requires renewed review','Saved splice survives reload; occupied ends rejected','Concurrent endpoint conflict is atomic','Panel adapter positions and saved trace match preview','Persian/English, keyboard and narrow dark review','Company switch discards review; viewer cannot write'],errors},null,2));
+ await writeFile('../docs/test-results/fiber-optical-browser-result.json',JSON.stringify({status:'passed',checks:['Exact 12-row review and explicit confirmation','Changed or programmatically modified inputs invalidate review','Bounds and unequal counts cannot be confirmed','Failed save retains draft and requires renewed review','Saved splice survives reload; occupied ends rejected','Concurrent endpoint conflict is atomic','Panel adapter positions and saved trace match preview','Persian/English, keyboard and narrow dark review','Company switch discards review; viewer cannot write','Single disconnect cancel/error/retry preserves the other 11 pairs','Disconnect survives reload and trace stops at the selected core','Explicit reviewed reconnection uses a fresh ID; stale delete cannot remove it'],errors},null,2));
  console.log('PASS Fiber optical review: confirmation, stale inputs, conflict, panel mapping, persistence and scopes');
 }finally{if(browser)await browser.close();runner.kill('SIGTERM');}

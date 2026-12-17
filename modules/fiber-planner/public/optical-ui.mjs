@@ -17,7 +17,19 @@ export function opticalUi({E,btn,L,request,pointId,owns,canEdit}){
    const label=e=>e.code+' · '+e.name+' · '+L(e.endSide,e.endSide==='start'?'ابتدا':'انتها');
    const endLabel=e=>{if(e.panelId){const p=data.panels.find(p=>p.id===e.panelId);return (p?.code||'Panel')+' / '+e.port;}const x=data.ends.find(x=>x.cableId===e.cableId&&x.endSide===e.endSide);return (x?label(x):e.cableId)+' / '+e.core;};
    body.append(E('p',{class:'fp-muted',text:L('Only cable ends on one complete route are connectable here. Mid-span cuts and partial routes are not supported yet.','در این نسخه فقط ابتدا یا انتهای کابل دارای یک مسیر کامل قابل اتصال است؛ برش میانی و قطعات مسیر هنوز پشتیبانی نمی‌شوند.')}));
-   if(data.links.length){const table=E('table',{},E('thead',{},E('tr',{},...['From','To','Status'].map((x,i)=>E('th',{text:L(x,['مبدأ','مقصد','وضعیت'][i])})))),E('tbody',{},...data.links.map(l=>E('tr',{},E('td',{text:endLabel(l.a)}),E('td',{text:endLabel(l.b)}),E('td',{text:l.stale?L('Route changed','مسیر تغییر کرده'):L('Recorded','ثبت‌شده')})))));body.append(E('div',{style:'overflow:auto'},table));}
+   if(data.links.length){
+    const editable=canEdit&&data.canEdit;
+    const rows=data.links.map(l=>{
+     const description=endLabel(l.a)+' ↔ '+endLabel(l.b);
+     const disconnect=editable?btn(L('Disconnect','قطع اتصال'),()=>{
+      if(busy||!active())return;
+      if(confirm(L('Disconnect only this recorded connection? Other connections in the group will remain.\n','فقط همین اتصال ثبت‌شده قطع شود؟ سایر اتصال‌های گروه حفظ می‌شوند.\n')+description))mutate('/connections/'+l.id,'DELETE');
+     },{'data-optical-disconnect':l.id,'aria-label':L('Disconnect ','قطع اتصال ')+description}):null;
+     return E('tr',{'data-optical-link':l.id},E('td',{text:endLabel(l.a)}),E('td',{text:endLabel(l.b)}),E('td',{text:l.stale?L('Route changed','مسیر تغییر کرده'):L('Recorded','ثبت‌شده')}),editable?E('td',{},disconnect):null);
+    });
+    const headers=[L('From','مبدأ'),L('To','مقصد'),L('Status','وضعیت'),...(editable?[L('Action','عملیات')]:[])];
+    body.append(E('div',{style:'overflow:auto'},E('table',{'data-optical-links':''},E('thead',{},E('tr',{},...headers.map(text=>E('th',{text})))),E('tbody',{},...rows))));
+   }
    if(canEdit&&data.canEdit){
     const groups=new Map();for(const l of data.links)groups.set(l.groupId,(groups.get(l.groupId)||0)+1);
     for(const [id,count] of groups)body.append(btn(L('Disconnect group ','قطع گروه ')+count,()=>{if(confirm(L('Disconnect this recorded group?','این گروه اتصال قطع شود؟')))mutate('/links/'+id,'DELETE');}));

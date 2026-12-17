@@ -42,7 +42,7 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
   const n=Math.abs(e.last-e.first)+1,dir=e.last>=e.first?1:-1;return Array.from({length:n},(_,i)=>({...result,[result.cableId?'core':'port']:e.first+i*dir}));
  }
  return async(req,res,url,user,args)=>{
-  const match=url.pathname.match(/^\/api\/fiber-planner\/optical\/([^/]+)(?:\/(panels|links|trace)(?:\/([^/]+))?)?$/);
+  const match=url.pathname.match(/^\/api\/fiber-planner\/optical\/([^/]+)(?:\/(panels|links|connections|trace)(?:\/([^/]+))?)?$/);
   if(!match||!uuid(match[1]))throw fail('Point not found',404);
   const [,pointId,action,groupId]=match,method=req.method,body=method==='POST'?await readBody(req):null;
   const result=await txn(async db=>{
@@ -66,6 +66,15 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
     for(let i=0;i<a.length;i++){const id=randomUUID();await db.query('INSERT INTO fiber_planner_optical_links(id,group_id,company_id,point_id,kind) VALUES($1,$2,$3,$4,$5)',[id,group,cid,pointId,kind]);
      for(const [side,e] of [['a',a[i]],['b',b[i]]])await db.query('INSERT INTO fiber_planner_optical_ends(link_id,company_id,side,cable_id,route_id,step_id,route_revision,end_side,core,panel_id,port) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[id,cid,side,e.cableId||null,e.routeId||null,e.stepId||null,e.routeRevision||null,e.endSide||null,e.core||null,e.panelId||null,e.port||null]);}
     return {companyId:cid,payload:{id:group,count:a.length},status:201,operation:'links.create'};
+   }
+   if(method==='DELETE'&&action==='connections'&&uuid(groupId)){
+    // Link IDs are immutable: a stale request cannot remove a replacement link
+    // or the other connections originally created in the same group.
+    const rows=(await db.query(linkSql+' AND l.point_id=$2 AND l.id=$3 ORDER BY e.side',[cid,pointId,groupId])).rows;
+    const connection=pack(rows)[0];if(!connection)throw fail('Connection not found. Reload before retrying.',404);
+    const deleted=await db.query('DELETE FROM fiber_planner_optical_links WHERE company_id=$1 AND point_id=$2 AND id=$3',[cid,pointId,groupId]);
+    if(deleted.rowCount!==1)throw fail('Connection changed. Reload before retrying.',409);
+    return {companyId:cid,payload:{id:groupId,deleted:1},operation:'connection.delete',auditDetails:{connection}};
    }
    if(method==='DELETE'&&action==='links'&&uuid(groupId)){const deleted=await db.query('DELETE FROM fiber_planner_optical_links WHERE company_id=$1 AND point_id=$2 AND group_id=$3',[cid,pointId,groupId]);if(!deleted.rowCount)throw fail('Connection group not found',404);return {companyId:cid,payload:{deleted:deleted.rowCount},operation:'links.delete'};}
    if(method==='GET'&&action==='trace'&&!groupId){
@@ -93,7 +102,7 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
    }
    throw fail('Optical operation not found',404);
   });
-  if(result.operation)await audit(user,'fiber-planner.optical.'+result.operation,'fiber_planner_point',pointId,{companyId:result.companyId});
+  if(result.operation)await audit(user,'fiber-planner.optical.'+result.operation,'fiber_planner_point',pointId,{companyId:result.companyId,...(result.auditDetails||{})});
   return json(res,result.status||200,result.payload);
  };
 }
