@@ -44,7 +44,8 @@
  #appView:has(> .workspace > #page > .fp-shell) > .sidebar .primary-nav{height:100%;align-items:center;gap:6px;overflow-x:auto;overflow-y:hidden}
  #appView:has(> .workspace > #page > .fp-shell) > .sidebar .module-navigation,
  #appView:has(> .workspace > #page > .fp-shell) > .sidebar .nav-group,
- #appView:has(> .workspace > #page > .fp-shell) > .sidebar .nav-submenu{display:contents}
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .nav-submenu{display:contents;position:static}
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .nav-group::details-content{display:contents}
  #appView:has(> .workspace > #page > .fp-shell) > .sidebar .navbtn,
  #appView:has(> .workspace > #page > .fp-shell) > .sidebar .nav-group > summary{flex:0 0 auto;width:auto;min-width:56px;height:48px;min-height:48px;padding:0 10px;font-size:12px;white-space:nowrap}
  #appView:has(> .workspace > #page > .fp-shell) > .sidebar .navbtn > span:not(.module-badge){display:inline}

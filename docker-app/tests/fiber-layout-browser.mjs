@@ -5,7 +5,7 @@ import {chromium,expect} from 'playwright/test';
 
 const base='http://127.0.0.1:18898',prefix='/api/fiber-planner';
 const runner=spawn(process.execPath,['tests/helpers/embedded-server.mjs'],{cwd:new URL('..',import.meta.url).pathname,env:{...process.env,EMS_TEST_PORT:'18898'},stdio:['ignore','pipe','pipe']});
-let output='',browser;
+let output='',browser,page;
 try{
  await new Promise((resolve,reject)=>{
   const timer=setTimeout(()=>reject(new Error('Startup timeout: '+output.slice(-2000))),40000);
@@ -14,7 +14,7 @@ try{
  });
  await mkdir('../docs/test-results',{recursive:true});
  browser=await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage'],...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH?{executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH}:{})});
- const context=await browser.newContext({baseURL:base,viewport:{width:1440,height:1000}}),page=await context.newPage(),errors=[],checks=[];
+ const context=await browser.newContext({baseURL:base,viewport:{width:1440,height:1000}}),errors=[],checks=[];page=await context.newPage();
  page.on('pageerror',e=>errors.push(e.message));
  const api=async(method,path,body,status=200)=>{const r=await context.request.fetch(path,{method,headers:{'X-EMS-CSRF':'1'},...(body?{data:body}:{})});assert.equal(r.status(),status,await r.text());return r.json();};
  await api('POST','/api/auth/login',{username:'test-admin',password:'Test-Password-01'});
@@ -38,7 +38,7 @@ try{
  const geometry=()=>page.evaluate(()=>{
   const box=s=>{const r=document.querySelector(s).getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,height:r.height};};
   const footer=box('.sidebar'),header=box('.topbar'),main=box('#page');
-  const nav=[...document.querySelectorAll('.sidebar .navbtn,.sidebar .nav-group > summary')].filter(el=>el.getClientRects().length).map(el=>{const r=el.getBoundingClientRect();return {top:r.top,bottom:r.bottom};});
+  const nav=[...document.querySelectorAll('.sidebar .navbtn,.sidebar .nav-group > summary')].filter(el=>el.getClientRects().length).map(el=>{const r=el.getBoundingClientRect();return {label:el.textContent.trim(),top:r.top,bottom:r.bottom};});
   return {footer,header,main,nav,width:innerWidth,height:innerHeight,documentWidth:document.documentElement.scrollWidth,documentHeight:document.documentElement.scrollHeight};
  });
  // Start narrow to reproduce the original stacked module navigation spilling over the form.
@@ -73,4 +73,7 @@ try{
  assert.deepEqual(errors,[]);
  await writeFile('../docs/test-results/fiber-layout-browser-result.json',JSON.stringify({status:'passed',checks,desktopCollapse:true,otherViewStylesRestored:true,errors},null,2));
  console.log('PASS Fiber viewport: unobscured edit/save/trace, bounded scrolling, mobile navigation, desktop collapse and restored non-Fiber styles');
+}catch(error){
+ if(page)await page.screenshot({path:'../docs/test-results/fiber-layout-failure.png',fullPage:true}).catch(()=>{});
+ throw error;
 }finally{if(browser)await browser.close();runner.kill('SIGTERM');}
