@@ -1,0 +1,23 @@
+{
+  "id": "fiber-planner",
+  "name": "Fiber Planner",
+  "version": "0.9.2-lab.21",
+  "description": "Scoped cables, shared points, ordered routes, geographic and indoor maps, saved map geometry and explicit entry/exit map links. Explicit whole-route cable-end splices, numbered panels and optical trace; mid-span connections remain under development.",
+  "enabled": true,
+  "apiVersion": 1,
+  "permissions": [
+    "fiber-planner.read",
+    "fiber-planner.write"
+  ],
+  "backend": "backend/index.mjs",
+  "navigation": {
+    "panel": true,
+    "label": "Fiber Planner",
+    "labels": {
+      "en": "Fiber Planner",
+      "fa": "طراحی فیبر"
+    },
+    "icon": "⌁",
+    "order": 36
+  }
+}
