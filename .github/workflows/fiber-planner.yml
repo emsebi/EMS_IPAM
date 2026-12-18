@@ -44,6 +44,8 @@ jobs:
       - run: npx playwright install chromium
       - name: Reviewed optical connections and panel mapping UI acceptance
         run: node tests/fiber-optical-browser.mjs
+      - name: Fiber viewport and navigation UI acceptance
+        run: node tests/fiber-layout-browser.mjs
       - name: Isolated cable UI acceptance
         run: node tests/fiber-cables-browser.mjs
       - name: Shared points and reusable routes UI acceptance
@@ -79,4 +81,6 @@ jobs:
             docs/test-results/fiber-lifecycle-browser-result.json
             docs/test-results/fiber-optical-*.png
             docs/test-results/fiber-optical-browser-result.json
+            docs/test-results/fiber-layout-*.png
+            docs/test-results/fiber-layout-browser-result.json
           retention-days: 14
