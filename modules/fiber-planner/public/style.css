@@ -38,6 +38,13 @@
 #appView:has(> .workspace > #page > .fp-shell) > .workspace > .topbar{position:relative;flex-shrink:0}
 #appView:has(> .workspace > #page > .fp-shell) > .workspace > #page{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding-block:16px}
 #appView:has(> .workspace > #page > .fp-shell) > .sidebar{height:100vh;height:100dvh;overflow-y:auto;overscroll-behavior:contain}
+@media(min-width:761px) and (max-width:1050px){
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .navbtn{width:100%;min-width:0;padding:0;justify-content:center;font-size:0}
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .navbtn > span:not(.nav-icon){display:none}
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .navbtn > .nav-icon{display:inline-block;font-size:18px}
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .nav-group{padding:0;margin:6px 0}
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .nav-group > summary{padding:6px 2px;font-size:10px;overflow-wrap:anywhere}
+}
 @media(max-width:760px){
  #appView:has(> .workspace > #page > .fp-shell) > .workspace{padding-bottom:74px}
  #appView:has(> .workspace > #page > .fp-shell) > .sidebar{height:74px;padding:4px;overflow:hidden}

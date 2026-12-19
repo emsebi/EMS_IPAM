@@ -39,15 +39,18 @@ try{
   const box=s=>{const r=document.querySelector(s).getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,height:r.height};};
   const footer=box('.sidebar'),header=box('.topbar'),main=box('#page');
   const nav=[...document.querySelectorAll('.sidebar .navbtn,.sidebar .nav-group > summary')].filter(el=>el.getClientRects().length).map(el=>{const r=el.getBoundingClientRect();return {label:el.textContent.trim(),top:r.top,bottom:r.bottom};});
-  return {footer,header,main,nav,width:innerWidth,height:innerHeight,documentWidth:document.documentElement.scrollWidth,documentHeight:document.documentElement.scrollHeight};
+  const sidebar=document.querySelector('.sidebar');
+  return {footer,header,main,nav,sidebarWidth:sidebar.clientWidth,sidebarScrollWidth:sidebar.scrollWidth,width:innerWidth,height:innerHeight,documentWidth:document.documentElement.scrollWidth,documentHeight:document.documentElement.scrollHeight};
  });
  // Start narrow to reproduce the original stacked module navigation spilling over the form.
  for(const [width,height,lang,theme] of [[430,1000,'en','light'],[360,740,'fa','dark'],[800,900,'fa','dark'],[1440,1000,'en','light']]){
   await page.setViewportSize({width,height});
   if(await page.locator('#languageSelect').inputValue()!==lang){await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption(lang)]);await open();}
+  if(width===800)await open();
   await page.evaluate(theme=>document.documentElement.setAttribute('data-theme',theme),theme);
   const g=await geometry();
   if(width<=760)for(const item of g.nav)assert.ok(item.top>=g.footer.top-1&&item.bottom<=g.footer.bottom+1,'Mobile navigation spills outside its reserved bar: '+JSON.stringify({item,footer:g.footer}));
+  if(width>760)assert.ok(g.sidebarScrollWidth<=g.sidebarWidth+1,'Sidebar labels escape the narrow navigation: '+JSON.stringify(g));
   assert.ok(g.main.top>=g.header.bottom-1,'Content starts underneath the header');
   assert.ok(g.main.bottom<=(width<=760?g.footer.top:g.height)+1,'Scrollable content extends behind navigation');
   assert.ok(g.documentWidth<=width+1&&g.documentHeight<=height+1,'Fiber content escapes the viewport');
@@ -61,7 +64,7 @@ try{
   await details().locator('[data-panel-edit]').click();await visibleCenter(details().locator('[data-panel-name]'));
   await page.screenshot({path:'../docs/test-results/fiber-layout-'+width+'-'+lang+'-'+theme+'.png',fullPage:true});
   await details().locator('[data-panel-cancel]').click();
-  checks.push({width,height,lang,theme,unobscuredEditSavePort:true,boundedViewport:true});
+  checks.push({width,height,lang,theme,unobscuredEditSavePort:true,boundedViewport:true,...(width>760?{sidebarFits:true}:{})});
  }
  // Collapsing the desktop sidebar must keep the same content scroll boundary.
  await page.locator('#sidebarToggle').click();await expect(page.locator('#appView')).toHaveClass(/sidebar-collapsed/);await visibleCenter(details().locator('[data-panel-port="24"]'));
