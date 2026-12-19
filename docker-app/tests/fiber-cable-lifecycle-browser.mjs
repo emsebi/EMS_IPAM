@@ -54,8 +54,10 @@ try{
  await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('fa')]);await open(updated);await page.locator('#fpCopy').click();assert.match(await dialog().innerText(),/شناسه‌های کابل و کورها/);await page.locator('#fpCopyCode').fill('FA-COPY');await page.screenshot({path:'../docs/test-results/fiber-lifecycle-copy-fa.png',fullPage:true});
  await page.evaluate(()=>document.documentElement.setAttribute('data-theme','dark'));await page.setViewportSize({width:430,height:920});assert.ok(await dialog().evaluate(el=>el.scrollWidth<=el.clientWidth+1));await page.screenshot({path:'../docs/test-results/fiber-lifecycle-dark-mobile.png',fullPage:true});await dialog().getByRole('button',{name:'انصراف',exact:true}).click();await page.setViewportSize({width:1440,height:1100});
  // A request from a discarded page cannot put copied data into a different company.
- await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('en')]);await open(updated);
+ // Create the scope fixture before navigation: its core SSE refresh must not
+ // race the copy dialog. The delayed copy response below is the event under test.
  const other=await api('POST','/api/companies',{name:'Lifecycle private company'},201);
+ await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('en')]);await open(updated);
  let release,signal;const ready=new Promise(r=>{signal=r;});await page.route('**/cables/'+source.id+'/copy',async h=>{const response=await h.fetch();release=()=>h.fulfill({response});signal();});
  await page.locator('#fpCopy').click();await page.locator('#fpCopyCode').fill('DELAYED');await page.locator('#fpOperationConfirm').check();await submit().click();await ready;
  await page.evaluate(()=>{document.querySelector('#fpCableOperation').close();document.querySelector('#fpCompany').value='';document.querySelector('#fpCompany').dispatchEvent(new Event('change'));});
