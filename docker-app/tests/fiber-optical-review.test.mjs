@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {previewOpticalConnection} from '../../modules/fiber-planner/public/optical-review.mjs';
+import {panelSocketView} from '../../modules/fiber-planner/public/panel-sockets.mjs';
 
 const end = (id,side='end') => ({cableId:id,code:id,name:id,endSide:side,routeId:'route-'+id,routeRevision:3,stepId:'step-'+id,profile:{total:96,tubes:Array(8).fill(12)}});
 const data = {ends:[end('A'),end('B','start')],panels:[{id:'P',code:'ODF',name:'Rack',adapters:12,duplex:true}],links:[]};
@@ -54,4 +55,24 @@ test('Panel review distinguishes opposite sockets and reserves both for unknown 
  for(const face of ['unknown',undefined]){occupied.links[0].panelFace=face;for(const next of ['front','rear']){input.b.panelFace=next;assert.throws(()=>previewOpticalConnection(occupied,input),/occupied/);}}
  for(const face of [null,'left',false]){input.b.panelFace=face;assert.throws(()=>previewOpticalConnection(data,input),/face/);}
  input.b.panelFace='front';input.a.panelFace='front';assert.throws(()=>previewOpticalConnection(data,input),/endpoint/);
+});
+
+
+test('Panel occupancy counts each selected face and filters without renumbering duplex ports',()=>{
+ const panel={id:'P',adapters:3,duplex:true},link=(port,panelFace,stale=false,panelId='P')=>({panelFace,stale,a:{cableId:'A',endSide:'end',core:port},b:{panelId,port}});
+ const links=[link(3,'rear'),link(3,'front'),link(5,'unknown'),link(4,'front',true),link(1,'front',false,'OTHER')],before=structuredClone(links);
+ assert.deepEqual(panelSocketView(panel,links,'front').counts,{free:3,connected:1,unknown:1,stale:1});
+ assert.deepEqual(panelSocketView(panel,links,'rear').counts,{free:4,connected:1,unknown:1,stale:0});
+ const occupied=panelSocketView(panel,links,'front','occupied');assert.equal(occupied.total,6);assert.deepEqual(occupied.sockets.map(s=>[s.port,s.adapter,s.position]),[[3,2,'upper'],[4,2,'lower'],[5,3,'upper']]);
+ assert.deepEqual(panelSocketView(panel,links,'front','review').sockets.map(s=>s.port),[4,5]);assert.deepEqual(panelSocketView(panel,links,'front','free').sockets.map(s=>s.port),[1,2,6]);assert.deepEqual(links,before);
+});
+test('Unknown and stale reservations never appear free; simplex numbers and empty filters stay exact',()=>{
+ const panel={id:'P',adapters:3,duplex:false},links=[{stale:true,a:{cableId:'A',endSide:'end',core:1},b:{panelId:'P',port:3}}];
+ for(const face of ['front','rear']){const view=panelSocketView(panel,links,face,'review');assert.deepEqual(view.counts,{free:2,connected:0,unknown:0,stale:1});assert.deepEqual(view.sockets.map(s=>[s.port,s.adapter,s.position,s.state]),[[3,3,'single','stale']]);assert.deepEqual(panelSocketView(panel,links,face,'free').sockets.map(s=>s.port),[1,2]);}
+ const empty=panelSocketView(panel,[],'front','occupied');assert.equal(empty.total,3);assert.equal(empty.sockets.length,0);assert.equal(empty.counts.free,3);
+});
+test('Panel views reject unknown viewing faces and unsupported filters instead of merging sides',()=>{
+ const panel={id:'P',adapters:1,duplex:true};
+ for(const face of ['unknown',null,'left'])assert.throws(()=>panelSocketView(panel,[],face),/^Error: face$/);
+ assert.throws(()=>panelSocketView(panel,[],'front','missing'),/^Error: filter$/);
 });

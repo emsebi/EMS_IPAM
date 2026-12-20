@@ -1,11 +1,11 @@
 import {buildLayout,colors} from './engine.mjs';
 import {previewOpticalConnection} from './optical-review.mjs';
-import {socketFaces} from './panel-sockets.mjs';
+import {socketFaces,panelSocketView} from './panel-sockets.mjs';
 const palette=['#1677e8','#ef8518','#239f53','#874c2a','#77838f','#ffffff','#e43838','#161616','#f2d53c','#9256cc','#ee8faf','#4fd6d6'];
 export function opticalUi({E,btn,L,request,pointId,owns,canEdit}){
  const root=E('section',{class:'fp-core-info','data-optical-point':pointId}),body=E('div'),status=E('p',{role:'status'}),base='/api/fiber-planner/optical/'+encodeURIComponent(pointId);
  root.append(E('h4',{text:L('Optical connections','اتصال کورها و پچ پنل')}),btn(L('Open connections','باز کردن اتصالات'),()=>{if(!busy)load();}),status,body);
- let ticket=0,busy=false;const panelViews=new Map();
+ let ticket=0,busy=false;const panelViews=new Map(),panelFilters=new Map();
  const active=()=>root.isConnected&&owns();
  const msg=v=>{if(active())status.textContent=v;};
  const field=(title,el)=>E('label',{class:'field'},E('span',{text:title}),el);
@@ -103,23 +103,30 @@ export function opticalUi({E,btn,L,request,pointId,owns,canEdit}){
      }
      const viewFace=E('select',{'aria-label':L('Panel face ','سمت پنل ')+p.code,'data-panel-view-face':p.id},...['front','rear'].map(value=>E('option',{value,text:faceName(value)})));
      viewFace.value=panelViews.get(p.id)||'front';
-     const adapters=E('div',{class:'fp-cores'});
+     const filter=E('select',{'aria-label':L('Socket filter ','فیلتر سوکت ')+p.code,'data-panel-socket-filter':p.id},...[
+      ['all',L('All sockets','همهٔ سوکت‌ها')],['free',L('Free sockets','سوکت‌های آزاد')],['occupied',L('Occupied sockets','سوکت‌های اشغال‌شده')],['review',L('Needs review','نیازمند بررسی')]
+     ].map(([value,text])=>E('option',{value,text})));filter.value=panelFilters.get(p.id)||'all';
+     const stateNames={free:L('Free','آزاد'),connected:L('Connected','متصل'),unknown:faceName('unknown'),stale:L('Route changed','مسیر تغییر کرده')};
+     const legend=E('div',{class:'fp-socket-legend','data-panel-socket-legend':p.id,'aria-label':L('Socket status counts','تعداد سوکت‌ها به تفکیک وضعیت')}),summary=E('p',{'data-panel-socket-summary':p.id,'aria-live':'polite'}),adapters=E('div',{class:'fp-cores'});
      const renderSockets=()=>{
-      const face=viewFace.value;adapters.replaceChildren();
-      for(let i=1;i<=p.adapters;i++){
-       const adapter=E('div',{class:'fp-panel-adapter',role:'group','aria-label':L('Adapter ','آداپتور ')+i},E('strong',{text:L('Adapter ','آداپتور ')+i}));
-       for(let j=0;j<(p.duplex?2:1);j++){
-        const port=p.duplex?(i-1)*2+j+1:i,connection=connections.get(port+':'+face),position=p.duplex?(j?'lower':'upper'):'single';
-        const state=!connection?L('No recorded termination','اتصال ثبت نشده'):connection.stale?L('Route changed','مسیر تغییر کرده'):L('Recorded termination','اتصال ثبت‌شده');
-        const title=panelLabel({code:p.code,adapter:i,port,position,face});
-        const button=btn(L('Port ','پورت ')+port+' · '+positionName(position)+' · '+faceName(face)+' · '+state+(connection?.panelFace==='unknown'?' · '+faceName('unknown'):''),()=>runTrace({panelId:p.id,port,face},title,button),{class:'fp-core','data-panel-port':port,'data-panel-face':face,'data-socket-occupied':String(!!connection),'aria-pressed':'false','aria-label':L('Trace ','ردیابی ')+title+' · '+state+(connection?.panelFace==='unknown'?' · '+faceName('unknown'):'')});
-        adapter.append(button);
-       }
-       adapters.append(adapter);
+      const face=viewFace.value,view=panelSocketView(p,data.links,face,filter.value);adapters.replaceChildren();
+      legend.replaceChildren(...Object.entries(view.counts).map(([state,count])=>E('span',{'data-socket-state':state,'data-socket-count':state},E('i',{class:'fp-socket-dot','aria-hidden':'true'}),E('span',{text:stateNames[state]+': '+count}))));
+      summary.textContent=faceName(face)+' · '+L('Showing ','نمایش ')+view.sockets.length+L(' of ',' از ')+view.total+L(' sockets',' سوکت');
+      const groups=new Map();
+      for(const socket of view.sockets){
+       const {port,adapter,position,state,connection}=socket;
+       if(!groups.has(adapter))groups.set(adapter,E('div',{class:'fp-panel-adapter',role:'group','aria-label':L('Adapter ','آداپتور ')+adapter},E('strong',{text:L('Adapter ','آداپتور ')+adapter})));
+       const status=stateNames[state]+(state==='stale'&&connection.panelFace==='unknown'?' · '+faceName('unknown'):'');
+       const title=panelLabel({code:p.code,adapter,port,position,face});
+       const button=btn(L('Port ','پورت ')+port+' · '+positionName(position)+' · '+faceName(face)+' · '+status,()=>runTrace({panelId:p.id,port,face},title,button),{class:'fp-core fp-panel-socket','data-panel-port':port,'data-panel-face':face,'data-socket-state':state,'data-socket-occupied':String(!!connection),'aria-pressed':'false','aria-label':L('Trace ','ردیابی ')+title+' · '+status});
+       groups.get(adapter).append(button);
       }
+      adapters.append(...groups.values());
+      if(!view.sockets.length)adapters.append(E('p',{'data-panel-filter-empty':'',text:L('No sockets match this filter. Choose another filter or face.','هیچ سوکتی با این فیلتر مطابقت ندارد؛ فیلتر یا سمت دیگری را انتخاب کنید.')}));
      };
-     viewFace.onchange=()=>{clearTrace();panelViews.set(p.id,viewFace.value);renderSockets();};renderSockets();
-     d.append(field(L('Panel face','سمت پنل'),viewFace),adapters);body.append(d);
+     viewFace.onchange=()=>{clearTrace();panelViews.set(p.id,viewFace.value);renderSockets();};
+     filter.onchange=()=>{clearTrace();panelFilters.set(p.id,filter.value);renderSockets();};renderSockets();
+     d.append(E('div',{class:'fp-socket-controls'},field(L('Panel face','سمت پنل'),viewFace),field(L('Socket filter','فیلتر سوکت'),filter)),legend,summary,adapters);body.append(d);
     }
    }
    body.append(traceOut);

@@ -58,3 +58,8 @@
  #appView:has(> .workspace > #page > .fp-shell) > .sidebar .navbtn > span:not(.module-badge){display:inline}
  #appView:has(> .workspace > #page > .fp-shell) > .sidebar .module-badge{display:none}
 }
+
+.fp-socket-controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.fp-socket-controls .field{flex:1 1 160px;min-width:0}.fp-socket-controls select{width:100%;min-width:0}
+.fp-socket-legend{display:flex;flex-wrap:wrap;gap:8px 14px;margin:10px 0}.fp-socket-legend>span{display:inline-flex;align-items:center;gap:6px}.fp-socket-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--fp-socket-color);border:1px solid currentColor;flex:none}
+.fp-core-info [data-socket-state=free]{--fp-socket-color:#64748b}.fp-core-info [data-socket-state=connected]{--fp-socket-color:#2874cf}.fp-core-info [data-socket-state=unknown]{--fp-socket-color:#a66a08}.fp-core-info [data-socket-state=stale]{--fp-socket-color:#c44249}
+.fp-panel-socket{border-inline-start:5px solid var(--fp-socket-color)}[data-theme=dark] .fp-core-info [data-socket-state=free]{--fp-socket-color:#9baac0}[data-theme=dark] .fp-core-info [data-socket-state=connected]{--fp-socket-color:#68aeff}[data-theme=dark] .fp-core-info [data-socket-state=unknown]{--fp-socket-color:#efbb57}[data-theme=dark] .fp-core-info [data-socket-state=stale]{--fp-socket-color:#ff8c91}
