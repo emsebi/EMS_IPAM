@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {uuid} from '../public/plant.mjs';
 import {buildLayout} from '../public/engine.mjs';
+import {panelFaces,socketFaces} from '../public/panel-sockets.mjs';
 
 // A route is eligible only when it is the one complete physical route for that cable.
 // Partial assignments or multiple routes require a future explicit span model.
@@ -35,10 +36,10 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
  async function readLinks(db,company,point){const r=await db.query(linkSql+(point?' AND l.point_id=$2':'')+' ORDER BY l.id,e.side LIMIT 40001',point?[company,point]:[company]);if(r.rows.length>40000)throw fail('Too many connections to load safely',409);return pack(r.rows);}
  function current(e,all){return !e.cableId||sameEnd(e,all.get(endpointKey(e)));}
  function resolve(e,ends,panels,at){
-  checked(e,['cableId','endSide','routeId','routeRevision','stepId','panelId','first','last']);
+  checked(e,['cableId','endSide','routeId','routeRevision','stepId','panelId','panelFace','first','last']);
   let result,max;
-  if(e.panelId){if(e.cableId||!uuid(e.panelId))throw fail('Choose one endpoint');const p=panels.find(x=>x.id===e.panelId&&x.pointId===at);if(!p)throw fail('Panel not found',404);result={panelId:p.id};max=p.adapters*(p.duplex?2:1);}
-  else{const x=ends.get(endpointKey(e));if(!x||x.pointId!==at)throw fail('Cable end is not at this point or its route is ambiguous',409);if(!sameEnd(e,x))throw fail('Cable route changed. Reload before connecting.',409);
+  if(e.panelId){if(e.cableId||!uuid(e.panelId))throw fail('Choose one endpoint');const p=panels.find(x=>x.id===e.panelId&&x.pointId===at);if(!p)throw fail('Panel not found',404);const face=e.panelFace===undefined?'unknown':e.panelFace;if(!panelFaces.includes(face))throw fail('Choose unknown, front or rear');result={panelId:p.id,panelFace:face};max=p.adapters*(p.duplex?2:1);}
+  else{if(e.panelFace!==undefined)throw fail('Only a panel endpoint has a face');const x=ends.get(endpointKey(e));if(!x||x.pointId!==at)throw fail('Cable end is not at this point or its route is ambiguous',409);if(!sameEnd(e,x))throw fail('Cable route changed. Reload before connecting.',409);
    result={cableId:x.cableId,routeId:x.routeId,routeRevision:x.routeRevision,stepId:x.stepId,endSide:x.endSide};max=x.profile.total;}
   if(!int(e.first,1,max)||!int(e.last,1,max)||Math.abs(e.last-e.first)>=288)throw fail('Invalid core or port range (maximum 288 per operation)');
   const n=Math.abs(e.last-e.first)+1,dir=e.last>=e.first?1:-1;return Array.from({length:n},(_,i)=>({...result,[result.cableId?'core':'port']:e.first+i*dir}));
@@ -88,6 +89,7 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
     }
     const group=randomUUID(),kind=b[0].panelId?'termination':'splice';
     for(let i=0;i<a.length;i++){const id=randomUUID();await db.query('INSERT INTO fiber_planner_optical_links(id,group_id,company_id,point_id,kind) VALUES($1,$2,$3,$4,$5)',[id,group,cid,pointId,kind]);
+     if(kind==='termination'&&b[i].panelFace!=='unknown')await db.query('INSERT INTO fiber_planner_termination_faces(link_id,company_id,face,revision) VALUES($1,$2,$3,1)',[id,cid,b[i].panelFace]);
      for(const [side,e] of [['a',a[i]],['b',b[i]]])await db.query('INSERT INTO fiber_planner_optical_ends(link_id,company_id,side,cable_id,route_id,step_id,route_revision,end_side,core,panel_id,port) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[id,cid,side,e.cableId||null,e.routeId||null,e.stepId||null,e.routeRevision||null,e.endSide||null,e.core||null,e.panelId||null,e.port||null]);}
     return {companyId:cid,payload:{id:group,count:a.length},status:201,operation:'links.create'};
    }
@@ -115,8 +117,9 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
    if(method==='DELETE'&&action==='links'&&uuid(groupId)){const deleted=await db.query('DELETE FROM fiber_planner_optical_links WHERE company_id=$1 AND point_id=$2 AND group_id=$3',[cid,pointId,groupId]);if(!deleted.rowCount)throw fail('Connection group not found',404);return {companyId:cid,payload:{deleted:deleted.rowCount},operation:'links.delete'};}
    if(method==='GET'&&action==='trace'&&!groupId){
     const q=url.searchParams,panelStart=q.has('panelId');
-    const keys=panelStart?['panelId','port']:['cableId','endSide','core'];
+    const keys=panelStart?['panelId','port','face']:['cableId','endSide','core'];
     if([...q.keys()].some(k=>!keys.includes(k)||q.getAll(k).length!==1))throw fail('Choose one trace origin');
+    if(q.has('face')&&!['front','rear'].includes(q.get('face')))throw fail('Choose front or rear for the trace');
     const panel=panelStart&&panels.find(x=>x.id===q.get('panelId')&&x.pointId===pointId);
     if(panelStart&&!panel)throw fail('Panel not found',404);
     const start=panelStart?null:here.find(e=>e.cableId===q.get('cableId')&&e.endSide===q.get('endSide'));
@@ -143,7 +146,9 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
      }return {hops,reason};
     }
     if(panelStart){
-     const link=links.find(l=>[l.a,l.b].some(e=>e.panelId===panel.id&&e.port===n)),origin=panelHop(panel,n,link?.panelFace);
+     const candidates=links.filter(l=>[l.a,l.b].some(e=>e.panelId===panel.id&&e.port===n)&&(!q.has('face')||socketFaces(l.panelFace).includes(q.get('face'))));
+     if(candidates.length>1)throw fail('Both faces have connections. Choose front or rear to trace.',409);
+     const link=candidates[0],origin=panelHop(panel,n,link?.panelFace||q.get('face')||'unknown');
      let path={hops:[],reason:'unconnected'};
      // Do not infer continuity through the adapter or enter a stale cable route.
      if(link){

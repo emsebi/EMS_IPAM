@@ -31,7 +31,7 @@ try{
   await p.locator('button.module-nav-link[data-module-id="fiber-planner"]').click();await p.locator('[data-fp-tab=points]').click();
   await p.locator('#fpPlantCompany option[value="test-co"]').waitFor({state:'attached'});await p.locator('#fpPlantCompany').selectOption('test-co');
   await p.locator('[data-plant-id="'+id+'"]').click();await p.locator('[data-optical-point] > button').click();
-  await p.locator('[data-optical-point] select').first().waitFor();
+  await p.locator('[data-optical-point] select[aria-label="Source cable"],[data-optical-point] select[aria-label="کابل مبدأ"]').waitFor();
  };
  await open();const root=page.locator('[data-optical-point]'),save=root.locator('[data-optical-save]'),check=root.locator('[data-optical-confirm]'),preview=root.locator('[data-optical-preview]');
  const selectRanges=async(first='13',last='24',destFirst='1',destLast='12')=>{
@@ -122,7 +122,7 @@ try{
  page.once('dialog',d=>d.accept());await faceSave.click();await expect(root.locator('> [role=status]')).toContainText('Synthetic face retry');await expect(faceChoice).toHaveValue('rear');await expect(faceSave).toBeEnabled();assert.deepEqual(await api('GET',rackPath),panelSnapshot);await page.unroute(faceUrl);
  page.once('dialog',d=>d.accept());const [faceSaved]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/connections/'+faceLink.id)&&r.request().method()==='PUT'),faceSave.click()]);assert.equal(faceSaved.status(),200);await expect(faceText).toHaveText('Rear');await expect(faceSave).toBeDisabled();
  const afterFace=await api('GET',rackPath),savedFace=afterFace.links.find(l=>l.id===faceLink.id);assert.equal(savedFace.faceRevision,1);assert.deepEqual(savedFace.a,faceLink.a);assert.deepEqual(savedFace.b,faceLink.b);assert.deepEqual(afterFace.links.filter(l=>l.id!==faceLink.id),panelSnapshot.links.filter(l=>l.id!==faceLink.id));
- await panelDetails().locator('summary').click();await panelPort(3).click();await expect(traceOut).toContainText('Rear');await page.screenshot({path:'../docs/test-results/fiber-optical-faces-en.png',fullPage:true});
+ await panelDetails().locator('summary').click();await panelDetails().locator('[data-panel-view-face]').selectOption('rear');await panelPort(3).click();await expect(traceOut).toContainText('Rear');await page.screenshot({path:'../docs/test-results/fiber-optical-faces-en.png',fullPage:true});
  await page.reload();await open(rack.id);await expect(faceChoice).toHaveValue('rear');
  // A concurrent review is never overwritten by the old face revision.
  await api('PUT',rackPath+'/connections/'+faceLink.id,{panelFace:'front',faceRevision:1});await faceChoice.selectOption('unknown');page.once('dialog',d=>d.accept());

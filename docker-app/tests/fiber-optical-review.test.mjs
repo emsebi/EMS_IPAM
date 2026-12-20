@@ -45,3 +45,13 @@ test('Review rejects an occupied cable or panel end including stale recorded lin
  const input={a:spec(data.ends[0],1,2),b:{panelId:'P',first:3,last:4}};assert.throws(()=>previewOpticalConnection(occupied,input),/occupied/);
  occupied.links[0].a.endSide='start';assert.equal(previewOpticalConnection(occupied,request()).rows.length,12);
 });
+
+test('Panel review distinguishes opposite sockets and reserves both for unknown legacy faces',()=>{
+ const occupied=structuredClone(data);occupied.links=[{panelFace:'rear',a:{cableId:'A',endSide:'end',core:20},b:{panelId:'P',port:3}}];
+ const input={a:spec(data.ends[0],1,1),b:{panelId:'P',panelFace:'front',first:3,last:3}};
+ const r=previewOpticalConnection(occupied,input);assert.equal(r.rows[0].b.panelFace,'front');input.b.panelFace='rear';assert.equal(r.payload.b.panelFace,'front');
+ for(const face of ['rear','unknown',undefined]){input.b.panelFace=face;assert.throws(()=>previewOpticalConnection(occupied,input),/occupied/);}
+ for(const face of ['unknown',undefined]){occupied.links[0].panelFace=face;for(const next of ['front','rear']){input.b.panelFace=next;assert.throws(()=>previewOpticalConnection(occupied,input),/occupied/);}}
+ for(const face of [null,'left',false]){input.b.panelFace=face;assert.throws(()=>previewOpticalConnection(data,input),/face/);}
+ input.b.panelFace='front';input.a.panelFace='front';assert.throws(()=>previewOpticalConnection(data,input),/endpoint/);
+});
