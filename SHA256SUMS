@@ -81,7 +81,7 @@ aa4067beb76d6da753eb78b93e9b1bd567234ccc79b7e4f4140d0575508caa5a  docker-app/tes
 d6ffbd0ccd72ce140b7ea3751416ff6074460426a863f7bad35ea1774502ac82  docker-app/tests/fiber-panel-management.test.mjs
 07672f94de46af48d5897eeff0840cbc5a007a79071073145fc097881117de8e  docker-app/tests/fiber-panel-trace.test.mjs
 f831b75247cf2fded0bbf602ce2d57c018953b88de5d0ae222b8ba29ff2dbfc8  docker-app/tests/fiber-planner.test.mjs
-f5619f69adc04a3d3bb970e97e661f1608af6f973148142154f4ca7c4aeba7bd  docker-app/tests/fiber-refresh-browser.mjs
+c71a614f8a960d62c7cb7187429af11215d385ce689f7b40fa957d23e63e421b  docker-app/tests/fiber-refresh-browser.mjs
 52e6dd4b6f2dd060cd553ce6dd3c7213b06688cca503bd42542d1e608399bf35  docker-app/tests/fiber-routes-browser.mjs
 b9bdfb2596a377721dc1e798f1319b6d6b1b63756873b8610380877a13e74c6b  docker-app/tests/fiber-routes.test.mjs
 f64244a0ee4c0ea6da374fa57debf766e6edcc88ad2a87253709b0da3d3a1a25  docker-app/tests/fiber-sections-browser.mjs
