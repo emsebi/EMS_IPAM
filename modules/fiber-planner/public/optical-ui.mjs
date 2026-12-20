@@ -1,6 +1,7 @@
 import {buildLayout,colors} from './engine.mjs';
 import {previewOpticalConnection} from './optical-review.mjs';
 import {socketFaces,panelSocketView} from './panel-sockets.mjs';
+import {patchCordForm} from './patch-cord-ui.mjs';
 const palette=['#1677e8','#ef8518','#239f53','#874c2a','#77838f','#ffffff','#e43838','#161616','#f2d53c','#9256cc','#ee8faf','#4fd6d6'];
 export function opticalUi({E,btn,L,request,pointId,owns,canEdit}){
  const root=E('section',{class:'fp-core-info','data-optical-point':pointId}),body=E('div'),status=E('p',{role:'status'}),base='/api/fiber-planner/optical/'+encodeURIComponent(pointId);
@@ -16,18 +17,19 @@ export function opticalUi({E,btn,L,request,pointId,owns,canEdit}){
   const n=++ticket;msg(L('Loading connections…','در حال دریافت اتصالات…'));
   try{const data=await request(base);if(!active()||n!==ticket)return;body.replaceChildren();msg('');
    const label=e=>e.code+' · '+e.name+' · '+L(e.endSide,e.endSide==='start'?'ابتدا':'انتها');
-   const endLabel=e=>{if(e.panelId){const p=data.panels.find(p=>p.id===e.panelId);return (p?.code||'Panel')+' / '+e.port;}const x=data.ends.find(x=>x.cableId===e.cableId&&x.endSide===e.endSide);return (x?label(x):e.cableId)+' / '+e.core;};
+   const endLabel=e=>{if(e.panelId){const p=data.panels.find(p=>p.id===e.panelId);return (p?.code||'Panel')+' / '+e.port+(e.panelFace?' · '+faceName(e.panelFace):'');}const x=data.ends.find(x=>x.cableId===e.cableId&&x.endSide===e.endSide);return (x?label(x):e.cableId)+' / '+e.core;};
    body.append(E('p',{class:'fp-muted',text:L('Only cable ends on one complete route are connectable here. Mid-span cuts and partial routes are not supported yet.','در این نسخه فقط ابتدا یا انتهای کابل دارای یک مسیر کامل قابل اتصال است؛ برش میانی و قطعات مسیر هنوز پشتیبانی نمی‌شوند.')}));
    const faceName=v=>L({front:'Front',rear:'Rear',unknown:'Face unknown'}[v]||'Face unknown',{front:'جلو',rear:'پشت',unknown:'سمت نامشخص'}[v]||'سمت نامشخص');
    if(data.links.length){
     const editable=canEdit&&data.canEdit;
     const rows=data.links.map(l=>{
-     const description=endLabel(l.a)+' ↔ '+endLabel(l.b);
+     const description=(l.patchCord?l.patchCord.code+' · '+l.patchCord.name+' · ':'')+endLabel(l.a)+' ↔ '+endLabel(l.b);
      const disconnect=editable?btn(L('Disconnect','قطع اتصال'),()=>{
       if(busy||!active())return;
       if(confirm(L('Disconnect only this recorded connection? Other connections in the group will remain.\n','فقط همین اتصال ثبت‌شده قطع شود؟ سایر اتصال‌های گروه حفظ می‌شوند.\n')+description))mutate('/connections/'+l.id,'DELETE');
      },{'data-optical-disconnect':l.id,'aria-label':L('Disconnect ','قطع اتصال ')+description}):null;
      const faceCell=E('td',{},E('span',{'data-termination-face':l.id,text:l.kind==='termination'?faceName(l.panelFace):'—'}));
+     if(l.patchCord){const c=l.patchCord;faceCell.replaceChildren(E('span',{'data-recorded-cord':l.id,text:c.code+' · '+c.name+' · '+c.fiberType+' · '+c.connectorA+' → '+c.connectorB+' · '+(c.lengthM===null?L('Length not recorded','طول ثبت نشده'):c.lengthM+' m')}));}
      if(editable&&l.kind==='termination'){
       const choice=E('select',{'aria-label':L('Termination face ','سمت اتصال ')+description,'data-face-choice':l.id},...['unknown','front','rear'].map(value=>E('option',{value,text:faceName(value)})));choice.value=l.panelFace;
       const saveFace=btn(L('Save face','ثبت سمت'),async()=>{
@@ -62,15 +64,15 @@ export function opticalUi({E,btn,L,request,pointId,owns,canEdit}){
     try{const r=await request(base+'/trace?'+new URLSearchParams(params));if(!active()||ticket!==t)return;msg('');
      traceOut.replaceChildren(E('h5',{text:title}),...r.directions.map((d,i)=>E('div',{},
       E('h5',{text:r.origin?L('Recorded path','مسیر ثبت‌شده'):L('Direction ','جهت ')+(i+1)}),
-      ...d.hops.map(h=>E('p',{'data-trace-kind':h.kind,text:h.kind==='cable'?h.code+' · '+L('Tube ','تیوب ')+h.tube+' '+colorName(h.tubeColor)+' · '+L('Core ','کور ')+h.core+' '+colorName(h.coreColor)+' · '+h.steps.map(s=>s.code).join(' → '):h.kind==='panel'?panelLabel(h):L('Splice ','فیوژن ')+h.fromCore+' → '+h.toCore})),
+      ...d.hops.map(h=>E('p',{'data-trace-kind':h.kind,text:h.kind==='cable'?h.code+' · '+L('Tube ','تیوب ')+h.tube+' '+colorName(h.tubeColor)+' · '+L('Core ','کور ')+h.core+' '+colorName(h.coreColor)+' · '+h.steps.map(s=>s.code).join(' → '):h.kind==='panel'?panelLabel(h):h.kind==='patch-cord'?L('Patch cord ','پچ‌کورد ')+h.code+' · '+h.name+' · '+h.fiberType+' · '+h.fromConnector+' → '+h.toConnector+' · '+(h.lengthM===null?L('Length not recorded','طول ثبت نشده'):h.lengthM+' m'):L('Splice ','فیوژن ')+h.fromCore+' → '+h.toCore})),
       E('p',{'data-trace-reason':d.reason,text:L('End: ','پایان: ')+L(d.reason,{'panel':'پچ پنل','unconnected':'بدون اتصال','route-changed':'مسیر تغییر کرده','route-unavailable':'مسیر نامشخص','panel-unavailable':'پچ پنل نامشخص','loop':'حلقه','limit':'محدودیت'}[d.reason]||d.reason)}))));
     }catch(e){if(active()&&ticket===t)msg(e.message);}
    }
    if(data.panels.length){
-    body.append(E('h5',{text:L('Patch panels','پچ پنل‌ها')}),E('p',{class:'fp-muted',text:L('Choose front or rear, then a port to trace its own termination. An unknown face reserves both sockets until reviewed. Adapter pass-through and patch-cord continuity are not recorded yet.','جلو یا پشت و سپس پورت را برای ردیابی اتصال همان سمت انتخاب کنید. سمت نامشخص تا زمان بررسی، هر دو سوکت را رزرو می‌کند. عبور از آداپتور و پیوستگی پچ‌کورد هنوز ثبت نمی‌شود.')}));
+    body.append(E('h5',{text:L('Patch panels','پچ پنل‌ها')}),E('p',{class:'fp-muted',text:L('Choose front or rear, then a port to trace its recorded attachment. An unknown face reserves both sockets until reviewed. Patch cords connect only their selected sockets; internal adapter pass-through is not recorded yet.','جلو یا پشت و سپس پورت را برای ردیابی اتصال همان سمت انتخاب کنید. سمت نامشخص تا زمان بررسی هر دو سوکت را رزرو می‌کند. پچ‌کورد فقط دو سوکت انتخاب‌شده را وصل می‌کند؛ عبور داخلی آداپتور هنوز ثبت نمی‌شود.')}));
     for(const p of data.panels){
      const d=E('details',{'data-optical-panel':p.id},E('summary',{text:p.code+' · '+p.name+' · '+p.adapters+' '+L('adapters','آداپتور')}));
-     const connections=new Map();for(const l of data.links)for(const e of [l.a,l.b])if(e.panelId===p.id)for(const face of socketFaces(l.panelFace))connections.set(e.port+':'+face,l);
+     const connections=new Map();for(const l of data.links)for(const e of [l.a,l.b])if(e.panelId===p.id)for(const face of socketFaces(e.panelFace??l.panelFace))connections.set(e.port+':'+face,l);
      if(canEdit&&data.canEdit){
       const editor=E('div'),occupied=connections.size>0;
       const removePanel=btn(L('Delete empty panel','حذف پنل خالی'),async()=>{
@@ -116,7 +118,7 @@ export function opticalUi({E,btn,L,request,pointId,owns,canEdit}){
       for(const socket of view.sockets){
        const {port,adapter,position,state,connection}=socket;
        if(!groups.has(adapter))groups.set(adapter,E('div',{class:'fp-panel-adapter',role:'group','aria-label':L('Adapter ','آداپتور ')+adapter},E('strong',{text:L('Adapter ','آداپتور ')+adapter})));
-       const status=stateNames[state]+(state==='stale'&&connection.panelFace==='unknown'?' · '+faceName('unknown'):'');
+       const status=stateNames[state]+(state==='stale'&&socket.panelFace==='unknown'?' · '+faceName('unknown'):'');
        const title=panelLabel({code:p.code,adapter,port,position,face});
        const button=btn(L('Port ','پورت ')+port+' · '+positionName(position)+' · '+faceName(face)+' · '+status,()=>runTrace({panelId:p.id,port,face},title,button),{class:'fp-core fp-panel-socket','data-panel-port':port,'data-panel-face':face,'data-socket-state':state,'data-socket-occupied':String(!!connection),'aria-pressed':'false','aria-label':L('Trace ','ردیابی ')+title+' · '+status});
        groups.get(adapter).append(button);
@@ -130,6 +132,7 @@ export function opticalUi({E,btn,L,request,pointId,owns,canEdit}){
     }
    }
    body.append(traceOut);
+   if(canEdit&&data.canEdit&&data.panels.length)body.append(patchCordForm({E,btn,L,data,active,mutate,isBusy:()=>busy,onChange:clearTrace}));
    if(!data.ends.length){body.append(E('p',{text:L('No eligible optical cable ends at this point. Assign a complete route first.','ابتدا یک مسیر کامل برای کابل ثبت کنید؛ این نقطه هنوز سر کابل قابل اتصال ندارد.')}));return;}
    const source=E('select',{'aria-label':L('Source cable','کابل مبدأ')},...data.ends.map((e,i)=>E('option',{value:String(i),text:label(e)})));
    const from=E('input',{type:'number',min:1,value:1}),to=E('input',{type:'number',min:1,value:1}),tube=E('select',{'aria-label':L('Tube or whole cable','تیوب یا کل کابل')});

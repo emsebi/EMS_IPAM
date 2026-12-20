@@ -29,11 +29,11 @@ test('Additive face migration leaves legacy terminations and their old migration
  const pool=embedded(),temp=await mkdtemp(join(tmpdir(),'fiber-face-upgrade-'));
  try{
   await mkdir(join(temp,'migrations'));
-  for(const name of await readdir(join(moduleDir,'migrations')))if(name.endsWith('.sql')&&!name.startsWith('009-')&&!name.startsWith('011-'))await copyFile(join(moduleDir,'migrations',name),join(temp,'migrations',name));
+  for(const name of await readdir(join(moduleDir,'migrations')))if(name.endsWith('.sql')&&!name.startsWith('009-')&&!name.startsWith('011-')&&!name.startsWith('012-'))await copyFile(join(moduleDir,'migrations',name),join(temp,'migrations',name));
   await migrateDatabase(pool);assert.deepEqual((await migrateModuleSchemas(pool,[{id:'fiber-planner',dir:temp}])).failed,[]);
   const call=handler(pool),f=await fixture(pool,call),before=await snapshot(pool),ledger=(await pool.query('SELECT * FROM schema_migrations ORDER BY module_id,version')).rows;
-  const upgrade=await migrateModuleSchemas(pool,[{id:'fiber-planner',dir:moduleDir}]);assert.deepEqual(upgrade.failed,[]);assert.deepEqual(upgrade.applied,[{moduleId:'fiber-planner',version:'009-termination-faces'},{moduleId:'fiber-planner',version:'011-panel-sockets'}]);
-  assert.deepEqual(await snapshot(pool),before);assert.deepEqual((await pool.query("SELECT * FROM schema_migrations WHERE version NOT IN ('009-termination-faces','011-panel-sockets') ORDER BY module_id,version")).rows,ledger);
+  const upgrade=await migrateModuleSchemas(pool,[{id:'fiber-planner',dir:moduleDir}]);assert.deepEqual(upgrade.failed,[]);assert.deepEqual(upgrade.applied,[{moduleId:'fiber-planner',version:'009-termination-faces'},{moduleId:'fiber-planner',version:'011-panel-sockets'},{moduleId:'fiber-planner',version:'012-patch-cords'}]);
+  assert.deepEqual(await snapshot(pool),before);assert.deepEqual((await pool.query("SELECT * FROM schema_migrations WHERE version NOT IN ('009-termination-faces','011-panel-sockets','012-patch-cords') ORDER BY module_id,version")).rows,ledger);
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM fiber_planner_termination_faces')).rows[0].n,0);
   const old=await call('GET',f.path);assert.equal(old.links.length,2);for(const l of old.links){assert.equal(l.panelFace,'unknown');assert.equal(l.faceRevision,0);}
   assert.deepEqual(await migrateModuleSchemas(pool,[{id:'fiber-planner',dir:moduleDir}]),{applied:[],failed:[]});

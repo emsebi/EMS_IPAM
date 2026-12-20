@@ -36,7 +36,7 @@ export function previewOpticalConnection(data, payload) {
   const a = expand(payload.a), b = expand(payload.b);
   if (a.length !== b.length) reject('cardinality');
   if (payload.a.cableId === payload.b.cableId) reject('same-cable');
-  const occupied = new Set(data.links.flatMap(l => [...endpointKeys(l.a,l.panelFace),...endpointKeys(l.b,l.panelFace)]));
+  const occupied = new Set(data.links.flatMap(l => [...endpointKeys(l.a,l.a.panelFace??l.panelFace),...endpointKeys(l.b,l.b.panelFace??l.panelFace)]));
   if ([...a,...b].some(e => endpointKeys(e).some(key=>occupied.has(key)))) reject('occupied');
   return {payload:structuredClone(payload),rows:a.map((from,i) => ({a:from,b:b[i]}))};
 }

@@ -28,15 +28,15 @@ test('Socket migration preserves old rows/checksums and reserves explicit or unk
  const pool=embedded(),temp=await mkdtemp(join(tmpdir(),'fiber-sockets-upgrade-'));
  try{
   await mkdir(join(temp,'migrations'));
-  for(const name of await readdir(join(moduleDir,'migrations')))if(name.endsWith('.sql')&&!name.startsWith('011-'))await copyFile(join(moduleDir,'migrations',name),join(temp,'migrations',name));
+  for(const name of await readdir(join(moduleDir,'migrations')))if(name.endsWith('.sql')&&!name.startsWith('011-')&&!name.startsWith('012-'))await copyFile(join(moduleDir,'migrations',name),join(temp,'migrations',name));
   await migrateDatabase(pool);assert.deepEqual((await migrateModuleSchemas(pool,[{id:'fiber-planner',dir:temp}])).failed,[]);
   const call=handler(pool),f=await fixture(pool,call);
   await call('POST',f.path+'/links',f.mapping(1,1));await call('POST',f.path+'/links',f.mapping(2,2));await call('POST',f.path+'/links',f.mapping(3,3));
   const links=(await call('GET',f.path)).links,at=n=>links.find(l=>l.b.port===n);
   await call('PUT',f.path+'/connections/'+at(2).id,{panelFace:'front',faceRevision:0});await call('PUT',f.path+'/connections/'+at(3).id,{panelFace:'rear',faceRevision:0});
   const before=await snapshot(pool,false),ledger=(await pool.query('SELECT * FROM schema_migrations ORDER BY module_id,version')).rows;
-  const upgrade=await migrateModuleSchemas(pool,[{id:'fiber-planner',dir:moduleDir}]);assert.deepEqual(upgrade,{failed:[],applied:[{moduleId:'fiber-planner',version:'011-panel-sockets'}]});
-  assert.deepEqual(await snapshot(pool,false),before);assert.deepEqual((await pool.query("SELECT * FROM schema_migrations WHERE version<>'011-panel-sockets' ORDER BY module_id,version")).rows,ledger);
+  const upgrade=await migrateModuleSchemas(pool,[{id:'fiber-planner',dir:moduleDir}]);assert.deepEqual(upgrade,{failed:[],applied:[{moduleId:'fiber-planner',version:'011-panel-sockets'},{moduleId:'fiber-planner',version:'012-patch-cords'}]});
+  assert.deepEqual(await snapshot(pool,false),before);assert.deepEqual((await pool.query("SELECT * FROM schema_migrations WHERE version NOT IN ('011-panel-sockets','012-patch-cords') ORDER BY module_id,version")).rows,ledger);
   assert.deepEqual((await pool.query('SELECT port,face FROM fiber_planner_panel_sockets ORDER BY port,face')).rows,[{port:1,face:'front'},{port:1,face:'rear'},{port:2,face:'front'},{port:3,face:'rear'}]);
   await assert.rejects(call('POST',f.path+'/links',f.mapping(4,1,'front')),{status:409});await assert.rejects(call('POST',f.path+'/links',f.mapping(4,1,'rear')),{status:409});
   await call('POST',f.path+'/links',f.mapping(4,2,'rear'));assert.equal((await call('GET',f.path)).links.length,4);
