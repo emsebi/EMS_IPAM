@@ -2,7 +2,7 @@ import {opticalUi} from './optical-ui.mjs';
 import {pointKinds,pointStatuses,pointInput,routeInput} from './plant.mjs';
 import {createSectionUi} from './sections-ui.mjs';
 const faKinds=['منهول','مفصل','ODC','ODF','رک','ساختمان','نقطهٔ مسیر','تیر','داکت','ذخیرهٔ کابل','انتهای مسیر','اسپلیتر','سایر'];
-export function createPlantUi({state,page,request,E,btn,L,openCables,openMaps,openGeo}){
+export function createPlantUi({state,page,request,E,btn,L,pageRefresh,openCables,openMaps,openGeo}){
  const sections=createSectionUi({E,btn,L,request});
  let root,kind='points',companyId='',canEdit=false,sequence=0,list,detail,status,search,type,add;
  const name=k=>k==='points'?L('Points','نقاط'):L('Routes','مسیرها');
@@ -156,7 +156,7 @@ export function createPlantUi({state,page,request,E,btn,L,openCables,openMaps,op
   company.addEventListener('change',()=>{companyId=company.value;search.value='';type.value='';refresh();});
   try{const data=await request('/api/fiber-planner/companies');if(ticket!==sequence||owner!==root||!active())return false;
    canEdit=data.canEdit;company.replaceChildren(E('option',{value:'',text:L('Choose company','انتخاب شرکت')}),...data.items.map(c=>E('option',{value:c.id,text:c.name})));
-   companyId=data.items.some(c=>c.id===scope)?scope:'';company.value=companyId;return await refresh();
+   companyId=data.items.some(c=>c.id===scope)?scope:'';company.value=companyId;pageRefresh.mount({root,company,scope:()=>companyId,canEdit});return await refresh();
   }catch(e){if(ticket===sequence&&owner===root&&active())message(e.message);return false;}
  }
  return {open,select};

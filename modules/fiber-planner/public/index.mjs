@@ -4,6 +4,7 @@ import {createPlantUi} from './plant-ui.mjs';
 import {createMapsUi} from './maps-ui.mjs';
 import {createGeographicUi} from './geographic-ui.mjs';
 import {cableOperation} from './cable-lifecycle-ui.mjs';
+import {createPageRefresh} from './page-refresh.mjs';
 const HEX=['#1677e8','#ef8518','#239f53','#874c2a','#77838f','#ffffff','#e43838','#161616','#f2d53c','#9256cc','#ee8faf','#4fd6d6'];
 const FA=['آبی','نارنجی','سبز','قهوه‌ای','خاکستری','سفید','قرمز','مشکی','زرد','بنفش','صورتی','فیروزه‌ای'];
 export function createUi({state,page,request}){
@@ -199,11 +200,13 @@ export function createUi({state,page,request}){
   try{const data=await request('/api/fiber-planner/companies');if(ticket!==sequence||!active())return;
    companies=data.items;canEdit=data.canEdit;company.replaceChildren(E('option',{value:'',text:L('Choose company','انتخاب شرکت')}),...companies.map(c=>E('option',{value:c.id,text:c.name})));
    companyId=companies.some(c=>c.id===companyId)?companyId:'';company.value=companyId;add.disabled=addNetwork.disabled=!canEdit||!companyId;
+   pageRefresh.mount({root,company,scope:()=>companyId,canEdit});
    await refresh();
   }catch(e){if(ticket===sequence&&active())msg(e.message);}
  }
- const geo=createGeographicUi({state,page,request,E,btn,L,openMaps:(scope,id,anchor)=>maps.open(scope,id,anchor),openCables:scope=>{companyId=scope;return openPage();},openPlant:async(k,scope,id)=>{if(await plant.open(k,scope))if(id)await plant.select(id);}});
- const maps=createMapsUi({state,page,request,E,btn,L,openGeo:scope=>geo.open(scope),openCables:scope=>{companyId=scope;return openPage();},openPlant:async(k,scope,id)=>{if(await plant.open(k,scope))if(id)await plant.select(id);}});
- const plant=createPlantUi({state,page,request,E,btn,L,openGeo:scope=>geo.open(scope),openMaps:(scope,id)=>maps.open(scope,id),openCables:scope=>{companyId=scope;return openPage();}});
- return {openPage:()=>geo.open(companyId)};
+ const pageRefresh=createPageRefresh({state,page,request,E,btn,L,reopen:()=>geo.open(companyId)});
+ const geo=createGeographicUi({state,page,request,E,btn,L,pageRefresh,openMaps:(scope,id,anchor)=>maps.open(scope,id,anchor),openCables:scope=>{companyId=scope;return openPage();},openPlant:async(k,scope,id)=>{if(await plant.open(k,scope))if(id)await plant.select(id);}});
+ const maps=createMapsUi({state,page,request,E,btn,L,pageRefresh,openGeo:scope=>geo.open(scope),openCables:scope=>{companyId=scope;return openPage();},openPlant:async(k,scope,id)=>{if(await plant.open(k,scope))if(id)await plant.select(id);}});
+ const plant=createPlantUi({state,page,request,E,btn,L,pageRefresh,openGeo:scope=>geo.open(scope),openMaps:(scope,id)=>maps.open(scope,id),openCables:scope=>{companyId=scope;return openPage();}});
+ return {openPage:pageRefresh.open};
 }

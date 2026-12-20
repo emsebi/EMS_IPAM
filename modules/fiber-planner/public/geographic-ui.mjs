@@ -1,7 +1,7 @@
 import {opticalUi} from './optical-ui.mjs';
 import {isNetworkCable} from './cable.mjs';
 import {pointKinds,pointStatuses} from './plant.mjs';
-export function createGeographicUi({state,page,request,E,btn,L,openCables,openMaps,openPlant}){
+export function createGeographicUi({state,page,request,E,btn,L,pageRefresh,openCables,openMaps,openPlant}){
  let root,frame,companyId='',canEdit=false,seq=0,mode='view',selected='',data={points:[],lines:[]},draft=[],busy=false,ready=false,company,status,side,pointInfo,routeInfo,routeCode,routeName,cablePicker,pointPicker,search,showFiber,showNetwork,cableItems=[],onlyCable='';
  const api='/api/fiber-planner/geographic',active=()=>root?.isConnected&&state.currentModuleId==='fiber-planner';
  const path=()=>api+'?'+new URLSearchParams({companyId});
@@ -116,7 +116,7 @@ export function createGeographicUi({state,page,request,E,btn,L,openCables,openMa
   for(const control of [search,showFiber,showNetwork])control.addEventListener('input',()=>send());
   cablePicker.addEventListener('change',()=>{onlyCable='';if(!cablePicker.selectedOptions.length&&mode==='draw')setMode('view');renderDraft();});
   company.onchange=()=>{if(busy){company.value=companyId;return;}if(draft.length&&!window.confirm(L('Discard unsaved route?','مسیر ذخیره‌نشده کنار گذاشته شود؟'))){company.value=companyId;return;}companyId=company.value;draft=[];selected='';onlyCable='';canEdit=false;side.querySelectorAll('[data-geo-write]').forEach(b=>b.disabled=true);cableItems=[];cablePicker.replaceChildren();pointInfo.replaceChildren();data={points:[],lines:[]};setMode('view');refresh(true);};
-  try{const result=await request('/api/fiber-planner/companies');if(!active()||owner!==root)return;company.replaceChildren(E('option',{value:'',text:L('Choose company','انتخاب شرکت')}),...result.items.map(c=>E('option',{value:c.id,text:c.name})));companyId=result.items.some(c=>c.id===scope)?scope:result.items.length===1?result.items[0].id:'';company.value=companyId;await refresh(true);}catch(e){notify(e.message);}
+  try{const result=await request('/api/fiber-planner/companies');if(!active()||owner!==root)return;company.replaceChildren(E('option',{value:'',text:L('Choose company','انتخاب شرکت')}),...result.items.map(c=>E('option',{value:c.id,text:c.name})));companyId=result.items.some(c=>c.id===scope)?scope:result.items.length===1?result.items[0].id:'';company.value=companyId;pageRefresh.mount({root,company,scope:()=>companyId,canEdit:result.canEdit});await refresh(true);}catch(e){notify(e.message);}
  }
  return {open};
 }

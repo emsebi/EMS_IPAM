@@ -3,7 +3,7 @@ import {mapLinksUi} from './map-links-ui.mjs';
 import {cablesOnSegment} from './sections.mjs';
 import {pointKinds} from './plant.mjs';
 import {defaultView,cameraForView,viewForCamera,viewPreference} from './map-view.mjs';
-export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant,openGeo}){
+export function createMapsUi({state,page,request,E,btn,L,pageRefresh,openCables,openPlant,openGeo}){
  let trail=[],root,companyId='',canEdit=false,sequence=0,list,detail,status,search,company,newMap,current,draft=[],dirty=false,saving=false,selected='',pending='',geometryPending=false,cleanup=()=>{};
  const active=()=>root?.isConnected&&state.currentModuleId==='fiber-planner';
  const pointName=k=>L(k,['منهول','مفصل','ODC','ODF','رک','ساختمان','نقطهٔ مسیر','تیر','داکت','ذخیرهٔ کابل','انتهای مسیر','اسپلیتر','سایر'][pointKinds.indexOf(k)]||k);
@@ -265,7 +265,7 @@ export function createMapsUi({state,page,request,E,btn,L,openCables,openPlant,op
    E('form',{class:'fp-toolbar',onSubmit:e=>{e.preventDefault();leave(refresh);}},company,search,E('button',{type:'submit',class:'btn',text:L('Search / refresh','جست‌وجو / بازخوانی')}),newMap),status,E('div',{class:'fp-map-workspace'},list,detail));
   company.addEventListener('change',()=>{const next=company.value;if(!leave(()=>{companyId=next;trail=[];selected='';search.value='';refresh();}))company.value=companyId;});
   try{const data=await request('/api/fiber-planner/companies');if(ticket!==sequence||owner!==root||!active())return;canEdit=data.canEdit;company.replaceChildren(E('option',{value:'',text:L('Choose company','انتخاب شرکت')}),...data.items.map(c=>E('option',{value:c.id,text:c.name})));
-   companyId=data.items.some(c=>c.id===scope)?scope:'';company.value=companyId;if(await refresh())if(selectedMapId){selected=anchorId;await select(selectedMapId);}
+   companyId=data.items.some(c=>c.id===scope)?scope:'';company.value=companyId;pageRefresh.mount({root,company,scope:()=>companyId,canEdit});if(await refresh())if(selectedMapId){selected=anchorId;await select(selectedMapId);}
   }catch(e){if(ticket===sequence&&owner===root&&active())message(e.message);}
  }
  return {open};
