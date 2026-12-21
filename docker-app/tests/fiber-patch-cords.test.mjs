@@ -39,12 +39,12 @@ test('Patch cord review preserves socket identity, metadata and snapshot while e
 test('Patch cord migration preserves existing claims, endpoint identities and prior migration checksums',async()=>{
  const pool=embedded(),dir=await mkdtemp(join(tmpdir(),'fiber-cords-upgrade-'));
  try{
-  await mkdir(join(dir,'migrations'));for(const name of await readdir(join(moduleDir,'migrations')))if(name.endsWith('.sql')&&!name.startsWith('012-'))await copyFile(join(moduleDir,'migrations',name),join(dir,'migrations',name));
+  await mkdir(join(dir,'migrations'));for(const name of await readdir(join(moduleDir,'migrations')))if(name.endsWith('.sql')&&!name.startsWith('012-')&&!name.startsWith('013-'))await copyFile(join(moduleDir,'migrations',name),join(dir,'migrations',name));
   await migrateDatabase(pool);assert.deepEqual((await migrateModuleSchemas(pool,[{id:'fiber-planner',dir}])).failed,[]);
   const call=handler(pool),f=await fixture(pool,call);await call('POST',f.path+'/links',f.termination(1,1));await call('POST',f.path+'/links',f.termination(2,2,'rear'));
   const before=await snapshot(pool,false),ledger=(await pool.query('SELECT * FROM schema_migrations ORDER BY module_id,version')).rows;
-  assert.deepEqual(await migrateModuleSchemas(pool,[{id:'fiber-planner',dir:moduleDir}]),{failed:[],applied:[{moduleId:'fiber-planner',version:'012-patch-cords'}]});
-  assert.deepEqual(await snapshot(pool,false),before);assert.deepEqual((await pool.query("SELECT * FROM schema_migrations WHERE version<>'012-patch-cords' ORDER BY module_id,version")).rows,ledger);
+  assert.deepEqual(await migrateModuleSchemas(pool,[{id:'fiber-planner',dir:moduleDir}]),{failed:[],applied:[{moduleId:'fiber-planner',version:'012-patch-cords'},{moduleId:'fiber-planner',version:'013-adapter-continuity'}]});
+  assert.deepEqual(await snapshot(pool,false),before);assert.deepEqual((await pool.query("SELECT * FROM schema_migrations WHERE version NOT IN ('012-patch-cords','013-adapter-continuity') ORDER BY module_id,version")).rows,ledger);
   assert.deepEqual(await migrateModuleSchemas(pool,[{id:'fiber-planner',dir:moduleDir}]),{failed:[],applied:[]});
  }finally{await pool.end();await rm(dir,{recursive:true,force:true});}
 });

@@ -65,3 +65,5 @@
 .fp-panel-socket{border-inline-start:5px solid var(--fp-socket-color)}[data-theme=dark] .fp-core-info [data-socket-state=free]{--fp-socket-color:#9baac0}[data-theme=dark] .fp-core-info [data-socket-state=connected]{--fp-socket-color:#68aeff}[data-theme=dark] .fp-core-info [data-socket-state=unknown]{--fp-socket-color:#efbb57}[data-theme=dark] .fp-core-info [data-socket-state=stale]{--fp-socket-color:#ff8c91}
 
 .fp-cord-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px}.fp-cord-fields fieldset{min-width:0;border:1px solid var(--line);border-radius:8px;padding:10px}.fp-cord-fields input,.fp-cord-fields select{width:100%;min-width:0;box-sizing:border-box}[data-cord-preview]{overflow-wrap:anywhere;border-inline-start:3px solid var(--accent);padding-inline-start:8px}
+
+.fp-shell .fp-adapter-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px}.fp-shell .fp-adapter-fields select{width:100%;min-width:0}

@@ -40,7 +40,7 @@ jobs:
       - name: Cable migration, persistence, scopes and conflicts on PostgreSQL 16
         env:
           FIBER_TEST_DATABASE_URL: postgres://fiber_test:fiber_fixture_password@127.0.0.1:5432/fiber_test
-        run: node --test --test-concurrency=1 tests/fiber-cables.test.mjs tests/fiber-routes.test.mjs tests/fiber-maps.test.mjs tests/fiber-map-links.test.mjs tests/fiber-geographic.test.mjs tests/fiber-optical-review.test.mjs tests/fiber-optical-disconnect.test.mjs tests/fiber-panel-trace.test.mjs tests/fiber-termination-faces.test.mjs tests/fiber-panel-management.test.mjs tests/fiber-panel-sockets.test.mjs tests/fiber-patch-cords.test.mjs tests/fiber-map-view.test.mjs tests/fiber-geometry.test.mjs tests/fiber-sections.test.mjs tests/fiber-cable-lifecycle.test.mjs tests/fiber-planner.test.mjs
+        run: node --test --test-concurrency=1 tests/fiber-cables.test.mjs tests/fiber-routes.test.mjs tests/fiber-maps.test.mjs tests/fiber-map-links.test.mjs tests/fiber-geographic.test.mjs tests/fiber-optical-review.test.mjs tests/fiber-optical-disconnect.test.mjs tests/fiber-panel-trace.test.mjs tests/fiber-termination-faces.test.mjs tests/fiber-panel-management.test.mjs tests/fiber-panel-sockets.test.mjs tests/fiber-patch-cords.test.mjs tests/fiber-adapter-continuity.test.mjs tests/fiber-map-view.test.mjs tests/fiber-geometry.test.mjs tests/fiber-sections.test.mjs tests/fiber-cable-lifecycle.test.mjs tests/fiber-planner.test.mjs
       - run: npx playwright install chromium
       - name: Reviewed optical connections and panel mapping UI acceptance
         run: node tests/fiber-optical-browser.mjs
@@ -48,6 +48,8 @@ jobs:
         run: node tests/fiber-panel-sockets-browser.mjs
       - name: Reviewed patch cord creation and tracing UI acceptance
         run: node tests/fiber-patch-cords-browser.mjs
+      - name: Recorded adapter continuity and cable through cord UI acceptance
+        run: node tests/fiber-adapter-continuity-browser.mjs
       - name: Fiber viewport and navigation UI acceptance
         run: node tests/fiber-layout-browser.mjs
       - name: Live refresh draft ownership and access revocation UI acceptance
@@ -91,6 +93,8 @@ jobs:
             docs/test-results/fiber-sockets-browser-result.json
             docs/test-results/fiber-cords-*.png
             docs/test-results/fiber-cords-browser-result.json
+            docs/test-results/fiber-adapters-*.png
+            docs/test-results/fiber-adapters-browser-result.json
             docs/test-results/fiber-layout-*.png
             docs/test-results/fiber-layout-browser-result.json
             docs/test-results/fiber-refresh-*.png

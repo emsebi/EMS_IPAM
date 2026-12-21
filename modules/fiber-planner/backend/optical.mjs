@@ -3,6 +3,7 @@ import {uuid} from '../public/plant.mjs';
 import {buildLayout} from '../public/engine.mjs';
 import {panelFaces,socketFaces} from '../public/panel-sockets.mjs';
 import {previewPatchCord} from '../public/patch-cord.mjs';
+import {opticalWalker,panelHop} from './optical-trace.mjs';
 
 // A route is eligible only when it is the one complete physical route for that cable.
 // Partial assignments or multiple routes require a future explicit span model.
@@ -24,7 +25,6 @@ const linkSql=`SELECT l.id::text,l.group_id::text AS "groupId",l.point_id::text 
  LEFT JOIN fiber_planner_termination_faces f ON f.link_id=l.id AND f.company_id=l.company_id
  WHERE l.company_id=$1`;
 function endpointKey(e){return JSON.stringify([e.cableId,e.endSide]);}
-function coreKey(e){return JSON.stringify([e.cableId,e.endSide,e.core]);}
 function sameEnd(a,b){return !!b&&a.routeId===b.routeId&&a.routeRevision===b.routeRevision&&a.stepId===b.stepId;}
 function pack(rows){const links=new Map();for(const r of rows){let l=links.get(r.id);if(!l){l={id:r.id,groupId:r.groupId,pointId:r.pointId,kind:r.kind,panelFace:r.panelFace,faceRevision:r.faceRevision};links.set(r.id,l);}l[r.side]={cableId:r.cableId,routeId:r.routeId,routeRevision:r.routeRevision,stepId:r.stepId,endSide:r.endSide,core:r.core,panelId:r.panelId,port:r.port};}return [...links.values()];}
 export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
@@ -41,6 +41,10 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
   return links;
  }
  async function readLinks(db,company,point){const r=await db.query(linkSql+(point?' AND l.point_id=$2':'')+' ORDER BY l.id,e.side LIMIT 40001',point?[company,point]:[company]);if(r.rows.length>40000)throw fail('Too many connections to load safely',409);return withCords(db,company,pack(r.rows));}
+ async function readAdapters(db,company,point){
+  const rows=(await db.query(`SELECT a.panel_id::text AS "panelId",a.port,a.connected,a.revision FROM fiber_planner_adapter_continuity a JOIN fiber_planner_panels p ON p.id=a.panel_id AND p.company_id=a.company_id WHERE a.company_id=$1`+(point?' AND p.point_id=$2':'')+' ORDER BY a.panel_id,a.port LIMIT 20001',point?[company,point]:[company])).rows;
+  if(rows.length>20000)throw fail('Too many adapter records to load safely',409);return rows;
+ }
  function current(e,all){return !e.cableId||sameEnd(e,all.get(endpointKey(e)));}
  function resolve(e,ends,panels,at){
   checked(e,['cableId','endSide','routeId','routeRevision','stepId','panelId','panelFace','first','last']);
@@ -52,7 +56,7 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
   const n=Math.abs(e.last-e.first)+1,dir=e.last>=e.first?1:-1;return Array.from({length:n},(_,i)=>({...result,[result.cableId?'core':'port']:e.first+i*dir}));
  }
  return async(req,res,url,user,args)=>{
-  const match=url.pathname.match(/^\/api\/fiber-planner\/optical\/([^/]+)(?:\/(panels|links|connections|patch-cords|trace)(?:\/([^/]+))?)?$/);
+  const match=url.pathname.match(/^\/api\/fiber-planner\/optical\/([^/]+)(?:\/(panels|links|connections|patch-cords|adapters|trace)(?:\/([^/]+))?)?$/);
   if(!match||!uuid(match[1]))throw fail('Point not found',404);
   const [,pointId,action,groupId]=match,method=req.method,body=['POST','PUT'].includes(method)?await readBody(req):null;
   const result=await txn(async db=>{
@@ -63,6 +67,21 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
    const allRows=await readEnds(db,cid),all=new Map(allRows.map(e=>[endpointKey(e),e])),here=allRows.filter(e=>e.pointId===pointId);
    const panels=(await db.query(panelSql+(action==='trace'?'':' AND point_id=$2')+' ORDER BY code,id',action==='trace'?[cid]:[cid,pointId])).rows;
    if(method==='GET'&&!action)return {companyId:cid,payload:{ends:here,panels,canEdit:user.role==='admin',links:(await readLinks(db,cid,pointId)).map(l=>({...l,stale:!current(l.a,all)||!current(l.b,all)}))}};
+   if(method==='GET'&&action==='adapters'&&!groupId)return {companyId:cid,payload:{adapters:await readAdapters(db,cid,pointId)}};
+   if(method==='PUT'&&action==='adapters'&&uuid(groupId)){
+    checked(body,['port','connected','revision','panelRevision']);
+    const panel=(await db.query(panelSql+' AND point_id=$2 AND id=$3 FOR SHARE',[cid,pointId,groupId])).rows[0];
+    if(!panel)throw fail('Panel not found',404);
+    if(!int(body.port,1,panel.adapters*(panel.duplex?2:1))||typeof body.connected!=='boolean'||!int(body.revision,0,2147483646)||!int(body.panelRevision,1,2147483647))throw fail('Choose a numbered panel position, continuity and reviewed revisions');
+    if(panel.revision!==body.panelRevision)throw fail('Panel changed. Reload connections and review again.',409);
+    const before=(await db.query('SELECT connected,revision FROM fiber_planner_adapter_continuity WHERE panel_id=$1 AND port=$2 FOR UPDATE',[panel.id,body.port])).rows[0]||{connected:null,revision:0};
+    if(before.revision!==body.revision)throw fail('Adapter continuity changed. Reload connections and review again.',409);
+    if(before.connected===body.connected)throw fail('Adapter continuity is unchanged');
+    const revision=before.revision+1;
+    await db.query(`INSERT INTO fiber_planner_adapter_continuity(panel_id,company_id,port,connected,revision) VALUES($1,$2,$3,$4,$5)
+      ON CONFLICT(panel_id,port) DO UPDATE SET connected=EXCLUDED.connected,revision=EXCLUDED.revision`,[panel.id,cid,body.port,body.connected,revision]);
+    return {companyId:cid,payload:{panelId:panel.id,port:body.port,connected:body.connected,revision},operation:'adapter.continuity',auditDetails:{panelId:panel.id,port:body.port,before,after:{connected:body.connected,revision}}};
+   }
    if(method==='POST'&&action==='panels'&&!groupId){checked(body,['code','name','adapters','duplex']);const code=text(body.code,64),name=text(body.name,120);if(!code||!name||!int(body.adapters,1,288)||typeof body.duplex!=='boolean')throw fail('Invalid panel details');const id=randomUUID();await db.query('INSERT INTO fiber_planner_panels(id,company_id,point_id,code,name,adapters,duplex) VALUES($1,$2,$3,$4,$5,$6,$7)',[id,cid,pointId,code,name,body.adapters,body.duplex]);return {companyId:cid,payload:{id},status:201,operation:'panel.create'};}
    if(['PUT','DELETE'].includes(method)&&action==='panels'&&uuid(groupId)){
     const panel=(await db.query(panelSql+' AND point_id=$2 AND id=$3 FOR UPDATE',[cid,pointId,groupId])).rows[0];
@@ -82,6 +101,10 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
     // Never delete attached ends, even when their route evidence is stale.
     // The FK also rejects a concurrent attachment committed after our snapshot.
     if((await db.query('SELECT 1 FROM fiber_planner_optical_ends WHERE panel_id=$1 LIMIT 1',[panel.id])).rows.length)throw fail('Panel has recorded connections. Review and disconnect them before deleting the panel.',409);
+    if((await db.query('SELECT 1 FROM fiber_planner_adapter_continuity WHERE panel_id=$1 AND connected LIMIT 1',[panel.id])).rows.length)throw fail('Panel has recorded internal continuity. Review and disconnect it before deleting the panel.',409);
+    // Only reviewed disconnected rows may be removed; the restrictive FK also
+    // protects a connection created after this transaction's snapshot.
+    await db.query('DELETE FROM fiber_planner_adapter_continuity WHERE panel_id=$1 AND NOT connected',[panel.id]);
     const deleted=await db.query('DELETE FROM fiber_planner_panels WHERE id=$1 AND company_id=$2 AND revision=$3',[panel.id,cid,revision]);
     if(deleted.rowCount!==1)throw fail('Panel changed. Reload connections before deleting.',409);
     return {companyId:cid,payload:{id:panel.id,deleted:1},operation:'panel.delete',auditDetails:{panel}};
@@ -139,55 +162,34 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
    if(method==='DELETE'&&action==='links'&&uuid(groupId)){const deleted=await db.query('DELETE FROM fiber_planner_optical_links WHERE company_id=$1 AND point_id=$2 AND group_id=$3',[cid,pointId,groupId]);if(!deleted.rowCount)throw fail('Connection group not found',404);return {companyId:cid,payload:{deleted:deleted.rowCount},operation:'links.delete'};}
    if(method==='GET'&&action==='trace'&&!groupId){
     const q=url.searchParams,panelStart=q.has('panelId');
-    const keys=panelStart?['panelId','port','face']:['cableId','endSide','core'];
+    const keys=panelStart?['panelId','port','face','direction']:['cableId','endSide','core'];
     if([...q.keys()].some(k=>!keys.includes(k)||q.getAll(k).length!==1))throw fail('Choose one trace origin');
     if(q.has('face')&&!['front','rear'].includes(q.get('face')))throw fail('Choose front or rear for the trace');
+    const direction=q.get('direction')||'external';
+    if(q.has('direction')&&!['external','internal'].includes(q.get('direction')))throw fail('Choose external attachment or internal adapter');
+    if(direction==='internal'&&!q.has('face'))throw fail('Choose front or rear for internal tracing');
     const panel=panelStart&&panels.find(x=>x.id===q.get('panelId')&&x.pointId===pointId);
     if(panelStart&&!panel)throw fail('Panel not found',404);
     const start=panelStart?null:here.find(e=>e.cableId===q.get('cableId')&&e.endSide===q.get('endSide'));
     const n=Number(q.get(panelStart?'port':'core'));
     if(!int(n,1,panelStart?panel.adapters*(panel.duplex?2:1):start?.profile.total))throw fail('Choose a valid cable core or panel port');
-    const links=await readLinks(db,cid),byCore=new Map();for(const l of links)for(const e of [l.a,l.b])if(e.cableId)byCore.set(coreKey(e),l);
-    const panelById=new Map(panels.map(p=>[p.id,p]));
-    const panelHop=(p,port,face='unknown')=>({kind:'panel',face,panelId:p.id,pointId:p.pointId,code:p.code,name:p.name,port,adapter:p.duplex?Math.ceil(port/2):port,position:p.duplex?(port%2?'upper':'lower'):'single'});
-    async function walk(initial,followLocal){
-     let e={...initial};const visited=new Set(),hops=[];let reason='unconnected';
-     for(let i=0;i<200;i++){
-      const key=coreKey(e);if(visited.has(key)){reason='loop';break;}visited.add(key);
-      if(!followLocal){
-       const end=all.get(endpointKey(e)),other=end&&all.get(endpointKey({...e,endSide:e.endSide==='start'?'end':'start'}));if(!end||!other){reason='route-unavailable';break;}
-       const t=buildLayout({cableId:end.cableId,...end.profile}).find(t=>t.cores.some(c=>c.number===e.core)),c=t?.cores.find(c=>c.number===e.core);
-       const steps=(await db.query('SELECT s.point_id::text AS "pointId",p.code,p.name FROM fiber_planner_route_steps s JOIN fiber_planner_points p ON p.id=s.point_id WHERE s.route_id=$1 ORDER BY s.position',[end.routeId])).rows;if(e.endSide==='end')steps.reverse();
-       hops.push({kind:'cable',cableId:end.cableId,code:end.code,name:end.name,routeId:end.routeId,core:e.core,tube:t?.number,tubeColor:t?.color,coreColor:c?.color,steps});e={...other,core:e.core};
-       const oppositeKey=coreKey(e);if(visited.has(oppositeKey)){reason='loop';break;}visited.add(oppositeKey);
-      }
-      const l=byCore.get(coreKey(e));if(!l){reason='unconnected';break;}if(!current(l.a,all)||!current(l.b,all)){reason='route-changed';break;}
-      const other=coreKey(l.a)===coreKey(e)?l.b:l.a;
-      if(other.panelId){const p=panelById.get(other.panelId);if(!p){reason='panel-unavailable';break;}hops.push(panelHop(p,other.port,l.panelFace));reason='panel';break;}
-      hops.push({kind:'splice',pointId:l.pointId,fromCore:e.core,toCore:other.core});e=other;followLocal=false;reason='limit';
-     }return {hops,reason};
-    }
+    const links=await readLinks(db,cid);
+    const walk=opticalWalker({ends:all,panels,links,adapters:await readAdapters(db,cid),current:e=>current(e,all),cableHop:async(end,core)=>{
+     const t=buildLayout({cableId:end.cableId,...end.profile}).find(t=>t.cores.some(c=>c.number===core)),c=t?.cores.find(c=>c.number===core);
+     const steps=(await db.query('SELECT s.point_id::text AS "pointId",p.code,p.name FROM fiber_planner_route_steps s JOIN fiber_planner_points p ON p.id=s.point_id WHERE s.route_id=$1 ORDER BY s.position',[end.routeId])).rows;if(end.endSide==='end')steps.reverse();
+     return {kind:'cable',cableId:end.cableId,code:end.code,name:end.name,routeId:end.routeId,core,tube:t?.number,tubeColor:t?.color,coreColor:c?.color,steps};
+    }});
     if(panelStart){
      const matches=(e,l)=>e.panelId===panel.id&&e.port===n&&(!q.has('face')||socketFaces(e.panelFace??l.panelFace).includes(q.get('face')));
      const candidates=links.filter(l=>[l.a,l.b].some(e=>matches(e,l)));
      if(candidates.length>1)throw fail('Both faces have connections. Choose front or rear to trace.',409);
      const link=candidates[0],local=link&&[link.a,link.b].find(e=>matches(e,link));
      if(link?.kind==='patch-cord'&&!q.has('face')&&[link.a,link.b].every(e=>e.panelId===panel.id&&e.port===n))throw fail('Both faces have connections. Choose front or rear to trace.',409);
-     const origin=panelHop(panel,n,local?.panelFace||link?.panelFace||q.get('face')||'unknown');
-     let path={hops:[],reason:'unconnected'};
-     // Follow only the recorded external attachment; no adapter pass-through.
-     if(link){
-      if(link.kind==='patch-cord'){
-       const other=local===link.a?link.b:link.a,p=panelById.get(other.panelId),forward=local===link.a;
-       if(!p)path.reason='panel-unavailable';
-       else path={hops:[{kind:'patch-cord',...link.patchCord,fromConnector:forward?link.patchCord.connectorA:link.patchCord.connectorB,toConnector:forward?link.patchCord.connectorB:link.patchCord.connectorA},panelHop(p,other.port,other.panelFace)],reason:'panel'};
-      }
-      else if(!current(link.a,all)||!current(link.b,all))path.reason='route-changed';
-      else path=await walk(link.a.cableId?link.a:link.b,false);
-     }
-     return {companyId:cid,payload:{origin,directions:[{...path,hops:[origin,...path.hops]}]}};
+     const origin=panelHop(panel,n,direction==='internal'?q.get('face'):local?.panelFace||link?.panelFace||q.get('face')||'unknown');
+     const path=await walk({panelId:panel.id,port:n,face:origin.face},direction,[origin]);
+     return {companyId:cid,payload:{origin,direction,directions:[path]}};
     }
-    return {companyId:cid,payload:{directions:[await walk({...start,core:n},false),await walk({...start,core:n},true)]}};
+    return {companyId:cid,payload:{directions:[await walk({...start,core:n},'cable'),await walk({...start,core:n},'external')]}};
    }
    throw fail('Optical operation not found',404);
   });

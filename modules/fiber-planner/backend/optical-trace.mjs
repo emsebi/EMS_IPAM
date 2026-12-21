@@ -1,0 +1,56 @@
+import {socketFaces} from '../public/panel-sockets.mjs';
+
+const cableKey=e=>JSON.stringify([e.cableId,e.endSide,e.core]);
+const endKey=e=>JSON.stringify([e.cableId,e.endSide]);
+const socketKey=e=>JSON.stringify([e.panelId,e.port,e.face]);
+export const panelHop=(p,port,face='unknown')=>({kind:'panel',face,panelId:p.id,pointId:p.pointId,code:p.code,name:p.name,port,adapter:p.duplex?Math.ceil(port/2):port,position:p.duplex?(port%2?'upper':'lower'):'single'});
+
+// Every step follows an explicit external attachment, complete cable, or
+// recorded adapter edge. Co-location and neighbouring duplex positions never join.
+export function opticalWalker({ends,panels,links,adapters,current,cableHop}){
+ const byCore=new Map(),bySocket=new Map(),byPanel=new Map(panels.map(p=>[p.id,p]));
+ const continuity=new Map(adapters.map(a=>[JSON.stringify([a.panelId,a.port]),a]));
+ for(const link of links)for(const e of [link.a,link.b]){
+  if(e.cableId)byCore.set(cableKey(e),link);
+  else for(const face of socketFaces(e.panelFace??link.panelFace))bySocket.set(socketKey({...e,face}),link);
+ }
+ const panelLink=e=>e.face==='unknown'?bySocket.get(socketKey({...e,face:'front'}))||bySocket.get(socketKey({...e,face:'rear'})):bySocket.get(socketKey(e));
+ return async(initial,edge,initialHops=[])=>{
+  let e={...initial};const visited=new Set(),hops=[...initialHops];
+  const stop=reason=>({hops,reason});
+  for(let i=0;i<200;i++){
+   const key=e.cableId?'c'+cableKey(e):'p'+socketKey(e);
+   if(visited.has(key))return stop('loop');visited.add(key);
+   if(e.cableId&&edge==='cable'){
+    const from=ends.get(endKey(e)),to=ends.get(endKey({...e,endSide:e.endSide==='start'?'end':'start'}));
+    if(!from||!to)return stop('route-unavailable');
+    hops.push(await cableHop(from,e.core));e={...to,core:e.core};edge='external';continue;
+   }
+   if(e.panelId&&edge==='internal'){
+    if(!['front','rear'].includes(e.face))return stop('panel');
+    const a=continuity.get(JSON.stringify([e.panelId,e.port]));if(!a)return stop('panel');
+    if(!a.connected)return stop('adapter-disconnected');
+    const p=byPanel.get(e.panelId);if(!p)return stop('panel-unavailable');
+    const toFace=e.face==='front'?'rear':'front';
+    hops.push({...panelHop(p,e.port,e.face),kind:'adapter',fromFace:e.face,toFace,revision:a.revision});
+    e={panelId:e.panelId,port:e.port,face:toFace};hops.push(panelHop(p,e.port,toFace));edge='external';continue;
+   }
+   const link=e.cableId?byCore.get(cableKey(e)):panelLink(e);if(!link)return stop('unconnected');
+   if(!current(link.a)||!current(link.b))return stop('route-changed');
+   const local=e.cableId?([link.a,link.b].find(x=>x.cableId&&cableKey(x)===cableKey(e))):([link.a,link.b].find(x=>x.panelId===e.panelId&&x.port===e.port&&(e.face==='unknown'||socketFaces(x.panelFace??link.panelFace).includes(e.face))));
+   if(!local)return stop('unconnected');
+   // A legacy unknown face cannot be used to cross an adapter from its other side.
+   if(e.panelId&&e.face!=='unknown'&&(local.panelFace??link.panelFace)==='unknown')return stop('face-unknown');
+   const other=local===link.a?link.b:link.a;
+   if(link.kind==='patch-cord'){
+    const forward=local===link.a;
+    hops.push({kind:'patch-cord',...link.patchCord,fromConnector:forward?link.patchCord.connectorA:link.patchCord.connectorB,toConnector:forward?link.patchCord.connectorB:link.patchCord.connectorA});
+   }else if(e.cableId&&other.cableId)hops.push({kind:'splice',pointId:link.pointId,fromCore:e.core,toCore:other.core});
+   if(other.panelId){
+    const p=byPanel.get(other.panelId);if(!p)return stop('panel-unavailable');
+    e={panelId:other.panelId,port:other.port,face:other.panelFace??link.panelFace};hops.push(panelHop(p,e.port,e.face));edge='internal';
+   }else{e={...other};edge='cable';}
+  }
+  return stop('limit');
+ };
+}
