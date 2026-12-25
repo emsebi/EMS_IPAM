@@ -98,7 +98,7 @@ try{
  // Read-only panel ports start the reverse trace from an exact duplex position.
  const panelDetails=()=>root.locator('[data-optical-panel="'+rackPanel.id+'"]');
  const panelPort=n=>panelDetails().locator('[data-panel-port="'+n+'"]'),traceOut=root.locator('[data-optical-trace]');
- await panelDetails().locator('summary').click();await expect(panelPort(3)).toContainText('upper');await expect(panelPort(4)).toContainText('lower');
+ await panelDetails().locator(':scope > summary').click();await expect(panelPort(3)).toContainText('upper');await expect(panelPort(4)).toContainText('lower');
  let panelSnapshot=await api('GET',rackPath);
  await panelPort(3).click();await expect(traceOut.locator('[data-trace-kind]')).toHaveCount(4);await expect(traceOut).toContainText('Core 13');await expect(traceOut.locator('[data-trace-reason]')).toHaveAttribute('data-trace-reason','unconnected');await expect(panelPort(3)).toHaveAttribute('aria-pressed','true');
  await page.screenshot({path:'../docs/test-results/fiber-optical-panel-trace-en.png',fullPage:true});
@@ -112,7 +112,7 @@ try{
  await page.route(traceUrl,async r=>{if(new URL(r.request().url()).searchParams.get('port')==='3'){releaseTrace=()=>r.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Obsolete panel failure'})});traceReadyResolve();}else await r.continue();});
  await panelPort(3).click();await traceReady;await panelPort(4).click();await expect(traceOut).toContainText('Core 14');await releaseTrace();await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));await expect(root.locator('> [role=status]')).toHaveText('');await expect(traceOut).toContainText('Core 14');await expect(panelPort(4)).toHaveAttribute('aria-pressed','true');await page.unroute(traceUrl);
  // Reload derives the same path from saved records; tracing never writes anything.
- await page.reload();await open(rack.id);await panelDetails().locator('summary').click();await panelPort(3).click();await expect(traceOut).toContainText('Core 13');assert.deepEqual(await api('GET',rackPath),panelSnapshot);
+ await page.reload();await open(rack.id);await panelDetails().locator(':scope > summary').click();await panelPort(3).click();await expect(traceOut).toContainText('Core 13');assert.deepEqual(await api('GET',rackPath),panelSnapshot);
  // Recording an explicit front/rear face preserves every endpoint and adjacent port.
  const faceLink=panelSnapshot.links.find(l=>l.b.port===3),faceChoice=root.locator('[data-face-choice="'+faceLink.id+'"]'),faceSave=root.locator('[data-face-save="'+faceLink.id+'"]'),faceText=root.locator('[data-termination-face="'+faceLink.id+'"]');
  await expect(faceChoice).toHaveValue('unknown');await expect(faceSave).toBeDisabled();await faceChoice.selectOption('rear');
@@ -122,7 +122,7 @@ try{
  page.once('dialog',d=>d.accept());await faceSave.click();await expect(root.locator('> [role=status]')).toContainText('Synthetic face retry');await expect(faceChoice).toHaveValue('rear');await expect(faceSave).toBeEnabled();assert.deepEqual(await api('GET',rackPath),panelSnapshot);await page.unroute(faceUrl);
  page.once('dialog',d=>d.accept());const [faceSaved]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/connections/'+faceLink.id)&&r.request().method()==='PUT'),faceSave.click()]);assert.equal(faceSaved.status(),200);await expect(faceText).toHaveText('Rear');await expect(faceSave).toBeDisabled();
  const afterFace=await api('GET',rackPath),savedFace=afterFace.links.find(l=>l.id===faceLink.id);assert.equal(savedFace.faceRevision,1);assert.deepEqual(savedFace.a,faceLink.a);assert.deepEqual(savedFace.b,faceLink.b);assert.deepEqual(afterFace.links.filter(l=>l.id!==faceLink.id),panelSnapshot.links.filter(l=>l.id!==faceLink.id));
- await panelDetails().locator('summary').click();await panelDetails().locator('[data-panel-view-face]').selectOption('rear');await panelPort(3).click();await expect(traceOut).toContainText('Rear');await page.screenshot({path:'../docs/test-results/fiber-optical-faces-en.png',fullPage:true});
+ await panelDetails().locator(':scope > summary').click();await panelDetails().locator('[data-panel-view-face]').selectOption('rear');await panelPort(3).click();await expect(traceOut).toContainText('Rear');await page.screenshot({path:'../docs/test-results/fiber-optical-faces-en.png',fullPage:true});
  await page.reload();await open(rack.id);await expect(faceChoice).toHaveValue('rear');
  // A concurrent review is never overwritten by the old face revision.
  await api('PUT',rackPath+'/connections/'+faceLink.id,{panelFace:'front',faceRevision:1});await faceChoice.selectOption('unknown');page.once('dialog',d=>d.accept());
@@ -136,7 +136,7 @@ try{
  await root.getByRole('button',{name:'پیش‌نمایش ردیف‌ها',exact:true}).click();await expect(preview.locator('tbody tr')).toHaveCount(2);await check.focus();await page.keyboard.press('Space');await expect(save).toBeEnabled();
  const panelConnection=(await api('GET',rackPath)).links.find(l=>l.b.port===3);page.once('dialog',async d=>{assert.match(d.message(),/فقط همین اتصال ثبت‌شده/);await d.dismiss();});await root.locator('[data-optical-disconnect="'+panelConnection.id+'"]').click();assert.equal((await api('GET',rackPath)).links.length,12);await expect(save).toBeEnabled();
  await page.screenshot({path:'../docs/test-results/fiber-optical-review-fa.png',fullPage:true});
- await panelDetails().locator('summary').click();await panelPort(4).focus();await page.keyboard.press('Enter');await expect(traceOut).toContainText('کور 14');await expect(traceOut).toContainText('پورت 4');await expect(save).toBeEnabled();
+ await panelDetails().locator(':scope > summary').click();await panelPort(4).focus();await page.keyboard.press('Enter');await expect(traceOut).toContainText('کور 14');await expect(traceOut).toContainText('پورت 4');await expect(save).toBeEnabled();
  await page.screenshot({path:'../docs/test-results/fiber-optical-panel-trace-fa.png',fullPage:true});
  await expect(faceText).toHaveText('جلو');await panelPort(3).focus();await page.keyboard.press('Enter');await expect(traceOut).toContainText('جلو');await expect(traceOut).toContainText('کور 13');await page.screenshot({path:'../docs/test-results/fiber-optical-faces-fa.png',fullPage:true});await page.setViewportSize({width:430,height:1000});await page.evaluate(()=>document.documentElement.setAttribute('data-theme','dark'));
  await page.screenshot({path:'../docs/test-results/fiber-optical-review-mobile.png',fullPage:true});

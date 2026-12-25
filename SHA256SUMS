@@ -77,7 +77,7 @@ aa4067beb76d6da753eb78b93e9b1bd567234ccc79b7e4f4140d0575508caa5a  docker-app/tes
 2ad08bc11faa0ca71edcc8739d8c6ad82cbbed2cb2da86d4c49f2957f0ba0fb4  docker-app/tests/fiber-map-view.test.mjs
 54442715839275733aea8851e997411207e371234a3cc94af912166e8cc858df  docker-app/tests/fiber-maps-browser.mjs
 2cd92f4136910382c1286270112cb36f501823e0f332207d41966dada98b065c  docker-app/tests/fiber-maps.test.mjs
-2deb0cc83107351d754403118c0c731588baad28fce22d41ccfd26a4f71ec85e  docker-app/tests/fiber-optical-browser.mjs
+05e948a8e271d0ed219d8b4f2f6ab0e3c98ace6044f456be2e29b3eb2e4f1622  docker-app/tests/fiber-optical-browser.mjs
 8277fef5ea67c9e164d0340a765626d40a90b7e68a966f85b85263b373a461fc  docker-app/tests/fiber-optical-disconnect.test.mjs
 0ac36bbf403c07b0e74f3590a5fdd8eb0565a3fe1c97773f886b89542ab1f7eb  docker-app/tests/fiber-optical-review.test.mjs
 d6ffbd0ccd72ce140b7ea3751416ff6074460426a863f7bad35ea1774502ac82  docker-app/tests/fiber-panel-management.test.mjs
