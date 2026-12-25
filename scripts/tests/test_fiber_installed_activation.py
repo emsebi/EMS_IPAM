@@ -376,6 +376,58 @@ class ConfigurationIdentityTests(unittest.TestCase):
 
 
 class AdditiveUpgradeTests(unittest.TestCase):
+    def function_dump(self, signature, body=b'RETURN NEW;', schema=b'public'):
+        return (b'-- Name: '+signature+b'; Type: FUNCTION; Schema: '+schema+b'; Owner: fixture\n'
+                b'--\n\nCREATE FUNCTION '+schema+b'.'+signature+b' RETURNS trigger\n'
+                b'LANGUAGE plpgsql AS $$ BEGIN '+body+b' END $$;\n\n--\n')
+
+    def test_function_projection_excludes_only_exact_new_public_signatures(self):
+        baseline=b'-- Name: cables; Type: TABLE; Schema: public; Owner: fixture\nCREATE TABLE cables(id int);\n'
+        for signature in sorted(m.ADDED_FUNCTIONS):
+            raw=baseline+self.function_dump(signature)
+            existing,added,names=m.split_added_functions(raw)
+            self.assertEqual(existing,baseline);self.assertEqual(names,{signature})
+            self.assertIn(b'CREATE FUNCTION',added)
+        for raw in (self.function_dump(b'fiber_planner_refresh_panel_sockets(text)'),
+                    self.function_dump(b'fiber_planner_sync_panel_sockets()',schema=b'other'),
+                    self.function_dump(b'existing_function()')):
+            self.assertEqual(m.split_added_functions(raw),(raw,b'',set()))
+
+    def test_added_function_changes_are_preserved_for_rollback_identity(self):
+        signature=b'fiber_planner_sync_panel_sockets()'
+        before=m.split_added_functions(self.function_dump(signature))[1]
+        after=m.split_added_functions(self.function_dump(signature,b'RETURN OLD;'))[1]
+        self.assertNotEqual(m.schema_fingerprint(before,True),m.schema_fingerprint(after,True))
+        with self.assertRaisesRegex(RuntimeError,'Duplicate'):
+            m.split_added_functions(before+before)
+
+    def test_preexisting_additive_functions_stop_before_any_backup_or_mutation(self):
+        a=m.AdditiveActivation('123')
+        raw=self.function_dump(b'fiber_planner_sync_panel_sockets()')
+        with patch.object(a,'additions_absent',return_value=True),patch.object(m,'schema_dump',return_value=raw),patch.object(m.Activation,'prepare') as prepare:
+            with self.assertRaisesRegex(RuntimeError,'functions already exist'):a.prepare()
+            prepare.assert_not_called()
+
+    def test_added_schema_requires_both_functions_and_detects_body_change(self):
+        a=m.AdditiveActivation('123')
+        raw=b''.join(self.function_dump(s) for s in sorted(m.ADDED_FUNCTIONS))
+        with patch.object(m,'command',return_value=b'table schema'),patch.object(m,'schema_dump',return_value=raw):
+            before=a.added_schema('clone')
+        with patch.object(m,'command',return_value=b'table schema'),patch.object(m,'schema_dump',return_value=raw.replace(b'RETURN NEW',b'RETURN OLD')):
+            self.assertNotEqual(a.added_schema('clone'),before)
+        with patch.object(m,'command',return_value=b'table schema'),patch.object(m,'schema_dump',return_value=b''):
+            with self.assertRaisesRegex(RuntimeError,'Incomplete'):a.added_schema('clone')
+
+    def test_exact_candidate_module_and_all_new_migration_bytes(self):
+        import os
+        directory=os.environ.get('FIBER_CANDIDATE_DIR')
+        if not directory:self.skipTest('Exact candidate directory supplied by activation workflow')
+        candidate=Path(directory)
+        self.assertEqual(m.module_tree(candidate),m.ADDITIVE_TREE)
+        for version,checksum in m.ADDED_MIGRATIONS.items():
+            self.assertEqual(hashlib.sha256((candidate/'migrations'/(version+'.sql')).read_bytes()).hexdigest(),checksum)
+        self.assertEqual(set(m.ADDED_MIGRATIONS),{'006-map-links','007-geographic-points','008-optical-terminations','009-termination-faces','010-panel-revisions','011-panel-sockets','012-patch-cords','013-adapter-continuity'})
+
     def baseline(self):
         return {'tables': {'companies': {'count': 1, 'sha': 'company'}, 'fiber_planner_cables': {'count': 2, 'sha': 'cables'}, 'radius_fixture': {'count': 1, 'sha': 'frozen'}},
                 'ledger': [{'module_id': 'core', 'version': '001', 'checksum': 'core'}, {'module_id': m.MODULE, 'version': '006-network-cable-types', 'checksum': 'copper'}], 'pendingExisting': []}

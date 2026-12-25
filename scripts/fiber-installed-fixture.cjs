@@ -27,9 +27,20 @@ async function createFixture(api,companyId,background,mode='links',state={points
   const g=await make('/optical/'+b.id+'/links',{a:end(splice,cables[0],'end',13,24),b:end(splice,cables[1],'start',1,12)});assert.equal(g.count,12);
   const panel=await make('/optical/'+c.id+'/panels',{code:tag+'-ODF',name:'Acceptance panel',adapters:12,duplex:true});
   const terminal=await api('GET',prefix+'/optical/'+c.id);
-  const t=await make('/optical/'+c.id+'/links',{a:end(terminal,cables[1],'end',1,12),b:{panelId:panel.id,first:3,last:14}});assert.equal(t.count,12);
+  const t=await make('/optical/'+c.id+'/links',{a:end(terminal,cables[1],'end',1,12),b:{panelId:panel.id,first:3,last:14,panelFace:'rear'}});assert.equal(t.count,12);
   const trace=await api('GET',prefix+'/optical/'+a.id+'/trace?'+new URLSearchParams({cableId:cables[0].id,endSide:'start',core:'13'}));
   const path=trace.directions.find(d=>d.reason==='panel');assert.ok(path,'Stored trace reaches panel');assert.deepEqual(path.hops.filter(h=>h.kind==='cable').map(h=>h.core),[13,1]);assert.equal(path.hops.at(-1).port,3);assert.equal(path.hops.at(-1).adapter,2);
+  // Populate every new relation in the disposable restored database, then
+  // retain these exact records through restart and rollback to the old module.
+  const second=await make('/optical/'+c.id+'/panels',{code:tag+'-ODF2',name:'Acceptance destination',adapters:12,duplex:true});
+  const savedPanels=(await api('GET',prefix+'/optical/'+c.id)).panels;
+  assert.equal(savedPanels.find(p=>p.id===panel.id).revision,1);assert.equal(savedPanels.find(p=>p.id===second.id).revision,1);
+  await api('PUT',prefix+'/optical/'+c.id+'/panels/'+second.id,{code:tag+'-ODF2',name:'Reviewed destination',revision:1});
+  await make('/optical/'+c.id+'/patch-cords',{code:tag+'-PC',name:'Acceptance patch cord',fiberType:'SM',lengthM:2,connectorA:'SC/UPC',connectorB:'SC/UPC',a:{panelId:panel.id,port:3,panelFace:'front',panelRevision:1},b:{panelId:second.id,port:5,panelFace:'front',panelRevision:2}});
+  for(const [item,port,revision] of [[panel,3,1],[second,5,2]])await api('PUT',prefix+'/optical/'+c.id+'/adapters/'+item.id,{port,connected:true,revision:0,panelRevision:revision});
+  const connected=(await api('GET',prefix+'/optical/'+a.id+'/trace?'+new URLSearchParams({cableId:cables[0].id,endSide:'start',core:'13'}))).directions[0];
+  assert.equal(connected.reason,'unconnected');assert.equal(connected.hops.filter(h=>h.kind==='patch-cord').length,1);assert.equal(connected.hops.filter(h=>h.kind==='adapter').length,2);assert.equal(connected.hops.at(-1).panelId,second.id);assert.equal(connected.hops.at(-1).port,5);
+  const reload=await api('GET',prefix+'/optical/'+c.id+'/adapters');assert.equal(reload.adapters.filter(x=>x.connected).length,2);
   state.opticalChecked=true;
  }
  return state;

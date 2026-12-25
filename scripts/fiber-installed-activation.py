@@ -603,16 +603,41 @@ REHEARSAL_FIXTURE_JS = r"""
 
 # Exact reviewed additive release. Rollback keeps these tables and all new rows;
 # old Fiber ignores them. No live database restore or DROP is permitted.
-ADDITIVE_SOURCE = '06d0666ebe7590d50d504805e543924a3fd18610'
+ADDITIVE_SOURCE = '031ce689b2af1c4f5d7e45a0df45adae1fa24ada'
 PREVIOUS_TREE = '681e7dfa5d968f242afa426a4cd263de09c9e1ff717ce42d2fb3d46143e22044'
-ADDITIVE_TREE = 'deafe3324dd10e0eaede59eaeb51cfe916be0a978a2b34aace6d113937e5ccc0'
+ADDITIVE_TREE = '62bf44da27b1fa7d864c8287eb1c3e7638313831a604c7e8cebbf12c062a36d8'
 ADDED_TABLES = frozenset(('fiber_planner_map_links', 'fiber_planner_geo_points',
-                          'fiber_planner_panels', 'fiber_planner_optical_links', 'fiber_planner_optical_ends'))
+                          'fiber_planner_panels', 'fiber_planner_optical_links', 'fiber_planner_optical_ends',
+                          'fiber_planner_termination_faces', 'fiber_planner_panel_sockets',
+                          'fiber_planner_patch_cords', 'fiber_planner_adapter_continuity'))
 ADDED_MIGRATIONS = {
  '006-map-links': '6674f42833ed2291447622e97287c4e257c17e59445613e9be6a84d2af171751',
  '007-geographic-points': 'ae80c7bd3b06c9e3a724a51c78923a392c5d511ed09547062d0d151abd78407e',
  '008-optical-terminations': '90ef82103391b3683d139ce4b64845d0d7bc33d39a52218e0853a60acc84a1a8',
+ '009-termination-faces': 'ed91f589daecabc81bfc9927f3446ba7918cff3140ca8913105438fc807e9b75',
+ '010-panel-revisions': 'b82672b2f787a4250d42aeadf5e41f32614c82d36f2e68add4c02b2dbbdcf9a0',
+ '011-panel-sockets': '854bcbe13e65ae93d301de3f42daa43e2c31f4e10c40017dd0b02593a993a733',
+ '012-patch-cords': 'da4e95654a367927df54c855636217a7f911bb9d78335d59f96b7b4abf8ffa6e',
+ '013-adapter-continuity': 'c64d45bd5c174c57b869be10df7cb533b29a22dcaa8890479af67aa82d68d1da',
 }
+
+# These two functions belong entirely to the new socket tables. Retain every
+# other function and every pre-existing table in the strict baseline fingerprint.
+ADDED_FUNCTIONS = frozenset((b'fiber_planner_refresh_panel_sockets(uuid)',
+                            b'fiber_planner_sync_panel_sockets()'))
+
+
+def split_added_functions(raw):
+    existing, added, names = [], [], set()
+    for block in re.split(rb'(?m)(?=^-- Name: )', raw):
+        header = re.match(rb'-- Name: ([^;]+); Type: FUNCTION; Schema: public; Owner: [^\n]*\n', block)
+        if header and header[1] in ADDED_FUNCTIONS:
+            require(header[1] not in names, 'Duplicate additive function in schema dump')
+            names.add(header[1])
+            added.append(block)
+        else:
+            existing.append(block)
+    return b''.join(existing), b''.join(added), names
 
 
 def added_ledger(snapshot):
@@ -644,9 +669,10 @@ class AdditiveActivation(Activation):
 
     def schema_dump(self, db):
         # Exact new tables only; every pre-existing Fiber and other schema stays checked.
-        return command('docker', 'exec', db, 'sh', '-c',
+        raw = command('docker', 'exec', db, 'sh', '-c',
                        'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --schema-only --no-owner --no-acl ' +
                        ' '.join('--exclude-table=public.'+t for t in sorted(ADDED_TABLES)))
+        return split_added_functions(raw)[0]
 
     def schema(self, db, portable=False):
         return schema_fingerprint(self.schema_dump(db), portable)
@@ -655,7 +681,11 @@ class AdditiveActivation(Activation):
         raw = command('docker', 'exec', db, 'sh', '-c',
                       'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" --schema-only --no-owner --no-acl ' +
                       ' '.join('--table=public.'+t for t in sorted(ADDED_TABLES)))
-        return schema_fingerprint(raw, True)
+        full = schema_dump(db, include_fiber=True)
+        _, functions, names = split_added_functions(full)
+        require(names == ADDED_FUNCTIONS, 'Incomplete additive Fiber functions')
+        return digest({'tables': schema_fingerprint(raw, True),
+                       'functions': schema_fingerprint(functions, True)})
 
     def additions_absent(self, app):
         raw = self.full_snapshot(app)
@@ -671,11 +701,13 @@ class AdditiveActivation(Activation):
                     'checks': self.state['checks'], 'additive_migration_upgrade': True,
                     'reused_verified_preparation': True, 'live_mutation': False}
         require(self.additions_absent(APP), 'Additive release is already present or partially applied; inspect before proceeding')
+        require(not split_added_functions(schema_dump(DB, include_fiber=True))[2],
+                'Additive Fiber functions already exist; inspect before proceeding')
         return super().prepare()
 
     def review_upgrade(self, previous, candidate):
         require(module_tree(previous) == PREVIOUS_TREE, 'Installed Fiber is not the reviewed 0.5.3 baseline')
-        require(module_tree(candidate) == ADDITIVE_TREE, 'Candidate is not the reviewed 0.8.0 source')
+        require(module_tree(candidate) == ADDITIVE_TREE, 'Candidate is not the reviewed 0.12.0 source')
         before, after = module_inventory(previous), module_inventory(candidate)
         require(before.keys() <= after.keys(), 'Additive upgrade cannot remove existing module files')
         require(all(before[p][:2] == after[p][:2] for p in before), 'Existing module permissions changed')
@@ -692,7 +724,7 @@ class AdditiveActivation(Activation):
         helper = (CODE / 'scripts/fiber-installed-fixture.cjs').read_text()
         fixture = node(app, helper + REHEARSAL_FIXTURE_JS)
         require(fixture.get('ok') is True, 'Isolated Fiber fixture failed at '+str(fixture.get('stage')))
-        self.state['checks'].append('saved-map-links-geographic-positions-splices-panels-and-trace')
+        self.state['checks'].append('saved-map-links-geographic-positions-splices-panel-faces-sockets-cords-adapters-and-trace')
 
     def rehearsal_snapshot(self, app):
         return self.full_snapshot(app)

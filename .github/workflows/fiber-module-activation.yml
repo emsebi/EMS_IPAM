@@ -12,17 +12,40 @@ on:
       - docker-app/tests/fiber-installed-browser.mjs
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: ems-ipam-lab-deploy
   cancel-in-progress: false
 jobs:
+  reviewed-ci:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Require completed successful CI for the exact module source
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY_CI'
+          import json, os, urllib.request
+          source='031ce689b2af1c4f5d7e45a0df45adae1fa24ada'
+          runs={51861419219:'EMS-IPAM CI',51861419242:'EMS-IPAM Fiber Planner Acceptance'}
+          for run_id,name in runs.items():
+              request=urllib.request.Request('https://api.github.com/repos/emsebi/EMS_IPAM/actions/runs/'+str(run_id),headers={'Authorization':'Bearer '+os.environ['GH_READ_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(request,timeout=30) as response:
+                  run=json.load(response)
+              assert run['head_sha']==source and run['name']==name and run['event']=='pull_request'
+              assert run['status']=='completed' and run['conclusion']=='success'
+              assert run['head_repository']['full_name']=='emsebi/EMS_IPAM'
+              print('PASS exact-source CI',run_id,source)
+          PY_CI
   fiber-activation:
+    needs: reviewed-ci
     runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
     timeout-minutes: 15
     env:
       FIBER_ACTION: prepare-additive
-      FIBER_SOURCE_SHA: 06d0666ebe7590d50d504805e543924a3fd18610
-      FIBER_PREPARATION: '49879822773'
+      FIBER_SOURCE_SHA: 031ce689b2af1c4f5d7e45a0df45adae1fa24ada
+      FIBER_PREPARATION: ${{ github.run_id }}
     steps:
       - name: Fetch exact reviewed source into a private temporary checkout
         shell: bash
@@ -37,7 +60,7 @@ jobs:
           test "$(git -C "$checkout" rev-parse FETCH_HEAD)" = "$FIBER_SOURCE_SHA"
           rm -rf "$checkout/modules/fiber-planner"
           git -C "$checkout" archive "$FIBER_SOURCE_SHA" modules/fiber-planner | tar -x -C "$checkout"
-          test "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$checkout/modules/fiber-planner/module.json")" = "0.8.0-lab.15"
+          test "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$checkout/modules/fiber-planner/module.json")" = "0.12.0-lab.26"
           echo "FIBER_CHECKOUT=$checkout" >> "$GITHUB_ENV"
           echo "PLAYWRIGHT_BROWSERS_PATH=$checkout/.playwright" >> "$GITHUB_ENV"
           evidence=$(mktemp -d "$RUNNER_TEMP/fiber-evidence.XXXXXX")
@@ -48,7 +71,7 @@ jobs:
           node-version: '22'
       - name: Test operation guards
         run: |
-          python3 -m unittest discover -s "$FIBER_CHECKOUT/scripts/tests" -p test_fiber_installed_activation.py
+          FIBER_CANDIDATE_DIR="$FIBER_CHECKOUT/modules/fiber-planner" python3 -m unittest discover -s "$FIBER_CHECKOUT/scripts/tests" -p test_fiber_installed_activation.py
       - name: Prepare disposable browser tooling before any live activation
         if: env.FIBER_ACTION == 'apply-additive'
         run: |
