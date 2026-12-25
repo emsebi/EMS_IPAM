@@ -156,7 +156,7 @@ export function createPlantUi({state,page,request,E,btn,L,pageRefresh,openCables
   company.addEventListener('change',()=>{companyId=company.value;search.value='';type.value='';refresh();});
   try{const data=await request('/api/fiber-planner/companies');if(ticket!==sequence||owner!==root||!active())return false;
    canEdit=data.canEdit;company.replaceChildren(E('option',{value:'',text:L('Choose company','انتخاب شرکت')}),...data.items.map(c=>E('option',{value:c.id,text:c.name})));
-   companyId=data.items.some(c=>c.id===scope)?scope:'';company.value=companyId;pageRefresh.mount({root,company,scope:()=>companyId,canEdit});return await refresh();
+   companyId=data.items.some(c=>c.id===scope)?scope:data.items.length===1?data.items[0].id:'';company.value=companyId;pageRefresh.mount({root,company,scope:()=>companyId,canEdit});return await refresh();
   }catch(e){if(ticket===sequence&&owner===root&&active())message(e.message);return false;}
  }
  return {open,select};

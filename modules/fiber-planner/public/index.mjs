@@ -199,7 +199,7 @@ export function createUi({state,page,request}){
   company.addEventListener('change',()=>{companyId=company.value;search.value='';add.disabled=addNetwork.disabled=!canEdit||!companyId;refresh();});
   try{const data=await request('/api/fiber-planner/companies');if(ticket!==sequence||!active())return;
    companies=data.items;canEdit=data.canEdit;company.replaceChildren(E('option',{value:'',text:L('Choose company','انتخاب شرکت')}),...companies.map(c=>E('option',{value:c.id,text:c.name})));
-   companyId=companies.some(c=>c.id===companyId)?companyId:'';company.value=companyId;add.disabled=addNetwork.disabled=!canEdit||!companyId;
+   companyId=companies.some(c=>c.id===companyId)?companyId:companies.length===1?companies[0].id:'';company.value=companyId;add.disabled=addNetwork.disabled=!canEdit||!companyId;
    pageRefresh.mount({root,company,scope:()=>companyId,canEdit});
    await refresh();
   }catch(e){if(ticket===sequence&&active())msg(e.message);}

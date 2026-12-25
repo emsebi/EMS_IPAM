@@ -40,7 +40,25 @@ jobs:
       - name: Cable migration, persistence, scopes and conflicts on PostgreSQL 16
         env:
           FIBER_TEST_DATABASE_URL: postgres://fiber_test:fiber_fixture_password@127.0.0.1:5432/fiber_test
-        run: node --test --test-concurrency=1 tests/fiber-cables.test.mjs tests/fiber-routes.test.mjs tests/fiber-maps.test.mjs tests/fiber-map-links.test.mjs tests/fiber-geographic.test.mjs tests/fiber-optical-review.test.mjs tests/fiber-optical-disconnect.test.mjs tests/fiber-panel-trace.test.mjs tests/fiber-termination-faces.test.mjs tests/fiber-panel-management.test.mjs tests/fiber-panel-sockets.test.mjs tests/fiber-patch-cords.test.mjs tests/fiber-adapter-continuity.test.mjs tests/fiber-map-view.test.mjs tests/fiber-geometry.test.mjs tests/fiber-sections.test.mjs tests/fiber-cable-lifecycle.test.mjs tests/fiber-planner.test.mjs
+        run: |
+          # Each file owns an isolated database; fixture names and admin counts
+          # must never depend on files executed before it. Keep real PG concurrency within each file.
+          set -euo pipefail
+          for test_file in tests/fiber-*.test.mjs; do
+            db_name="fiber_${test_file##*/}"
+            db_name="${db_name%.test.mjs}"
+            db_name="${db_name//-/_}"
+            DB_NAME="$db_name" node --input-type=module -e '
+              import pg from "pg";
+              const name = process.env.DB_NAME;
+              if (!/^fiber_[a-z0-9_]+$/.test(name) || name.length > 63) throw new Error("Invalid database name");
+              const client = new pg.Client({connectionString: process.env.FIBER_TEST_DATABASE_URL});
+              await client.connect();
+              try { await client.query("CREATE DATABASE " + name); }
+              finally { await client.end(); }
+            '
+            FIBER_TEST_DATABASE_URL="${FIBER_TEST_DATABASE_URL%/*}/$db_name" node --test --test-concurrency=1 "$test_file"
+          done
       - run: npx playwright install chromium
       - name: Reviewed optical connections and panel mapping UI acceptance
         run: node tests/fiber-optical-browser.mjs
