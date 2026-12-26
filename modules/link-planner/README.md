@@ -1,5 +1,12 @@
 # Link Planner — MVP 0.1.0-lab.1
 
+
+## 0.2.4-lab.4 — Save the submitted plan without losing newer work
+
+While a scenario POST is pending, Save is disabled and repeated handler calls cannot create a second copy, including after leaving and reopening the planner. Editing, loading another plan or changing selection revokes the old save's right to change the current selection/name. The server-committed snapshot stays available in the list; a bilingual message distinguishes it from later unsaved edits. Draft names also survive module re-entry. Older list responses cannot hide the newly saved record. A failed/unconfirmed write releases the button and asks the user to check stored scenarios before an explicit retry; there is no automatic retry.
+
+This guards one open planner instance, not independent browser tabs or a reload during an uncertain network outcome. Save still creates a new named snapshot; it does not overwrite existing scenarios. Backend, schema, RF calculations and delete semantics are unchanged. Browser tests delay real disposable-server POST/GET responses in both languages and verify exact persisted inputs, one record per save, draft/new-load/re-entry preservation, failure/retry and unchanged pre-existing scenarios. CI/installation/user acceptance are separate in #89. No VM deployment is part of this change; installed Fiber 031ce68 remains untouched awaiting user feedback.
+
 ## 0.2.4-lab.3 — Scenario loads preserve newer work
 
 A scenario response belongs to its explicit Load action, selected scenario and rendered planner. A later Load, form/name/model/reference edit, map pick, terrain request, save/delete action or re-entry invalidates it. Selecting away and back does not revive an old request. Obsolete success, error and completion handlers cannot replace the current plan or clear a newer loading state.

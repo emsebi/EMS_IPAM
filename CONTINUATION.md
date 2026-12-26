@@ -1,3 +1,13 @@
+# Link Planner save snapshot ownership — 2026-12-26
+
+Continue #99 from fe69556, with main 5c341bc and the existing green gates retained. Fix duplicate POSTs while saving and delayed save responses selecting an obsolete snapshot after edits, scenario loading or module re-entry. Version 0.2.4-lab.4 retains the in-flight lock across renders, preserves draft names and reports whether the submitted version or current plan was saved. Accept the committed record directly and reject older list responses; no automatic retry of an uncertain write. Single-instance protection only; no cross-tab idempotency or delete behavior change.
+
+Targeted model/API/report tests: 14 passed locally. Browser regression uses real disposable PostgreSQL saves with controlled HTTP delivery in Persian/English, checks exact stored snapshots, new edits/loads/re-entry, stale lists, failure/retry and unchanged existing scenarios. Local Chromium launcher exists but its binary /usr/lib/chromium/chromium is missing; use the existing hosted browser CI, no repeated download attempt. Exact published SHA and CI evidence belong in #99/#66/#89.
+
+No backend/schema/permissions/RF math, Fiber, Radio or RADIUS change. No VM/device/network contact, deployment or new real RADIUS test. User instruction 2026-12-26 supersedes old Fiber installer/patch plans: Fiber 0.12.0-lab.26 /031ce68 was installed by successful run51893741519; leave it unchanged pending feedback. This Link Planner fix is a separate uninstalled candidate. The remaining #89 items stay open; no stable/DONE claim.
+
+---
+
 # Link Planner scenario load ownership — 2026-12-10
 
 Continue #99 from 08b7150 (CI 47332510531 and planner browser 47332510510 green), retaining main 5c341bc and merged #97/e672469. Latest #93/966b9c3 has green CI 48575930294; do not redo its Space lookup/port evidence or rerun unchanged green CI. #100/1fbc40d and #102/8e131b0 retain green evidence; #100/#12 report mergeable=false and Radio #12 needs separate visual acceptance. All #89 rows remain active; #66 Link Planner and Radio stay separate.
