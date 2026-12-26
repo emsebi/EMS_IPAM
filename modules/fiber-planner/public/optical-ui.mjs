@@ -1,12 +1,14 @@
+import {openVisualConnections} from './visual-connections-ui.mjs';
 import {buildLayout,colors} from './engine.mjs';
 import {previewOpticalConnection} from './optical-review.mjs';
 import {socketFaces,panelSocketView} from './panel-sockets.mjs';
 import {patchCordForm} from './patch-cord-ui.mjs';
 import {adapterContinuityForm} from './adapter-ui.mjs';
 const palette=['#1677e8','#ef8518','#239f53','#874c2a','#77838f','#ffffff','#e43838','#161616','#f2d53c','#9256cc','#ee8faf','#4fd6d6'];
-export function opticalUi({E,btn,L,request,pointId,owns,canEdit}){
+export function opticalUi({E,btn,L,request,pointId,pointLabel,owns,canEdit}){
  const root=E('section',{class:'fp-core-info','data-optical-point':pointId}),body=E('div'),status=E('p',{role:'status'}),base='/api/fiber-planner/optical/'+encodeURIComponent(pointId);
  root.append(E('h4',{text:L('Optical connections','اتصال کورها و پچ پنل')}),btn(L('Open connections','باز کردن اتصالات'),()=>{if(!busy)load();}),status,body);
+ root.append(E('div',{class:'fp-toolbar'},btn(L('Visual core and port connections','اتصال تصویری کور و پورت'),()=>openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdit,owns:active,mount:root}),{'data-open-visual-connections':''})));
  let ticket=0,busy=false;const panelViews=new Map(),panelFilters=new Map(),panelDirections=new Map();
  const active=()=>root.isConnected&&owns();
  const msg=v=>{if(active())status.textContent=v;};

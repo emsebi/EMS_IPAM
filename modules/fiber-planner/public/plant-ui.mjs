@@ -36,7 +36,7 @@ export function createPlantUi({state,page,request,E,btn,L,pageRefresh,openCables
     detail.append(E('p',{text:pointName(item.kind)+' · '+L(item.status,{'planned':'برنامه‌ریزی‌شده','as-built':'ثبت‌شده طبق اجرا',unknown:'نامعلوم'}[item.status])}),
      E('p',{text:item.location||L('Location not recorded','موقعیت ثبت نشده')}),E('h4',{text:L('Routes using this point','مسیرهای این نقطه')}));
     for(const route of item.routes)detail.append(btn(route.code+' · '+route.name,async()=>{if(await open('routes',scope))await select(route.id);},{'data-point-route':route.id}));
-    detail.append(opticalUi({E,btn,L,request,pointId:item.id,canEdit,owns:()=>ticket===sequence&&owner===root&&active()&&scope===companyId}));
+    detail.append(opticalUi({E,btn,L,request,pointId:item.id,pointLabel:item.code+' · '+item.name,canEdit,owns:()=>ticket===sequence&&owner===root&&active()&&scope===companyId}));
     if(!item.routes.length)detail.append(E('p',{text:L('No saved route references.','در مسیر ثبت‌شده‌ای استفاده نشده است.')}));
     detail.append(E('h4',{text:L('Maps containing this point','نقشه‌های این نقطه')}));
     for(const map of item.maps)detail.append(btn(map.code+' · '+map.name,()=>openMaps(scope,map.id),{'data-point-map':map.id}));

@@ -1,3 +1,13 @@
+# Fiber map visual connection editor — 2026-12-27
+
+Continue #102 from exact031ce689b2af1c4f5d7e45a0df45adae1fa24ada /0.12.0-lab.26. The user feedback on26December supersedes the earlier wait-for-feedback hold. That version is already installed on10.1.1.5:8888, apply51893741519/job160440998270; do not reapply the obsolete72fdd0d patch or repeat the successful installation/first-use exercise.
+
+Candidate0.13.0-lab.1 adds a visual editor reached from a saved map point, geographic point or point details. Scoped cable ends show numbered colored cores; panel sockets retain numbered duplex groups and explicit front/rear faces. A selected core/socket gets a dashed preview; only reviewed confirmation plus Save writes through the existing atomic optical API. Solid lines reflect persisted records. Reopen/reload, two-direction trace and explicit single-connection disconnect use the same scoped records; geometric passage never creates an optical edge. No schema/backend/RADIUS change.
+
+New isolated Persian browser acceptance covers four individually reviewed1↔1…4↔4 connections, two duplex groups without TX/RX inference, explicit adapter/splice traversal in both directions, a deletion gap with unchanged cables/routes/map, occupancy refusal and viewer/foreign-company denial. General and Fiber exact-SHA CI must be recorded separately in #89/#101. No new VM deployment is claimed by this commit; protected exact-target rehearsal, backup/identity/rollback and module-only activation remain necessary before a VM screenshot is delivery evidence.
+
+This is a first visual cable-to-panel slice, not final FP acceptance: editable cassette positions, device interfaces/connector compatibility/polarity, drag wiring, bulk connection edits, shared physical cabling canvas and full continuous user scenario remain open. No user-data fixture operations or network/device contact. All previous #89/FP01–FP11 and37-row requirements persist. Historical entries follow.
+
 # Fiber explicit internal adapter continuity — 2026-12-21
 
 Continue draft #102 from exact8348e50552001a77eb750a97a82bad1ee1c146f6 /0.11.0-lab.25 (general50692883413 and Fiber50692883544 green). Version0.12.0-lab.26 records internal front/rear continuity independently for each numbered panel position. Review shows the exact panel/adapter/upper-or-lower/port and before/after state; changed or silently altered inputs invalidate confirmation. Failed writes retain the choice and require fresh review. Persisted disconnected rows retain monotonic revisions; stale/concurrent changes are rejected. External attachments, shared socket reservations and the other duplex position are preserved. Viewer reads/traces; writes retain existing admin and company/module scope.

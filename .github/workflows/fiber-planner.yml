@@ -68,6 +68,8 @@ jobs:
         run: node tests/fiber-patch-cords-browser.mjs
       - name: Recorded adapter continuity and cable through cord UI acceptance
         run: node tests/fiber-adapter-continuity-browser.mjs
+      - name: Map visual core to panel connections and gap trace UI acceptance
+        run: node tests/fiber-visual-connections-browser.mjs
       - name: Fiber viewport and navigation UI acceptance
         run: node tests/fiber-layout-browser.mjs
       - name: Live refresh draft ownership and access revocation UI acceptance
@@ -113,6 +115,8 @@ jobs:
             docs/test-results/fiber-cords-browser-result.json
             docs/test-results/fiber-adapters-*.png
             docs/test-results/fiber-adapters-browser-result.json
+            docs/test-results/fiber-visual-*.png
+            docs/test-results/fiber-visual-browser-result.json
             docs/test-results/fiber-layout-*.png
             docs/test-results/fiber-layout-browser-result.json
             docs/test-results/fiber-refresh-*.png
