@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - work/link-planner-mvp-20261120
+      - work/link-planner-print-report-20261201
   pull_request:
     paths:
       - "modules/link-planner/**"
@@ -35,3 +36,13 @@ jobs:
         run: npx playwright install chromium
       - name: Run isolated Link Planner browser test
         run: node tests/link-planner-browser.mjs
+      - name: Save Link Planner UI and print evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: link-planner-browser-results
+          path: |
+            docs/test-results/link-planner-*.png
+            docs/test-results/link-planner-*.pdf
+            docs/test-results/link-planner-browser-result.json
+          retention-days: 14
