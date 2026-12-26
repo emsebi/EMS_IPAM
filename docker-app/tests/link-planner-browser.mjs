@@ -7,6 +7,7 @@ import {chromium} from 'playwright';
 import {assertTerrainRequestOwnership} from '../../modules/link-planner/tests/terrain-request-browser.mjs';
 import {assertScenarioLoadOwnership} from '../../modules/link-planner/tests/scenario-load-browser.mjs';
 import {assertScenarioSaveOwnership} from '../../modules/link-planner/tests/scenario-save-browser.mjs';
+import {assertOfflineTerrainReport} from '../../modules/link-planner/tests/terrain-report-browser.mjs';
 
 const port=String(process.env.EMS_TEST_PORT||'18884'),base='http://127.0.0.1:'+port;
 const runner=spawn(process.execPath,['tests/helpers/embedded-server.mjs'],{
@@ -313,8 +314,9 @@ try{
  await assertTerrainRequestOwnership({page,context,nav,downloadReport});
  await assertScenarioLoadOwnership({page,context,nav,downloadReport});
  await assertScenarioSaveOwnership({page,context,nav,downloadReport});
+ await assertOfflineTerrainReport({page,context,nav,downloadReport});
  assert.deepEqual(errors,[]);
- await writeFile('../docs/test-results/link-planner-browser-result.json',JSON.stringify({status:'passed',checks:['Bilingual single-flight scenario saves, snapshot persistence, draft/load/re-entry preservation, stale list rejection and explicit retry','Bilingual scenario load ownership, failure preservation, retry and unchanged saved data','Bilingual late terrain success/error/completion isolation across edits, scenario load and re-entry; current retry and unchanged saved data','Two-direction RF and limiting margin','Unknown reverse values never inferred','HTML/JSON export matches UI','Offline Chromium PDF generated','Independent values survive scenario save/reload','Existing map/terrain/PHY, mobile and theme regression','RF preview/apply makes no external or API requests','Published RF values/conditions/sources in UI, JSON and PDF','Manual/model/protocol/frequency/channel edits clear RF attribution','RF reference survives PostgreSQL save/reload'],errors},null,2));
+ await writeFile('../docs/test-results/link-planner-browser-result.json',JSON.stringify({status:'passed',checks:['Offline terrain report preview/apply, source and endpoint binding, missing data, file/online races and no API writes in both languages','Bilingual single-flight scenario saves, snapshot persistence, draft/load/re-entry preservation, stale list rejection and explicit retry','Bilingual scenario load ownership, failure preservation, retry and unchanged saved data','Bilingual late terrain success/error/completion isolation across edits, scenario load and re-entry; current retry and unchanged saved data','Two-direction RF and limiting margin','Unknown reverse values never inferred','HTML/JSON export matches UI','Offline Chromium PDF generated','Independent values survive scenario save/reload','Existing map/terrain/PHY, mobile and theme regression','RF preview/apply makes no external or API requests','Published RF values/conditions/sources in UI, JSON and PDF','Manual/model/protocol/frequency/channel edits clear RF attribution','RF reference survives PostgreSQL save/reload'],errors},null,2));
  console.log('PASS Link Planner scenario and terrain response ownership in both languages; A/B map picker, two-direction RF, conditional manufacturer reference preview/apply/persistence, HTML/JSON/PDF reports, terrain chart, scenario PostgreSQL save/reload, mobile width');
 }finally{
  if(browser)await browser.close();

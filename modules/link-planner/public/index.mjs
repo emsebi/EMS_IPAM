@@ -1,7 +1,8 @@
+import {readTerrainReport,terrainPathKey,MAX_TERRAIN_REPORT_BYTES} from './terrain-report.mjs?v=0.2.5-lab.1';
 import {normalizeInput,radioBudget,assessTerrain,profileBounds,terrainElevationSummary,requiredOppositeTower} from './model.mjs?v=0.2.4-lab.1';
 import {RADIO_PROFILES,RADIO_BRANDS,radioById,protocolOverlap,modulationOptions,estimateRadioCapacity} from './radio-profiles.mjs?v=0.2.2-lab.2';
 
-import {buildPrintableReport} from './print-report.mjs?v=0.2.4-lab.1';
+import {buildPrintableReport} from './print-report.mjs?v=0.2.5-lab.1';
 import {rfReferenceChoices,rfReferenceSelection,applyRfReference,appliedRfReference} from './rf-reference.mjs?v=0.2.4-lab.1';
 
 const INITIAL=()=>({
@@ -18,6 +19,7 @@ export function createUi(ctx){
  let input=INITIAL(),active='a',profile=null,profileKey='',scenarioName='',scenarios=[],busy=false,notice='',profileError='',referenceChoice='',terrainSequence=0;
  let scenarioSequence=0,scenarioPending=false,scenarioError='';
  let planRevision=0,listSequence=0,savePending=false,saveState='idle',saveName='',saveError='';
+ let importSequence=0,terrainPreview=null,importError='',importPending=false;
  const ID='link-planner';
  const current=()=>state.view==='module'&&state.currentModuleId===ID;
  const doc=()=>document;
@@ -48,7 +50,7 @@ export function createUi(ctx){
  const set=(path,value)=>{if(/^[ab]\.(latitude|longitude)$/.test(path)&&String(get(path))!==String(value))invalidateTerrainRequest();
    const keys=path.split('.');if(keys.length===2)input[keys[0]][keys[1]]=value;else input[path]=value;
    if(['txDbm','txBDbm','sensitivityDbm','sensitivityADbm','frequencyGHz','channelWidthMHz','spatialStreams'].includes(path))clearReference();sync();};
- const coordKey=plan=>[plan.a.latitude,plan.a.longitude,plan.b.latitude,plan.b.longitude].map(v=>Number(v).toFixed(6)).join(',');
+ const coordKey=terrainPathKey;
  const validPlan=()=>{try{return {value:normalizeInput(input),error:''};}catch(e){return {value:null,error:e.message};}};
  const number=(n,digits=1)=>Number.isFinite(n)?Number(n).toLocaleString('en-US',{maximumFractionDigits:digits,minimumFractionDigits:digits}):'—';
  const metric=(label,value,small='')=>E('div',{class:'lp-metric'},E('small',{text:label}),E('strong',{text:value}),E('span',{text:small}));
@@ -226,7 +228,7 @@ export function createUi(ctx){
    });
    box.append(E('div',{class:'lp-terrain-profile-header'},
      E('h4',{text:L('Terrain elevation profile — A to B','پروفایل ارتفاع زمین — از A تا B')}),
-     E('small',{text:L('SRTM90 sampled ground elevations · meters above sea level','ارتفاع زمین از نمونه‌های SRTM90 · متر از سطح دریا')})),
+     E('small',{text:profile?.loadedFrom==='report-file'?L('Offline report samples · meters above sea level · source not verified','نمونه‌های گزارش آفلاین · متر از سطح دریا · منبع تأیید نشده'):L('SRTM90 sampled ground elevations · meters above sea level','ارتفاع زمین از نمونه‌های SRTM90 · متر از سطح دریا')})),
      E('div',{class:'lp-terrain-metrics'},
        metric(L('Site A ground','ارتفاع زمین A'),number(elevation.startM,1)+' m'),
        metric(L('Site B ground','ارتفاع زمین B'),number(elevation.endM,1)+' m'),
@@ -341,14 +343,58 @@ export function createUi(ctx){
      profileError?L('Terrain unavailable: ','پروفایل در دسترس نیست: ')+profileError:
      profile&&!plan?L('Planner inputs are invalid; terrain results are unavailable.','ورودی‌های طراحی نامعتبرند؛ نتایج ارتفاع زمین در دسترس نیستند.'):
      profile&&profileKey!==coordKey(plan)?L('Coordinates changed; reload terrain.','مختصات تغییر کرد؛ پروفایل را دوباره دریافت کنید.'):
-     profile?profile.missing?L('Some elevation samples are missing: clearance is unknown.','برخی نقاط ارتفاعی موجود نیستند؛ نتیجه نامشخص است.'):L('SRTM90 profile loaded.','پروفایل SRTM90 دریافت شد.'):
+     profile?profile.missing?L('Some elevation samples are missing: clearance is unknown.','برخی نقاط ارتفاعی موجود نیستند؛ نتیجه نامشخص است.'):profile.loadedFrom==='report-file'?L('Offline terrain applied; source and age are not verified.','ارتفاع آفلاین اعمال شد؛ منبع و تازگی آن تأیید نشده است.'):L('SRTM90 profile loaded.','پروفایل SRTM90 دریافت شد.'):
      L('Terrain not loaded','پروفایل زمین دریافت نشده');
  }
  function sync(){
    const v=validPlan();
    const footer=doc().getElementById('lpValidation');
    if(footer)footer.textContent=v.error||'';
-   results();sendMap();renderRfReference();terrainStatus();
+   results();sendMap();renderRfReference();terrainStatus();renderTerrainImport();
+ }
+ function renderTerrainImport(){
+   const host=doc().getElementById('lpTerrainImportPreview');if(!host)return;
+   host.replaceChildren();
+   host.dataset.state=importPending?'reading':importError?'error':terrainPreview?'preview':'idle';
+   if(importPending){host.append(text(L('Reading local report…','در حال خواندن گزارش محلی…')));return;}
+   if(importError){host.append(text(importError,'lp-error'));return;}
+   if(!terrainPreview)return;
+   const p=terrainPreview.profile,plan=validPlan().value,matching=plan&&coordKey(plan)===terrainPreview.key;
+   host.append(text(L('Source declared in file: ','منبع اعلام‌شده در فایل: ')+p.source),
+     text(p.dataset+' · '+p.retrievedAt,'lp-muted'),
+     text('A: '+terrainPreview.a.latitude+', '+terrainPreview.a.longitude+' → B: '+terrainPreview.b.latitude+', '+terrainPreview.b.longitude,'lp-muted'),
+     text(L('Samples / missing: ','تعداد نمونه / ناموجود: ')+p.sampleCount+' / '+p.missing),
+     text(L('This file is not authenticated or refreshed. Samples use the report’s A→B order, equal spacing and metres above sea level. Buildings/trees may be missing. Saved plans contain inputs only; keep this report for offline reuse.','اصالت و تازگی فایل تأیید نشده است. نمونه‌ها با ترتیب A→B گزارش، فاصله‌های برابر و واحد متر از سطح دریا تفسیر می‌شوند. ساختمان و درخت ممکن است ثبت نشده باشند. سناریوی ذخیره‌شده فقط ورودی‌ها را نگه می‌دارد؛ این گزارش را برای استفادهٔ آفلاین حفظ کنید.'),'lp-muted'),
+     text(matching?L('Endpoints match the current plan.','مختصات با طرح فعلی یکسان است.'):L('Endpoints differ. Nothing will be applied; use a report for the current A→B path.','مختصات متفاوت است. چیزی اعمال نمی‌شود؛ گزارش مسیر A→B فعلی را انتخاب کنید.'),matching?'lp-muted':'lp-error'),
+     E('button',{id:'lpApplyTerrainReport',type:'button',class:'btn',disabled:matching?null:true,text:L('Apply these elevation samples','اعمال این نمونه‌های ارتفاع'),onClick:()=>{
+       const latest=validPlan().value;
+       if(!terrainPreview||!latest||coordKey(latest)!==terrainPreview.key)return;
+       invalidateScenarioLoad();invalidateTerrainRequest();
+       profile={...terrainPreview.profile,elevations:[...terrainPreview.profile.elevations],importedAt:new Date().toISOString()};
+       profileKey=terrainPreview.key;terrainPreview=null;sync();
+     }}),button(L('Cancel import','لغو ورود'),()=>{importSequence++;terrainPreview=null;importError='';renderTerrainImport();}));
+ }
+ async function importTerrainReport(event){
+   const file=event.target.files?.[0];event.target.value='';if(!file)return;
+   const sequence=++importSequence,host=doc().getElementById('lpTerrainImportPreview');
+   const owns=()=>sequence===importSequence&&current()&&doc().getElementById('lpTerrainImportPreview')===host;
+   terrainPreview=null;importError='';importPending=true;renderTerrainImport();
+   try{
+     if(file.size>MAX_TERRAIN_REPORT_BYTES)throw Object.assign(new Error('size'),{code:'size'});
+     const text=await file.text();if(!owns())return;
+     terrainPreview=readTerrainReport(text);
+   }catch(error){
+     if(!owns())return;
+     const messages={
+       size:L('Report exceeds 128 KiB.','حجم گزارش بیش از ۱۲۸ کیلوبایت است.'),
+       json:L('Report is not valid JSON.','گزارش JSON معتبر نیست.'),
+       format:L('Select an EMS-IPAM calculation report, version 2.','گزارش محاسبات EMS-IPAM با قالب نسخهٔ ۲ انتخاب کنید.'),
+       coordinates:L('Report path or inputs are invalid.','مسیر یا ورودی‌های گزارش نامعتبرند.'),
+       samples:L('Report needs 3–100 numeric elevation samples; null means missing.','گزارش باید ۳ تا ۱۰۰ نمونهٔ عددی ارتفاع داشته باشد؛ null یعنی ناموجود.'),
+       source:L('Report source and dataset are required.','منبع و مجموعه‌دادهٔ گزارش الزامی‌اند.'),
+       date:L('Report needs its original UTC retrieval time.','زمان اصلی دریافت داده به UTC در گزارش لازم است.')};
+     importError=messages[error.code]||L('Could not read the file.','خواندن فایل ممکن نشد.');
+   }finally{if(owns()){importPending=false;renderTerrainImport();}}
  }
  async function terrain(){
    invalidateScenarioLoad();
@@ -471,7 +517,7 @@ export function createUi(ctx){
    const capacity=estimateRadioCapacity(v.value,budget);
    const oppositeTower=complete?{bWithAFixed:requiredOppositeTower(v.value,profile.elevations,'a'),aWithBFixed:requiredOppositeTower(v.value,profile.elevations,'b')}:null;
    const report={format:'EMS-IPAM-Link-Planner-Report/2',generatedAt:new Date().toISOString(),
-     name:doc().getElementById('lpScenarioName')?.value.trim()||scenarioName||'Untitled',config:v.value,budget,capacityReference:capacity,rfReference:appliedRfReference(v.value),oppositeTower,terrain:complete?{source:profile.source,dataset:profile.dataset,retrievedAt:profile.retrievedAt,samples:profile.elevations,clearance}:null,
+     name:doc().getElementById('lpScenarioName')?.value.trim()||scenarioName||'Untitled',config:v.value,budget,capacityReference:capacity,rfReference:appliedRfReference(v.value),oppositeTower,terrain:complete?{source:profile.source,dataset:profile.dataset,retrievedAt:profile.retrievedAt,...(profile.loadedFrom?{loadedFrom:profile.loadedFrom,importedAt:profile.importedAt}:{}),samples:profile.elevations,clearance}:null,
      limitations:['Approximate terrain; buildings/trees absent','No verified throughput, rain availability or regulatory EIRP check','No real radio or network measurements']};
    const blob=printable?new Blob([buildPrintableReport(report,state.language)],{type:'text/html;charset=utf-8'}):new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
    const address=URL.createObjectURL(blob),link=E('a',{href:address,download:printable?'ems-link-plan.html':'ems-link-plan.json'});
@@ -485,6 +531,7 @@ export function createUi(ctx){
    planIntent();
    invalidateScenarioLoad();
    invalidateTerrainRequest();
+   importSequence++;terrainPreview=null;importError='';importPending=false;
    page.replaceChildren();
    const shell=E('div',{class:'lp-shell'});
    // Any edit (including selecting away and back) supersedes a pending load.
@@ -497,7 +544,7 @@ export function createUi(ctx){
      E('div',{},E('span',{class:'lp-eyebrow',text:'EMS_IPAM / NETWORK PLANNING'}),
        E('h1',{text:L('Link Planner','طراحی لینک رادیویی')}),
        text(L('Two-site path analysis · no connection to your radio devices','بررسی مسیر بین دو سایت · بدون اتصال به تجهیزات رادیویی'),'lp-muted')),
-     E('span',{class:'lp-version',text:'MVP 0.2.4'})));
+     E('span',{class:'lp-version',text:'MVP 0.2.5'})));
    const main=E('div',{class:'lp-main'});
    const left=E('section',{class:'lp-map-card'},
      row(E('h2',{text:L('Path location','موقعیت مسیر')}),
@@ -509,7 +556,12 @@ export function createUi(ctx){
      E('div',{class:'lp-terrain-controls'},
        button(L('Load SRTM90 terrain','دریافت ارتفاع زمین SRTM90'),terrain,'primary'),
        E('span',{id:'lpTerrainStatus',text:profile?.missing?L('Some elevation samples are missing','برخی نقاط ارتفاعی ناموجودند'):profile?L('Terrain profile loaded','پروفایل دریافت شد'):L('Terrain not loaded','پروفایل زمین دریافت نشده')})),
-     E('small',{class:'lp-source',text:DEM_NOTE}));
+     E('small',{class:'lp-source',text:DEM_NOTE}),
+     E('details',{id:'lpTerrainImport'},E('summary',{text:L('Use elevation from an offline report','استفاده از ارتفاع گزارش آفلاین')}),
+       text(L('Choose a previously downloaded calculation JSON with terrain. Preview first; applying does not change your coordinates or radio inputs.','گزارش JSON محاسبات قبلی با دادهٔ ارتفاع را انتخاب کنید. ابتدا پیش‌نمایش؛ اعمال آن مختصات یا ورودی‌های رادیویی را تغییر نمی‌دهد.'),'lp-muted'),
+       E('label',{class:'lp-field'},E('span',{text:L('Calculation report JSON (up to 128 KiB)','گزارش JSON محاسبات (حداکثر ۱۲۸ کیلوبایت)')}),
+         E('input',{id:'lpTerrainReportFile',type:'file',accept:'.json,application/json',onChange:importTerrainReport})),
+       E('div',{id:'lpTerrainImportPreview',role:'status','aria-live':'polite'})));
    left.querySelectorAll('.lp-pick')[0]?.setAttribute('data-site','a');
    left.querySelectorAll('.lp-pick')[1]?.setAttribute('data-site','b');
    left.querySelector('.lp-terrain-controls button')?.setAttribute('id','lpTerrainButton');

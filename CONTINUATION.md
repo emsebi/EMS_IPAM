@@ -1,3 +1,13 @@
+# Link Planner offline terrain report reuse — 2026-12-26
+
+Continue #99 from5b7a4a5 (save snapshot ownership and full CI already green), main5c341bc unchanged. Complete #66's independent file/cache requirement with explicit preview/apply of the existing calculation JSON report's original terrain samples. Version0.2.5-lab.1. Validate bounded format/sample values/source/UTC time and A→B coordinates; keep current RF inputs/name, recalculate rather than trust stored results, preserve null/missing status and label offline provenance in UI/JSON/HTML. Invalid files or coordinate mismatch cannot replace current terrain. Superseded File.text and online requests cannot overwrite a newer explicit import. Scenario storage remains inputs-only; this is not arbitrary CSV/DEM import.
+
+18 targeted local parser/model/API/report tests pass; syntax and diff checks pass. Browser regression uses actual report downloads and file selection in FA/EN, tests preview/cancel/apply, unchanged settings/data, missing/mismatched input, asynchronous ownership and offline provenance. Local Chromium binary is missing, so use the existing hosted acceptance workflow; do not retry its local installation. Record exact published SHA/CI and installation separately in#89/#66.
+
+No VM or equipment contact, no Fiber/Radio/RADIUS/Core/backend/schema/permission change. Fiber031ce68 /0.12.0 remains installed on8888 from run51893741519; do not reapply the obsolete72fdd0d patch or repeat the installation. This independent Link Planner candidate remains uninstalled; full app deployed SHA is not established. All#89 requirements remain active, without a stable/DONE claim.
+
+---
+
 # Link Planner save snapshot ownership — 2026-12-26
 
 Continue #99 from fe69556, with main 5c341bc and the existing green gates retained. Fix duplicate POSTs while saving and delayed save responses selecting an obsolete snapshot after edits, scenario loading or module re-entry. Version 0.2.4-lab.4 retains the in-flight lock across renders, preserves draft names and reports whether the submitted version or current plan was saved. Accept the committed record directly and reject older list responses; no automatic retry of an uncertain write. Single-instance protection only; no cross-tab idempotency or delete behavior change.

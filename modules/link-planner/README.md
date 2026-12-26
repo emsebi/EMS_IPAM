@@ -1,6 +1,15 @@
 # Link Planner — MVP 0.1.0-lab.1
 
 
+## 0.2.5-lab.1 — Reuse terrain from a local calculation report
+
+After fetching terrain, keep the existing **Download calculation report (JSON)** file. In **Use elevation from an offline report**, select that file, review its declared source, original retrieval time, A→B endpoints and missing-sample count, then explicitly apply it. The current endpoints must match to six decimal places and in the same direction. Applying samples does not load the file's radio inputs/name, contact a terrain service, or write a scenario. Clearance and reports are recalculated using current inputs; precomputed file results are ignored.
+
+Only `EMS-IPAM-Link-Planner-Report/2` JSON up to128KiB with valid coordinates,3–100 numeric/null elevation samples, dataset, source and UTC retrieval timestamp is accepted. `null` stays missing and prevents a clearance prediction. Invalid/mismatched files preserve the current plan/profile. Preview can be cancelled; old file reads or online terrain responses cannot override an explicitly applied newer file. Imported provenance is marked as an unverified offline file in the UI and subsequent JSON/HTML/PDF reports. Samples are interpreted in the report's equally spaced A→B order and metres above sea level; provenance/freshness and physical accuracy are not authenticated.
+
+This is local reuse of an already exported calculation report, not a general CSV/DEM parser. Scenario save still stores inputs only; keep the JSON file for reuse after a full browser reload. The underlying map tiles still require internet. No backend/schema or device access changes. Tests use labeled synthetic terrain and the real report download/file-picker flow, not a live terrain provider. Deployment and engineering/user acceptance remain separate in#89.
+
+
 ## 0.2.4-lab.4 — Save the submitted plan without losing newer work
 
 While a scenario POST is pending, Save is disabled and repeated handler calls cannot create a second copy, including after leaving and reopening the planner. Editing, loading another plan or changing selection revokes the old save's right to change the current selection/name. The server-committed snapshot stays available in the list; a bilingual message distinguishes it from later unsaved edits. Draft names also survive module re-entry. Older list responses cannot hide the newly saved record. A failed/unconfirmed write releases the button and asks the user to check stored scenarios before an explicit retry; there is no automatic retry.
