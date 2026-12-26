@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - work/link-planner-mvp-20261120
+      - work/link-planner-print-report-20261201
   pull_request:
     paths:
       - "modules/link-planner/**"
