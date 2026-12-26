@@ -1,0 +1,124 @@
+name: EMS-IPAM Fiber Planner Acceptance
+on:
+  pull_request:
+    paths:
+      - 'modules/fiber-planner/**'
+      - 'docker-app/tests/fiber-*.mjs'
+      - 'docker-app/tests/helpers/fiber-image.mjs'
+      - '.github/workflows/fiber-planner.yml'
+permissions:
+  contents: read
+jobs:
+  fiber-postgres-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fiber_test
+          POSTGRES_PASSWORD: fiber_fixture_password
+          POSTGRES_DB: fiber_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd=pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    defaults:
+      run:
+        working-directory: docker-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: docker-app/package-lock.json
+      - run: npm ci
+      - name: Cable migration, persistence, scopes and conflicts on PostgreSQL 16
+        env:
+          FIBER_TEST_DATABASE_URL: postgres://fiber_test:fiber_fixture_password@127.0.0.1:5432/fiber_test
+        run: |
+          # Each file owns an isolated database; fixture names and admin counts
+          # must never depend on files executed before it. Keep real PG concurrency within each file.
+          set -euo pipefail
+          for test_file in tests/fiber-*.test.mjs; do
+            db_name="fiber_${test_file##*/}"
+            db_name="${db_name%.test.mjs}"
+            db_name="${db_name//-/_}"
+            DB_NAME="$db_name" node --input-type=module -e '
+              import pg from "pg";
+              const name = process.env.DB_NAME;
+              if (!/^fiber_[a-z0-9_]+$/.test(name) || name.length > 63) throw new Error("Invalid database name");
+              const client = new pg.Client({connectionString: process.env.FIBER_TEST_DATABASE_URL});
+              await client.connect();
+              try { await client.query("CREATE DATABASE " + name); }
+              finally { await client.end(); }
+            '
+            FIBER_TEST_DATABASE_URL="${FIBER_TEST_DATABASE_URL%/*}/$db_name" node --test --test-concurrency=1 "$test_file"
+          done
+      - run: npx playwright install chromium
+      - name: Reviewed optical connections and panel mapping UI acceptance
+        run: node tests/fiber-optical-browser.mjs
+      - name: Independent panel socket UI acceptance
+        run: node tests/fiber-panel-sockets-browser.mjs
+      - name: Reviewed patch cord creation and tracing UI acceptance
+        run: node tests/fiber-patch-cords-browser.mjs
+      - name: Recorded adapter continuity and cable through cord UI acceptance
+        run: node tests/fiber-adapter-continuity-browser.mjs
+      - name: Map visual core to panel connections and gap trace UI acceptance
+        run: node tests/fiber-visual-connections-browser.mjs
+      - name: Fiber viewport and navigation UI acceptance
+        run: node tests/fiber-layout-browser.mjs
+      - name: Live refresh draft ownership and access revocation UI acceptance
+        run: node tests/fiber-refresh-browser.mjs
+      - name: Isolated cable UI acceptance
+        run: node tests/fiber-cables-browser.mjs
+      - name: Shared points and reusable routes UI acceptance
+        run: node tests/fiber-routes-browser.mjs
+      - name: Named image maps and shared placements UI acceptance
+        run: node tests/fiber-maps-browser.mjs
+      - name: Explicit entry and exit map links UI acceptance
+        run: node tests/fiber-map-links-browser.mjs
+      - name: Independent map route geometry UI acceptance
+        run: node tests/fiber-geometry-browser.mjs
+      - name: Partial cable sections UI acceptance
+        run: node tests/fiber-sections-browser.mjs
+      - name: Independent cable copy and guarded deletion UI acceptance
+        run: node tests/fiber-cable-lifecycle-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fiber-cable-results
+          path: |
+            docs/test-results/fiber-cables-*.png
+            docs/test-results/fiber-cables-browser-result.json
+            docs/test-results/fiber-routes-*.png
+            docs/test-results/fiber-routes-browser-result.json
+            docs/test-results/fiber-maps-*.png
+            docs/test-results/fiber-maps-browser-result.json
+            docs/test-results/fiber-map-links-*.png
+            docs/test-results/fiber-map-links-browser-result.json
+            docs/test-results/fiber-geometry-*.png
+            docs/test-results/fiber-geometry-browser-result.json
+            docs/test-results/fiber-sections-*.png
+            docs/test-results/fiber-sections-browser-result.json
+            docs/test-results/fiber-lifecycle-*.png
+            docs/test-results/fiber-lifecycle-browser-result.json
+            docs/test-results/fiber-optical-*.png
+            docs/test-results/fiber-optical-browser-result.json
+            docs/test-results/fiber-sockets-*.png
+            docs/test-results/fiber-sockets-browser-result.json
+            docs/test-results/fiber-cords-*.png
+            docs/test-results/fiber-cords-browser-result.json
+            docs/test-results/fiber-adapters-*.png
+            docs/test-results/fiber-adapters-browser-result.json
+            docs/test-results/fiber-visual-*.png
+            docs/test-results/fiber-visual-browser-result.json
+            docs/test-results/fiber-layout-*.png
+            docs/test-results/fiber-layout-browser-result.json
+            docs/test-results/fiber-refresh-*.png
+            docs/test-results/fiber-refresh-browser-result.json
+          retention-days: 14

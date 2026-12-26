@@ -1,0 +1,62 @@
+// Keep the owned view on a shell/SSE refresh, but never retain revoked access.
+// The server still authorizes every read/write and checks record revisions.
+export function createPageRefresh({state,page,request,E,btn,L,reopen}){
+ let current=null,blocked=null,events=null,ownsEvents=false,generation=0;
+ const owned=view=>view?.root.isConnected&&state.view==='module'&&state.currentModuleId==='fiber-planner';
+ function discard(view,message){
+  if(current!==view||!owned(view))return;
+  generation++;current=null;
+  blocked=E('section',{class:'fp-shell',id:'fpAccessChanged'},E('h2',{text:L('Fiber Planner','طراحی فیبر')}),
+   E('p',{role:'alert',text:message}),btn(L('Reload Fiber','بازخوانی فیبر'),()=>{blocked=null;return reopen();},{id:'fpAccessReload'}));
+  // Disconnect the old owner, including modal dialogs and pending UI responses.
+  page.replaceChildren(blocked);
+ }
+ async function revalidate(){
+  const view=current;if(!owned(view))return;
+  const ticket=++generation,scope=view.scope(),userId=state.bootstrap?.user?.id;
+  const changed=L('Access changed. The previous view and unsaved form were closed. Reload to continue with current permissions.','دسترسی تغییر کرده است. نمای قبلی و فرم ذخیره‌نشده بسته شدند؛ برای ادامه با مجوز فعلی بازخوانی کنید.');
+  if(view.userId!==userId){discard(view,changed);return;}
+  try{
+   const data=await request('/api/fiber-planner/companies');
+   if(ticket!==generation||current!==view||!owned(view))return;
+   if(state.bootstrap?.user?.id!==userId){discard(view,changed);return;}
+   // A response for an abandoned scope cannot replace or clear the next scope.
+   if(view.scope()!==scope){await revalidate();return;}
+   if(!Array.isArray(data.items)||typeof data.canEdit!=='boolean')throw new Error('Invalid access response');
+   if(data.canEdit!==view.canEdit||(scope&&!data.items.some(c=>c.id===scope))){discard(view,changed);return;}
+   const empty=view.company.options[0].cloneNode(true);
+   view.company.replaceChildren(empty,...data.items.map(c=>E('option',{value:c.id,text:c.name})));
+   view.company.value=scope;
+  }catch(error){
+   if(ticket!==generation||current!==view||!owned(view))return;
+   if(view.scope()!==scope){await revalidate();return;}
+   discard(view,[401,403].includes(error.status)?changed:L('Access could not be verified. The previous view and unsaved form were closed. Reload to retry.','بررسی دسترسی ممکن نشد. نمای قبلی و فرم ذخیره‌نشده بسته شدند؛ برای تلاش دوباره بازخوانی کنید.'));
+  }
+ }
+ const onChange=()=>{void revalidate();};
+ function stopListening(){
+  events?.removeEventListener('change',onChange);if(ownsEvents)events?.close();events=null;ownsEvents=false;
+ }
+ function listen(){
+  if(events&&(events===state.events||(!state.events&&ownsEvents)))return;
+  stopListening();
+  // On a direct URL load the shell starts its EventSource after openPage.
+  // Use a temporary module-owned stream so early revocation is still observed.
+  events=state.events||new EventSource('/api/events');ownsEvents=events!==state.events;
+  // This also handles module revocation: the shell can reject navigation before
+  // calling this module's openPage after removing it from its module catalog.
+  events?.addEventListener('change',onChange);
+ }
+ new MutationObserver(()=>{if(!owned(current)&&!blocked?.isConnected)stopListening();}).observe(page,{childList:true});
+ function mount({root,company,scope,canEdit}){
+  if(!root.isConnected)return;
+  generation++;blocked=null;current={root,company,scope,canEdit,userId:state.bootstrap?.user?.id,route:JSON.stringify(state.currentModuleRouteParts||[])};listen();
+ }
+ async function open({fromRoute=false,routeParts=[]}={}){
+  listen();
+  if(fromRoute&&blocked?.isConnected)return;
+  if(fromRoute&&owned(current)&&current.route===JSON.stringify(routeParts)){await revalidate();return;}
+  generation++;current=null;blocked=null;await reopen();
+ }
+ return {mount,open};
+}
