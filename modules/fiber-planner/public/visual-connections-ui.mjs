@@ -1,3 +1,4 @@
+import {cassetteView} from './cassettes-ui.mjs';
 import {buildLayout,colors} from './engine.mjs';
 import {previewOpticalConnection} from './optical-review.mjs';
 import {endpointKeys} from './panel-sockets.mjs';
@@ -15,12 +16,13 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  const base='/api/fiber-planner/optical/'+encodeURIComponent(pointId);
  let data=null,mode='termination',face='rear',chosenCore=null,chosenPeer=null,chosenPort=null,chosenLink=null,reviewed=null,busy=false,ticket=0,traceTicket=0;
  const active=()=>dialog.isConnected&&dialog.open&&owns();
+ const cassettes=cassetteView({E,btn,L,request,base,active,selectLink:l=>choose(l.a),refresh:()=>load(),setBusy:value=>setBusy(value)});
  const faceName=v=>L(v==='front'?'Front':v==='rear'?'Rear':'Unknown face',v==='front'?'جلو':v==='rear'?'پشت':'سمت نامشخص');
  const colorName=c=>L(c,names[colors.indexOf(c)]);
  const label=e=>e.panelId?(data.panels.find(p=>p.id===e.panelId)?.code||'')+' / '+e.port+' · '+faceName(e.panelFace):
    (data.ends.find(x=>x.cableId===e.cableId&&x.endSide===e.endSide)?.code||e.cableId)+' / '+L('Core ','کور ')+e.core;
  const isEditable=()=>canEdit&&data?.canEdit;
- const reset=()=>{reviewed=null;confirmation.checked=false;confirmation.disabled=true;save.disabled=true;review.replaceChildren();trace.replaceChildren();traceTicket++;};
+ const reset=()=>{cassettes.invalidate();reviewed=null;confirmation.checked=false;confirmation.disabled=true;save.disabled=true;review.replaceChildren();trace.replaceChildren();traceTicket++;};
  const key=e=>endpointKeys(e)[0];
  const occupied=e=>data.links.find(l=>[l.a,l.b].some(x=>endpointKeys(x,x.panelFace??l.panelFace).some(k=>endpointKeys(e).includes(k))));
  const statusNames=link=>link?(link.stale?L('Needs review','نیازمند بازبینی'):L('Connected','متصل')):L('Free','آزاد');
@@ -52,7 +54,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   if(!active()||busy||!chosenCore)return;const n=++traceTicket;trace.replaceChildren();
   try{const r=await request(base+'/trace?'+new URLSearchParams({cableId:chosenCore.cableId,endSide:chosenCore.endSide,core:chosenCore.core}));if(!active()||n!==traceTicket)return;
    trace.append(...r.directions.map((d,i)=>E('section',{},E('h4',{text:L('Direction ','جهت ')+(i+1)}),
-    E('ol',{},...d.hops.map(h=>E('li',{'data-visual-hop':h.kind,text:h.kind==='cable'?h.code+' / '+h.core+' · '+h.steps.map(s=>s.code).join(' → '):h.kind==='panel'?h.code+' / '+h.port+' · '+faceName(h.face):h.kind==='adapter'?L('Recorded internal adapter','آداپتور داخلی ثبت‌شده')+' / '+h.port:h.kind==='patch-cord'?h.code:L('Recorded splice','فیوژن ثبت‌شده')}))),
+    E('ol',{},...d.hops.map(h=>E('li',{'data-visual-hop':h.kind,text:h.kind==='cable'?h.code+' / '+h.core+' · '+h.steps.map(s=>s.code).join(' → '):h.kind==='panel'?h.code+' / '+h.port+' · '+faceName(h.face):h.kind==='adapter'?L('Recorded internal adapter','آداپتور داخلی ثبت‌شده')+' / '+h.port:h.kind==='patch-cord'?h.code:L('Recorded splice','فیوژن ثبت‌شده')+(h.cassette?' · '+h.cassette.code+' / '+h.cassette.position:'')}))),
     E('p',{'data-visual-trace-reason':d.reason,text:L('Trace stops: ','توقف ردیابی: ')+L(d.reason,{'panel':'پیوستگی بعدی پنل ثبت نشده','unconnected':'اتصال ثبت نشده','adapter-disconnected':'آداپتور قطع است','face-unknown':'سمت نامشخص','route-changed':'مسیر تغییر کرده','route-unavailable':'مسیر نامشخص','loop':'حلقه','limit':'محدودیت'}[d.reason]||d.reason)}))));
   }catch(e){if(active()&&n===traceTicket)status.textContent=e.message;}
  },{disabled:true,'data-visual-run-trace':''});
@@ -66,10 +68,10 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  dialog.append(E('header',{class:'fp-toolbar'},E('h3',{text:L('Inside: ','نمای داخلی: ')+(pointLabel||L('Selected point','نقطه انتخاب‌شده'))}),close),
   instructions,
   E('div',{class:'fp-toolbar'},E('label',{},L('Connection type: ','نوع اتصال: '),modeSelect),E('label',{},L('Panel face: ','سمت پنل: '),faceSelect),reload),status,board,
-  E('div',{class:'fp-toolbar'},preview,traceButton,remove),review,E('label',{class:'fp-confirm'},confirmation,L('I reviewed this connection','این اتصال را بررسی کردم')),save,trace,
-  E('p',{class:'fp-muted',text:L('Recorded cable ends only. Mid-span cuts, cassette positions and switch interfaces are not edited here. Sharing a point or crossing a manhole is not an optical connection.','فقط سر کابل‌های ثبت‌شده؛ برش میانی، جایگاه کاست و اینترفیس سوئیچ در این نما ویرایش نمی‌شوند. هم‌مکانی یا عبور از منهول اتصال نوری نیست.')}));
+  E('div',{class:'fp-toolbar'},preview,traceButton,remove),review,E('label',{class:'fp-confirm'},confirmation,L('I reviewed this connection','این اتصال را بررسی کردم')),save,cassettes.root,trace,
+  E('p',{class:'fp-muted',text:L('Recorded cable ends only. Mid-span cuts and switch interfaces are not edited here. Sharing a point or crossing a manhole is not an optical connection.','فقط سر کابل‌های ثبت‌شده؛ برش میانی و اینترفیس سوئیچ در این نما ویرایش نمی‌شوند. هم‌مکانی یا عبور از منهول اتصال نوری نیست.')}));
  function errorText(e){return L({'occupied':'A selected end is already occupied. Refresh and inspect its connection.','endpoint':'Select both endpoints.','same-cable':'Choose a core from a different cable.','range':'Invalid core or socket number.'}[e.message]||e.message,{'occupied':'سر انتخاب‌شده اشغال است؛ اتصال را تازه‌سازی و بررسی کنید.','endpoint':'هر دو سر اتصال را انتخاب کنید.','same-cable':'کور مقصد را از کابل دیگری انتخاب کنید.','range':'شماره کور یا سوکت نامعتبر است.'}[e.message]||e.message);}
- function setBusy(value){busy=value;if(!dialog.isConnected)return;for(const el of dialog.querySelectorAll('button,input,select'))el.disabled=value;if(!value){confirmation.disabled=!reviewed;save.disabled=!reviewed||!confirmation.checked;updateActions();}}
+ function setBusy(value){busy=value;if(!dialog.isConnected)return;for(const el of dialog.querySelectorAll('button,input,select'))el.disabled=value;if(!value){confirmation.disabled=!reviewed;save.disabled=!reviewed||!confirmation.checked;updateActions();}cassettes.setBusy(value);}
  function payload(){
   const cableSpec=c=>{const e=data.ends.find(e=>e.cableId===c.cableId&&e.endSide===c.endSide);if(!e)throw new Error('endpoint');
    return {cableId:e.cableId,endSide:e.endSide,routeId:e.routeId,routeRevision:e.routeRevision,stepId:e.stepId,first:c.core,last:c.core};};
@@ -115,7 +117,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   }
   if(!data.ends.length)cables.append(E('p',{text:L('No eligible cable ends. A passing route does not create an end.','سر کابل قابل اتصال وجود ندارد؛ عبور مسیر، سر کابل ایجاد نمی‌کند.')}));
   if(mode==='termination'&&!data.panels.length)panels.append(E('p',{text:L('No panel recorded here. Create it in the connection details first.','پچ پنل این نقطه ثبت نشده؛ ابتدا آن را در جزئیات اتصالات ایجاد کنید.')}));
-  updateActions();requestAnimationFrame(draw);
+  cassettes.update(data,chosenLink,isEditable(),mode==='splice');updateActions();requestAnimationFrame(draw);
  }
  function draw(){
   if(!active()||!data)return;svg.replaceChildren();const rect=board.getBoundingClientRect();svg.setAttribute('viewBox',`0 0 ${rect.width} ${rect.height}`);
@@ -137,8 +139,8 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   if(chosenCore&&target()&&chosenCore.cableId!==target().cableId&&!occupied(chosenCore)&&!occupied(target()))wire(chosenCore,target(),true);
  }
  async function load(message=''){
-  const n=++ticket;data=null;chosenCore=chosenPeer=chosenPort=chosenLink=null;reset();cables.replaceChildren();panels.replaceChildren();svg.replaceChildren();updateActions();status.textContent=L('Loading saved connections…','در حال دریافت اتصال‌های ثبت‌شده…');
-  try{const result=await request(base);if(!active()||n!==ticket)return;data=result;render();status.textContent=message||L('Select both endpoints. Solid lines are saved; dashed lines are only a preview.','دو سر اتصال را انتخاب کنید. خط پیوسته ذخیره‌شده و خط‌چین فقط پیش‌نمایش است.');}
+  const n=++ticket;data=null;chosenCore=chosenPeer=chosenPort=chosenLink=null;reset();cassettes.update(null,null,false,mode==='splice');cables.replaceChildren();panels.replaceChildren();svg.replaceChildren();updateActions();status.textContent=L('Loading saved connections…','در حال دریافت اتصال‌های ثبت‌شده…');
+  try{const [result,locations]=await Promise.all([request(base),request(base+'/cassettes')]);if(!active()||n!==ticket)return;data={...result,...locations};render();status.textContent=message||L('Select both endpoints. Solid lines are saved; dashed lines are only a preview.','دو سر اتصال را انتخاب کنید. خط پیوسته ذخیره‌شده و خط‌چین فقط پیش‌نمایش است.');}
   catch(e){if(active()&&n===ticket)status.textContent=e.message;}
  }
  const observer=new ResizeObserver(draw);observer.observe(board);

@@ -45,7 +45,7 @@ export function opticalWalker({ends,panels,links,adapters,current,cableHop}){
    if(link.kind==='patch-cord'){
     const forward=local===link.a;
     hops.push({kind:'patch-cord',...link.patchCord,fromConnector:forward?link.patchCord.connectorA:link.patchCord.connectorB,toConnector:forward?link.patchCord.connectorB:link.patchCord.connectorA});
-   }else if(e.cableId&&other.cableId)hops.push({kind:'splice',pointId:link.pointId,fromCore:e.core,toCore:other.core});
+   }else if(e.cableId&&other.cableId)hops.push({kind:'splice',pointId:link.pointId,fromCore:e.core,toCore:other.core,...(link.cassette?{cassette:link.cassette}:{})});
    if(other.panelId){
     const p=byPanel.get(other.panelId);if(!p)return stop('panel-unavailable');
     e={panelId:other.panelId,port:other.port,face:other.panelFace??link.panelFace};hops.push(panelHop(p,e.port,e.face));edge='internal';

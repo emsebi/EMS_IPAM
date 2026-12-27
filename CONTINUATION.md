@@ -1,3 +1,13 @@
+# Fiber visual cassette positions — 2026-12-27
+
+Continue #102 from exact1f405e20668e1ec1f208f58828e28674bc446339 /0.13.1-lab.1, installed on existing VM8888 by protected52113863002/job161142902067 after restored rehearsal52112998666. Source CI52085375563 and52085375600 passed. Core-to-panel and core-to-core visual connections are delivered for review, not final user acceptance. Do not rebuild/reinstall that same build. Existing data/core/protected containers were preserved and the owned fixture removed.
+
+Candidate0.14.0-lab.1 adds physical splice cassettes to the same map-point visual editor. Create a named fixed-capacity cassette, select a saved splice and a numbered free slot, preview/confirm/save, inspect by clicking an occupied slot, rename, move or explicitly release its placement. Empty-only cassette deletion and revision guards prevent accidental loss/overwrite. The additive module-owned014 migration creates empty cassette/position tables and a scoped splice constraint; no pre-existing table/data/migration or RADIUS is changed. Placement is storage metadata, never a new optical edge. Both trace directions annotate only a traversed recorded splice with its cassette/slot. Removing placement leaves the optical path intact; removing the splice clears only its placement and creates the original trace gap.
+
+Targeted migration, graph preservation, trace, scope, revision and existing adapter/panel/disconnect checks pass locally; exact-SHA PostgreSQL concurrency and Persian browser UI must be recorded separately in #89. The browser exercises actual create/assign/reopen/rename/release/move, failed and stale review, occupied deletion refusal and viewer denial from the existing map fixture. Installed module still1f405e2 until a new additive exact-SHA installer, backup/restored rehearsal/rollback and owned-fixture VM acceptance succeed. The UI-only1f installer MUST NOT be reused to skip014. No user-data test operations or real network/device contacts.
+
+Still open: manufacturer-specific cassette/pigtail/splitter layouts, equipment ports, visual patch cords/copper, shared canvas/drag/bulk, spans and full physical scenario/FP01–FP11 acceptance. Existing #89/#101 requirements stay binding; do not repeat registration of shared canvas/copper/length requirements. Historical entries follow.
+
 # Fiber visual core-to-core splices — 2026-12-27
 
 Continue #102 from exact7f3da36e960adc0eba117c543fd00efc63a2b766, now installed as0.13.0-lab.1 on the existing VM8888 (protected apply52042630045, rehearsal52042055095). Its exact-source general52009269183 and Fiber52009269103 CI passed. Do not reapply the previous build. All user data, core image and protected services were preserved; user acceptance and full scenario remain open.

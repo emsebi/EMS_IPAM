@@ -1,3 +1,4 @@
+import {cassetteOperation} from './cassettes.mjs';
 import {randomUUID} from 'node:crypto';
 import {uuid} from '../public/plant.mjs';
 import {buildLayout} from '../public/engine.mjs';
@@ -56,7 +57,7 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
   const n=Math.abs(e.last-e.first)+1,dir=e.last>=e.first?1:-1;return Array.from({length:n},(_,i)=>({...result,[result.cableId?'core':'port']:e.first+i*dir}));
  }
  return async(req,res,url,user,args)=>{
-  const match=url.pathname.match(/^\/api\/fiber-planner\/optical\/([^/]+)(?:\/(panels|links|connections|patch-cords|adapters|trace)(?:\/([^/]+))?)?$/);
+  const match=url.pathname.match(/^\/api\/fiber-planner\/optical\/([^/]+)(?:\/(panels|links|connections|patch-cords|adapters|cassettes|cassette-positions|trace)(?:\/([^/]+))?)?$/);
   if(!match||!uuid(match[1]))throw fail('Point not found',404);
   const [,pointId,action,groupId]=match,method=req.method,body=['POST','PUT'].includes(method)?await readBody(req):null;
   const result=await txn(async db=>{
@@ -64,6 +65,7 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
    const cid=p.companyId;
    // Serialize all optical writes in a company, then validate the exact route revision.
    if(method!=='GET')await db.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[cid]);
+   if(['cassettes','cassette-positions'].includes(action))return cassetteOperation(db,{method,action,id:groupId,body,url,companyId:cid,pointId,fail});
    const allRows=await readEnds(db,cid),all=new Map(allRows.map(e=>[endpointKey(e),e])),here=allRows.filter(e=>e.pointId===pointId);
    const panels=(await db.query(panelSql+(action==='trace'?'':' AND point_id=$2')+' ORDER BY code,id',action==='trace'?[cid]:[cid,pointId])).rows;
    if(method==='GET'&&!action)return {companyId:cid,payload:{ends:here,panels,canEdit:user.role==='admin',links:(await readLinks(db,cid,pointId)).map(l=>({...l,stale:!current(l.a,all)||!current(l.b,all)}))}};
@@ -174,6 +176,9 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
     const n=Number(q.get(panelStart?'port':'core'));
     if(!int(n,1,panelStart?panel.adapters*(panel.duplex?2:1):start?.profile.total))throw fail('Choose a valid cable core or panel port');
     const links=await readLinks(db,cid);
+    const placements=(await db.query(`SELECT s.link_id::text AS "linkId",s.position,c.id::text,c.code,c.name FROM fiber_planner_splice_positions s JOIN fiber_planner_cassettes c ON c.id=s.cassette_id AND c.company_id=s.company_id AND c.point_id=s.point_id WHERE s.company_id=$1`,[cid])).rows;
+    const byLink=new Map(placements.map(p=>[p.linkId,p]));for(const l of links){const p=byLink.get(l.id);if(p)l.cassette={id:p.id,code:p.code,name:p.name,position:p.position};}
+
     const walk=opticalWalker({ends:all,panels,links,adapters:await readAdapters(db,cid),current:e=>current(e,all),cableHop:async(end,core)=>{
      const t=buildLayout({cableId:end.cableId,...end.profile}).find(t=>t.cores.some(c=>c.number===core)),c=t?.cores.find(c=>c.number===core);
      const steps=(await db.query('SELECT s.point_id::text AS "pointId",p.code,p.name FROM fiber_planner_route_steps s JOIN fiber_planner_points p ON p.id=s.point_id WHERE s.route_id=$1 ORDER BY s.position',[end.routeId])).rows;if(end.endSide==='end')steps.reverse();

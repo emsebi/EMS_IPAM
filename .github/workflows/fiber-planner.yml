@@ -5,6 +5,7 @@ on:
       - 'modules/fiber-planner/**'
       - 'docker-app/tests/fiber-*.mjs'
       - 'docker-app/tests/helpers/fiber-image.mjs'
+      - 'docker-app/tests/helpers/fiber-cassette-browser.mjs'
       - '.github/workflows/fiber-planner.yml'
 permissions:
   contents: read
