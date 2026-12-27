@@ -16,8 +16,8 @@ concurrency:
   cancel-in-progress: false
 env:
   FIBER_SOURCE_SHA: 1f405e20668e1ec1f208f58828e28674bc446339
-  FIBER_ACTION: prepare
-  FIBER_PREPARATION: ${{ github.run_id }}
+  FIBER_ACTION: apply
+  FIBER_PREPARATION: '52112998666'
 jobs:
   reviewed-ci-and-fixture:
     runs-on: ubuntu-24.04
@@ -40,6 +40,18 @@ jobs:
               assert run['status']=='completed' and run['conclusion']=='success'
               assert run['head_repository']['full_name']=='emsebi/EMS_IPAM'
               print('PASS exact-source CI',run_id,run['head_sha'])
+          def fetch(endpoint):
+              request=urllib.request.Request('https://api.github.com/repos/emsebi/EMS_IPAM/'+endpoint,headers={'Authorization':'Bearer '+os.environ['GH_READ_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(request,timeout=30) as response:return json.load(response)
+          prepared='6fe8991b69bcf2e90d0b9bf200eb3b96b124a0dd'
+          rehearsal=fetch('actions/runs/'+os.environ['FIBER_PREPARATION'])
+          assert rehearsal['head_sha']==prepared and rehearsal['name']=='Fiber visual splice protected module activation'
+          assert rehearsal['status']=='completed' and rehearsal['conclusion']=='success'
+          assert rehearsal['head_repository']['full_name']=='emsebi/EMS_IPAM' and rehearsal['event']=='push'
+          changes=fetch('compare/'+prepared+'...'+os.environ['GITHUB_SHA'])
+          assert changes['status']=='ahead' and changes['total_commits']==1
+          assert {f['filename'] for f in changes['files']} <= {'.github/workflows/fiber-visual-activation.yml','SHA256SUMS'}
+          print('PASS completed rehearsal; installer/browser bytes unchanged; no repeated rehearsal')
           PY
       - name: Fetch exact baseline and candidate for guard and cleanup tests
         if: env.FIBER_ACTION == 'prepare'

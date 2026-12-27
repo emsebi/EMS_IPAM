@@ -1,7 +1,7 @@
 08b2f3e795b1500e4bbd75394da1ce3b3b1b81c7e3e5c7fb7f4894b1c65ab1fd  .github/workflows/app-only-rollback-rehearsal.yml
 a9891646f6376a4dee8dab4dc438fa0bdd32a16b592ed9838664b46e0cfe17f0  .github/workflows/ci.yml
 996a5f0efb1208c269cdbaee9c8516ee9c1ef2bcbae4e08d656920b19e4cfeda  .github/workflows/fiber-planner.yml
-d4fd13c5b678f91e8e9d559c34f1afe658cde26f56958b49ec7424612519363e  .github/workflows/fiber-visual-activation.yml
+1451268fdd33e3440fd7f5f64c878cbe196221830cc68df6f7d45dc54551c7c2  .github/workflows/fiber-visual-activation.yml
 b8b5474f205ff7af402aa4994add5d8994a824c384c62c9290852c4423458e4c  .github/workflows/import-readonly-preflight.yml
 23e0f132018ee010476c709532fbb12164881f5b81a309501c78aeed46b4a3b7  .github/workflows/installed-modules.yml
 f8a92d3f114ccf56efd17e158b9676c1fc4b56753a170b9ec47ec2b3855f56ea  .github/workflows/lab-deploy.yml
