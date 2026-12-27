@@ -26,7 +26,7 @@ try{
   routes.push((await api('POST',prefix+'/routes?companyId=test-co',{code:'R-'+code,name:code,notes:'Fixture',allowRepeatedPoints:false,steps:steps.map(p=>({pointId:p.id})),cableIds:[c.id]},201)).item);
  }
  const path=p=>prefix+'/optical/'+p.id,spec=(e,first=1,last=4)=>Object.fromEntries([...['cableId','endSide','routeId','routeRevision','stepId'].map(k=>[k,e[k]]),['first',first],['last',last]]);
- for(const [p,a,b] of [[joint,cables[0],cables[1]],[odc1,cables[1],cables[2]]]){const {ends}=await api('GET',path(p));await api('POST',path(p)+'/links',{a:spec(ends.find(e=>e.cableId===a.id)),b:spec(ends.find(e=>e.cableId===b.id))},201);}
+ for(const [p,a,b] of [[odc1,cables[1],cables[2]]]){const {ends}=await api('GET',path(p));await api('POST',path(p)+'/links',{a:spec(ends.find(e=>e.cableId===a.id)),b:spec(ends.find(e=>e.cableId===b.id))},201);}
  assert.equal((await api('GET',path(mh))).links.length,0);assert.equal((await api('GET',path(mh))).ends.length,0);
  const panels=[];
  for(const [p,c,code] of [[source,cables[0],'PP-SOURCE'],[odc2,cables[2],'PP-ODC-02'],[dest,cables[3],'PP-B']]){
@@ -38,11 +38,52 @@ try{
  let map=(await api('POST',prefix+'/maps?companyId=test-co',{code:'VISUAL-ODC',name:'نقشه آزمایشی اتصال ODC',notes:'Disposable fixture',background:dataUrl(fixturePng(800,500))},201)).item;
  map=(await api('PUT',prefix+'/maps/'+map.id+'/placements',{revision:map.revision,placements:points.map((p,i)=>({pointId:p.id,x:.1+i*.15,y:i%2?.6:.3}))})).item;
  const beforeMap=structuredClone(map),beforeRoutes=await api('GET',prefix+'/routes?companyId=test-co'),beforeCables=await api('GET',prefix+'/cables?companyId=test-co');
- const open=async(p=page)=>{
+ const open=async(p=page,point=odc2)=>{
   await p.locator('button.module-nav-link[data-module-id="fiber-planner"]').click();await p.locator('[data-fp-tab=maps]').click();await p.locator('#fpMapsCompany option[value="test-co"]').waitFor({state:'attached'});await p.locator('#fpMapsCompany').selectOption('test-co');
-  await p.locator('[data-map-id="'+map.id+'"]').click();await p.locator('[data-map-point="'+odc2.id+'"]').click();await p.locator('[data-open-visual-connections]').click();
-  const d=p.locator('[data-visual-point="'+odc2.id+'"]');await expect(d.locator('[data-visual-core]')).toHaveCount(8);return d;
+  await p.locator('[data-map-id="'+map.id+'"]').click();await p.locator('[data-map-point="'+point.id+'"]').click();await p.locator('[data-open-visual-connections]').click();
+  const d=p.locator('[data-visual-point="'+point.id+'"]');await expect(d.locator('[data-visual-core]')).toHaveCount(8);return d;
  };
+ // The joint splices are created with actual map UI actions, not fixture API links.
+ let jointDialog=await open(page,joint);
+ const spliceCore=(role,c,n,p=page)=>p.locator('[data-visual-role="'+role+'"][data-visual-cable="'+c.id+'"][data-visual-core="'+n+'"]');
+ const spliceReview=async(n,reverse=false)=>{
+  await spliceCore('a',cables[reverse?1:0],n).click();await spliceCore('b',cables[reverse?0:1],n).click();
+  await jointDialog.locator('[data-visual-review]').click();await expect(jointDialog.locator('[data-visual-confirm]')).toBeEnabled();await expect(jointDialog.locator('[data-visual-save]')).toBeDisabled();
+  await expect(jointDialog.locator('[data-visual-preview]')).toContainText('FEED-A');await expect(jointDialog.locator('[data-visual-preview]')).toContainText('FEED-B');
+ };
+ const spliceSave=async(n,reverse=false)=>{
+  await spliceReview(n,reverse);await jointDialog.locator('[data-visual-confirm]').check();
+  const [r]=await Promise.all([page.waitForResponse(r=>r.url().endsWith(path(joint)+'/links')&&r.request().method()==='POST'),jointDialog.locator('[data-visual-save]').click()]);assert.equal(r.status(),201,await r.text());
+  await expect(spliceCore('a',cables[0],n)).toHaveAttribute('data-connected','true');await expect(spliceCore('b',cables[1],n)).toHaveAttribute('data-connected','true');
+ };
+ await jointDialog.locator('[data-visual-mode]').selectOption('splice');await expect(jointDialog.locator('[data-visual-face]')).toBeDisabled();
+ assert.equal((await api('GET',path(joint))).links.length,0);
+ await spliceReview(1);await jointDialog.locator('[data-visual-confirm]').check();
+ // Changing connection type cannot submit an earlier approved splice.
+ await jointDialog.locator('[data-visual-mode]').selectOption('termination');await expect(jointDialog.locator('[data-visual-save]')).toBeDisabled();await expect(jointDialog.locator('[data-visual-confirm]')).not.toBeChecked();
+ await jointDialog.locator('[data-visual-mode]').selectOption('splice');
+ await spliceCore('a',cables[0],1).click();await spliceCore('b',cables[0],2).click();await jointDialog.locator('[data-visual-review]').click();
+ await expect(jointDialog.locator('[data-visual-status]')).toContainText('کابل دیگری');await expect(jointDialog.locator('[data-visual-save]')).toBeDisabled();assert.equal((await api('GET',path(joint))).links.length,0);
+ // A failed write is not painted as a saved line and needs fresh approval.
+ await spliceReview(1);await page.screenshot({path:'../docs/test-results/fiber-visual-splice-preview-fa.png'});
+ await jointDialog.locator('[data-visual-confirm]').check();
+ const failSave=route=>route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic save failure'})});
+ await page.route('**'+path(joint)+'/links',failSave);await jointDialog.locator('[data-visual-save]').click();
+ await expect(jointDialog.locator('[data-visual-status]')).toContainText('ذخیره تأیید نشد');await expect(jointDialog.locator('[data-visual-save]')).toBeDisabled();await expect(jointDialog.locator('[data-visual-confirm]')).not.toBeChecked();
+ await page.unroute('**'+path(joint)+'/links',failSave);assert.equal((await api('GET',path(joint))).links.length,0);
+ for(let n=1;n<=4;n++)await spliceSave(n,n===3);
+ await expect(jointDialog.locator('[data-visual-wire="saved"]')).toHaveCount(4);assert.ok((await api('GET',path(joint))).links.every(l=>l.kind==='splice'));
+ await jointDialog.locator('[data-visual-close]').click();await page.reload();jointDialog=await open(page,joint);await jointDialog.locator('[data-visual-mode]').selectOption('splice');
+ await expect(jointDialog.locator('[data-visual-wire="saved"]')).toHaveCount(4);
+ // Inspect either side; the trace origin follows that exact selected cable core.
+ for(const c of [cables[0],cables[1]]){await spliceCore('a',c,1).click();await jointDialog.locator('[data-visual-run-trace]').click();await expect(jointDialog.locator('[data-visual-hop="cable"]')).toHaveCount(3);await expect(jointDialog.locator('[data-visual-trace]')).toContainText('PP-SOURCE');await expect(jointDialog.locator('[data-visual-trace]')).toContainText('PP-ODC-02');}
+ await page.screenshot({path:'../docs/test-results/fiber-visual-splice-saved-fa.png'});
+ await spliceCore('b',cables[1],1).click();await jointDialog.locator('[data-visual-review]').click();await expect(jointDialog.locator('[data-visual-status]')).toContainText('اشغال');await expect(jointDialog.locator('[data-visual-save]')).toBeDisabled();
+ page.once('dialog',dialog=>dialog.dismiss());await jointDialog.locator('[data-visual-disconnect]').click();assert.equal((await api('GET',path(joint))).links.length,4);
+ page.once('dialog',dialog=>dialog.accept());await jointDialog.locator('[data-visual-disconnect]').click();await expect(jointDialog.locator('[data-visual-wire="saved"]')).toHaveCount(3);
+ await spliceCore('a',cables[0],1).click();await jointDialog.locator('[data-visual-run-trace]').click();await expect(jointDialog.locator('[data-visual-hop="cable"]')).toHaveCount(1);await expect(jointDialog.locator('[data-visual-trace-reason="unconnected"]')).toHaveCount(1);
+ assert.deepEqual((await api('GET',prefix+'/maps/'+map.id)).item,beforeMap);assert.deepEqual(await api('GET',prefix+'/routes?companyId=test-co'),beforeRoutes);assert.deepEqual(await api('GET',prefix+'/cables?companyId=test-co'),beforeCables);
+ await spliceSave(1);await jointDialog.locator('[data-visual-close]').click();
  let d=await open();await expect(d.locator('header')).toContainText('ODC-02');await expect(d.locator('[data-visual-cables]')).toContainText('INCOMING');await expect(d.locator('[data-visual-cables]')).toContainText('DROP-4');
  const core=(n,p=page,c=cables[3])=>p.locator('[data-visual-core="'+n+'"][data-visual-cable="'+c.id+'"]'),port=(n,p=page)=>p.locator('[data-visual-panel="'+panels[1].id+'"] [data-visual-port="'+n+'"]');
  const review=async n=>{await core(n).click();await port(n).click();await d.locator('[data-visual-review]').click();await expect(d.locator('[data-visual-confirm]')).toBeEnabled();await expect(d.locator('[data-visual-save]')).toBeDisabled();};
@@ -80,8 +121,16 @@ try{
  // Server scopes and viewer permissions apply to the visual editor as well as forged requests.
  const other=await api('POST','/api/companies',{name:'Private visual scope'},201),foreign=(await api('POST',prefix+'/points?companyId='+other.id,{code:'PRIVATE',name:'Hidden',kind:'odc',status:'planned',location:'',notes:''},201)).item;
  await api('POST','/api/users',{username:'visual-reader',password:'ReadOnly-Test-123',role:'viewer',companyIds:['test-co'],moduleIds:['fiber-planner']},201);const viewer=await browser.newContext({baseURL:base,viewport:{width:1440,height:1100}});await api('POST','/api/auth/login',{username:'visual-reader',password:'ReadOnly-Test-123'},200,viewer.request);const vp=await viewer.newPage();vp.on('pageerror',e=>errors.push(e.message));await vp.goto('/');const vd=await open(vp);await vd.locator('[data-visual-face]').selectOption('front');await core(1,vp).click();await port(1,vp).click();await expect(vd.locator('[data-visual-review]')).toBeDisabled();await expect(vd.locator('[data-visual-save]')).toBeDisabled();await expect(vd.locator('[data-visual-disconnect]')).toBeDisabled();await assertTrace(2,vp);
- const end=(await api('GET',path(odc2))).ends.find(e=>e.cableId===cables[3].id);await api('POST',path(odc2)+'/links',{a:spec(end,1,1),b:{panelId:panels[1].id,first:1,last:1,panelFace:'front'}},403,viewer.request);await api('GET',path(foreign),null,404,viewer.request);await viewer.close();
- assert.deepEqual(errors,[]);await writeFile('../docs/test-results/fiber-visual-browser-result.json',JSON.stringify({status:'passed',checks:['Persian map marker opens actual scoped core and panel editor','Preview/confirmation alone do not write; changed selection invalidates approval','Explicitly save cores 1 to 4 onto matching ports, grouped 1–2 and 3–4 without TX/RX inference','Close/reopen and full reload retain connections','Both cable directions and reverse origin traverse only explicit terminations, splices and adapters','Occupied selection cannot be saved','One disconnect stops trace at the gap and preserves the other three connections, cables, routes and map','Manhole passage has no optical connection','Dark narrow Persian UI remains within dialog','Viewer traces but cannot modify; foreign company point denied'],limits:['Cassette positions, equipment interfaces, connector compatibility, polarity, drag wiring and bulk edits remain open','Isolated fixture screenshots are not VM acceptance'],errors},null,2));
- console.log('PASS Fiber visual map connections: reviewed persistence, 1–4 pairs, bidirectional trace, gap preservation, Persian, scope and viewer');
+ const end=(await api('GET',path(odc2))).ends.find(e=>e.cableId===cables[3].id);await api('POST',path(odc2)+'/links',{a:spec(end,1,1),b:{panelId:panels[1].id,first:1,last:1,panelFace:'front'}},403,viewer.request);await api('GET',path(foreign),null,404,viewer.request);
+ await vd.locator('[data-visual-close]').click();const vj=await open(vp,joint);await vj.locator('[data-visual-mode]').selectOption('splice');
+ await spliceCore('a',cables[0],2,vp).click();await expect(vj.locator('[data-visual-review]')).toBeDisabled();await expect(vj.locator('[data-visual-disconnect]')).toBeDisabled();await vj.locator('[data-visual-run-trace]').click();await expect(vj.locator('[data-visual-hop="cable"]')).toHaveCount(4);
+ const jointEnds=(await api('GET',path(joint))).ends;await api('POST',path(joint)+'/links',{a:spec(jointEnds[0],1,1),b:spec(jointEnds[1],1,1)},403,viewer.request);
+ await viewer.close();
+ // The same saved splices remain inspectable in English and a narrow dark view.
+ await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('en')]);jointDialog=await open(page,joint);await jointDialog.locator('[data-visual-mode]').selectOption('splice');
+ await expect(jointDialog.locator('[data-visual-instructions]')).toContainText('two different cable ends');await expect(jointDialog.locator('[data-visual-wire="saved"]')).toHaveCount(4);
+ await page.setViewportSize({width:430,height:1000});await page.evaluate(()=>document.documentElement.setAttribute('data-theme','dark'));assert.ok(await jointDialog.evaluate(e=>e.scrollWidth<=e.clientWidth+1));await page.screenshot({path:'../docs/test-results/fiber-visual-splice-dark-en.png'});
+ assert.deepEqual(errors,[]);await writeFile('../docs/test-results/fiber-visual-browser-result.json',JSON.stringify({status:'passed',checks:['Map joint core-to-core selection, preview, explicit save of four splices and reversed endpoint order','Splice mode change invalidates approval; same-cable endpoints refused','Failed splice write refreshes without a saved line and requires new review','Saved splices survive reload, trace from either cable, cancel/delete/reconnect preserve geometry and other cores','Splice viewer read/trace but no UI or forged API writes; English and dark narrow rendering','Persian map marker opens actual scoped core and panel editor','Preview/confirmation alone do not write; changed selection invalidates approval','Explicitly save cores 1 to 4 onto matching ports, grouped 1–2 and 3–4 without TX/RX inference','Close/reopen and full reload retain connections','Both cable directions and reverse origin traverse only explicit terminations, splices and adapters','Occupied selection cannot be saved','One disconnect stops trace at the gap and preserves the other three connections, cables, routes and map','Manhole passage has no optical connection','Dark narrow Persian UI remains within dialog','Viewer traces but cannot modify; foreign company point denied'],limits:['Cassette positions, equipment interfaces, connector compatibility, polarity, drag wiring and bulk edits remain open','Isolated fixture screenshots are not VM acceptance'],errors},null,2));
+ console.log('PASS Fiber visual map splices and connections: reviewed persistence, 1–4 pairs, bidirectional trace, gap preservation, Persian, scope and viewer');
 }catch(e){if(page)await page.screenshot({path:'../docs/test-results/fiber-visual-failure.png'}).catch(()=>{});throw e;}
 finally{if(browser)await browser.close();runner.kill('SIGTERM');}

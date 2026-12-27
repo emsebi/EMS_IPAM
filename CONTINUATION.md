@@ -1,3 +1,13 @@
+# Fiber visual core-to-core splices — 2026-12-27
+
+Continue #102 from exact7f3da36e960adc0eba117c543fd00efc63a2b766, now installed as0.13.0-lab.1 on the existing VM8888 (protected apply52042630045, rehearsal52042055095). Its exact-source general52009269183 and Fiber52009269103 CI passed. Do not reapply the previous build. All user data, core image and protected services were preserved; user acceptance and full scenario remain open.
+
+Candidate0.13.1-lab.1 extends that same map-point visual editor with an explicit core-to-core splice mode. Two labeled cable/core columns select the exact ends at this point, show saved splices or a dashed preview, and require review/confirmation before atomic save. Reopening, reverse-origin tracing, confirmed disconnect and reconnect use persisted splice identities. Type/endpoint changes invalidate review; same-cable or occupied ends are refused. No cassette, TX/RX, geometric passage or mid-span cut is inferred. Existing core-to-panel mode and independent numbered duplex positions remain available. No backend, migration, permission or RADIUS change.
+
+The isolated Persian browser fixture now creates all four joint splices through map UI rather than API setup, including reverse selection order, no-write preview, failed-save recovery, mode-change invalidation, same-cable refusal, reload/trace from both ends, cancel/disconnect/gap/reconnect with unchanged cables/routes/map. Viewer/forged-write denial and English/narrow dark rendering are covered. Exact new SHA CI must be recorded in #89 separately from the deployed7f3da36; this commit does not claim VM activation. Protected exact-target rehearsal, backup/identity/rollback and new module-only apply are required before new VM delivery.
+
+Still open: cassette/tray inventory and positions, equipment interfaces/connector compatibility/polarity, drag/bulk, spans and full physical scenario/FP01–FP11 acceptance. No user-data fixture operations, actual network/device contact or old deployment workflows. Historical entries follow.
+
 # Fiber map visual connection editor — 2026-12-27
 
 Continue #102 from exact031ce689b2af1c4f5d7e45a0df45adae1fa24ada /0.12.0-lab.26. The user feedback on26December supersedes the earlier wait-for-feedback hold. That version is already installed on10.1.1.5:8888, apply51893741519/job160440998270; do not reapply the obsolete72fdd0d patch or repeat the successful installation/first-use exercise.
