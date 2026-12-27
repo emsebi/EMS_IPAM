@@ -17,17 +17,17 @@ class VisualUpgradeTests(unittest.TestCase):
   for folder in ['public','backend','migrations']:(self.old/folder).mkdir(parents=True)
   for f in m.CHANGED-{'module.json'}-m.ADDED:(self.old/f).write_text('old '+f)
   (self.old/'backend/index.mjs').write_text('frozen backend');(self.old/'migrations/013.sql').write_text('frozen migration')
-  (self.old/'module.json').write_text(json.dumps({'id':'fiber-planner','version':'0.12.0-lab.26','enabled':True,'permissions':['view','edit']}))
+  (self.old/'module.json').write_text(json.dumps({'id':'fiber-planner','version':'0.13.0-lab.1','enabled':True,'permissions':['view','edit']}))
   shutil.copytree(self.old,self.new)
   for f in m.CHANGED-{'module.json'}:(self.new/f).write_text('new '+f)
-  (self.new/'module.json').write_text((self.new/'module.json').read_text().replace('0.12.0-lab.26','0.13.0-lab.1'))
+  (self.new/'module.json').write_text((self.new/'module.json').read_text().replace('0.13.0-lab.1','0.13.1-lab.1'))
  def bound(self):
   return patch.multiple(m,PREVIOUS=m.base.module_tree(self.old),CANDIDATE=m.base.module_tree(self.new))
- def test_exact_reviewed_public_addition_with_unchanged_backend_and_schema(self):
+ def test_exact_reviewed_public_upgrade_with_unchanged_backend_and_schema(self):
   with self.bound():self.assertEqual(m.review(self.old,self.new),sorted(m.CHANGED))
  def test_unreviewed_bytes_refuse_even_when_file_is_ui(self):
   with self.bound():
-   (self.new/'public/style.css').write_text('unexpected change')
+   (self.new/'public/visual-connections-ui.mjs').write_text('unexpected change')
    with self.assertRaisesRegex(RuntimeError,'Candidate'):m.review(self.old,self.new)
  def test_old_baseline_mismatch_stops(self):
   with self.bound():
@@ -45,7 +45,7 @@ class VisualUpgradeTests(unittest.TestCase):
   p=self.new/'module.json';data=json.loads(p.read_text());data['permissions']=['admin'];p.write_text(json.dumps(data))
   with self.bound(),self.assertRaisesRegex(RuntimeError,'Manifest'):m.review(self.old,self.new)
  def test_changed_permissions_rejected(self):
-  (self.new/'public/style.css').chmod(0o600)
+  (self.new/'public/visual-connections-ui.mjs').chmod(0o600)
   with self.bound(),self.assertRaisesRegex(RuntimeError,'permissions'):m.review(self.old,self.new)
  def test_actual_candidate_and_installed_baseline(self):
   old,new=os.environ.get('FIBER_VISUAL_PREVIOUS_DIR'),os.environ.get('FIBER_VISUAL_CANDIDATE_DIR')

@@ -9,23 +9,23 @@ import sys
 spec = importlib.util.spec_from_file_location('installed_activation', Path(__file__).with_name('fiber-installed-activation.py'))
 base = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(base)
-SOURCE = '7f3da36e960adc0eba117c543fd00efc63a2b766'
-PREVIOUS = '62bf44da27b1fa7d864c8287eb1c3e7638313831a604c7e8cebbf12c062a36d8'
-CANDIDATE = '5db7ba8331fb77bc34ccc743d13c5fa9763f9ef6bf3a8b13a0bf97fecabd474e'
-CHANGED = frozenset(('module.json','public/geographic-ui.mjs','public/maps-ui.mjs','public/optical-ui.mjs','public/plant-ui.mjs','public/style.css','public/visual-connections-ui.mjs'))
-ADDED = frozenset(('public/visual-connections-ui.mjs',))
+SOURCE = '1f405e20668e1ec1f208f58828e28674bc446339'
+PREVIOUS = '5db7ba8331fb77bc34ccc743d13c5fa9763f9ef6bf3a8b13a0bf97fecabd474e'
+CANDIDATE = 'e8c11f1c5ab58e02aaa3eed95dde3fbf64b4bf75883600d4c254fad692bc48d0'
+CHANGED = frozenset(('module.json','public/visual-connections-ui.mjs'))
+ADDED = frozenset()
 
 
 def review(previous, candidate):
     before, after = base.module_inventory(previous), base.module_inventory(candidate)
-    base.require(base.module_tree(previous) == PREVIOUS, 'Installed Fiber is not exact 031ce68; no overwrite')
+    base.require(base.module_tree(previous) == PREVIOUS, 'Installed Fiber is not exact 7f3da36; no overwrite')
     base.require(base.module_tree(candidate) == CANDIDATE, 'Candidate is not the reviewed visual UI source')
     base.require(set(after)-set(before) == ADDED and set(before) <= set(after), 'Unexpected added or removed files')
     base.require(all(before[p][:2] == after[p][:2] for p in before), 'Existing type or permissions changed')
     changed = {p for p in after if before.get(p) != after[p]}
     base.require(changed == CHANGED, 'Backend, migrations or unreviewed assets changed')
     old, new = (json.loads((d/'module.json').read_text()) for d in (previous, candidate))
-    base.require(old.pop('version') == '0.12.0-lab.26' and new.pop('version') == '0.13.0-lab.1' and old == new, 'Manifest permissions or version changed')
+    base.require(old.pop('version') == '0.13.0-lab.1' and new.pop('version') == '0.13.1-lab.1' and old == new, 'Manifest permissions or version changed')
     return sorted(changed)
 
 
@@ -46,7 +46,7 @@ class VisualActivation(base.Activation):
     def prepare_rehearsal_records(self, app, db):
         self.browser(app, 'rehearsal')
         base.require(self.snapshot(app) == self.state['data'], 'Disposable UI fixture did not restore all records')
-        self.state['checks'].append('restored-VM-Persian-visual-save-reopen-trace-gap-and-owned-fixture-cleanup')
+        self.state['checks'].append('restored-VM-Persian-splice-and-termination-save-reopen-trace-gap-and-owned-fixture-cleanup')
 
     def verify_candidate(self):
         super().verify_candidate()
