@@ -2,6 +2,7 @@ import {cassetteView} from './cassettes-ui.mjs';
 import {buildLayout,colors} from './engine.mjs';
 import {previewOpticalConnection} from './optical-review.mjs';
 import {endpointKeys} from './panel-sockets.mjs';
+import {connectionCatalog,resolveConnectionEnd,parseConnectionRows,queueConnectionDrafts} from './connection-entry.mjs';
 const palette=['#1677e8','#ef8518','#239f53','#874c2a','#77838f','#ffffff','#e43838','#161616','#f2d53c','#9256cc','#ee8faf','#4fd6d6'];
 const names=['آبی','نارنجی','سبز','قهوه‌ای','خاکستری','سفید','قرمز','مشکی','زرد','بنفش','صورتی','فیروزه‌ای'];
 
@@ -13,15 +14,15 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.classList.add('fp-visual-wires');svg.setAttribute('aria-hidden','true');board.append(panels,cables,svg);
  const trace=E('section',{'data-visual-trace':'','aria-live':'polite'}),rows=E('tbody',{'data-visual-rows':''}),count=E('strong',{'data-visual-count':'','aria-live':'polite'});
  const base='/api/fiber-planner/optical/'+encodeURIComponent(pointId);
- let data=null,mode='termination',face='rear',chosenCore=null,chosenPeer=null,chosenPort=null,chosenLink=null,busy=false,ticket=0,traceTicket=0,drafts=[],uncertain=false;
+ let data=null,catalog=null,editing=null,mode='termination',face='rear',chosenCore=null,chosenPeer=null,chosenPort=null,chosenLink=null,busy=false,ticket=0,traceTicket=0,drafts=[],uncertain=false;
  const selections={a:'',b:''},tubes={a:1,b:1};
  const active=()=>dialog.isConnected&&dialog.open&&owns(),isEditable=()=>canEdit&&data?.canEdit;
  const key=e=>endpointKeys(e)[0],endKey=e=>e.cableId+':'+e.endSide;
  const faceName=v=>L(v==='front'?'Front':v==='rear'?'Rear':'Unknown face',v==='front'?'جلو':v==='rear'?'پشت':'سمت نامشخص');
  const colorName=c=>L(c,names[colors.indexOf(c)]);
  const endFor=e=>data?.ends.find(x=>x.cableId===e.cableId&&x.endSide===e.endSide);
- const label=e=>e.panelId?(data.panels.find(p=>p.id===e.panelId)?.code||'?')+' / '+e.port+' · '+faceName(e.panelFace):
-  (endFor(e)?.code||'?')+' / '+L('Core ','کور ')+e.core;
+ const entryFor=e=>e.panelId&&!['front','rear'].includes(e.panelFace)?null:catalog?.byKey.get(key(e));
+ const label=e=>entryFor(e)?.value||(e.panelId?(data.panels.find(p=>p.id===e.panelId)?.code||e.panelId)+' / '+e.port+' · '+faceName(e.panelFace):(endFor(e)?.code||e.cableId)+' / '+L('Core ','کور ')+e.core);
  const occupied=e=>data?.links.find(l=>[l.a,l.b].some(x=>endpointKeys(x,x.panelFace??l.panelFace).some(k=>endpointKeys(e).includes(k))));
  const pending=e=>drafts.some(d=>[d.a,d.b].some(x=>endpointKeys(x).some(k=>endpointKeys(e).includes(k))));
  const statusNames=e=>occupied(e)?(occupied(e).stale?L('Needs review','نیازمند بازبینی'):L('Connected','متصل')):pending(e)?L('Draft','آماده ذخیره'):L('Free','آزاد');
@@ -35,7 +36,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  const close=btn(L('Close','بستن'),()=>{if(!busy&&canClose())dialog.close();},{'data-visual-close':''});
  const reload=btn(L('Refresh and review drafts','تازه‌سازی و بررسی پیش‌نویس‌ها'),()=>{if(!busy)load('',true);},{'data-visual-refresh':''});
  const save=btn(L('Save all connections','ذخیره همه اتصال‌ها'),async()=>{
-  if(busy||!active()||!drafts.length||uncertain||!isEditable()||drafts.some(d=>d.error))return;
+  if(busy||!active()||!drafts.length||uncertain||!isEditable()||drafts.some(d=>d.error)||hasText())return;
   // Recheck the local snapshot; the server repeats all checks in one transaction.
   validateDrafts();if(drafts.some(d=>d.error)){render();return;}
   const body={connections:drafts.map(d=>d.payload)};setBusy(true);
@@ -47,7 +48,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
    uncertain=true;await load(L('Save not confirmed. Refresh and review the table before another save: ','ذخیره تأیید نشد؛ قبل از ذخیره مجدد، اطلاعات را تازه‌سازی و جدول را بررسی کنید: ')+e.message);
   }}finally{setBusy(false);}
  },{disabled:true,'data-visual-save':'',class:'btn primary'});
- const undo=btn(L('Undo last pair','برگشت آخرین جفت'),()=>{if(!busy&&drafts.length){drafts.pop();validateDrafts();render();}},{'data-visual-undo':''});
+ const undo=btn(L('Undo last pair','برگشت آخرین جفت'),()=>{if(!busy&&isEditable()&&drafts.length){const d=drafts.pop();if(editing===d)clearText();validateDrafts();render();}},{'data-visual-undo':''});
  const traceButton=btn(L('Trace both directions','ردیابی دو جهت'),async()=>{
   if(!active()||busy||!chosenCore)return;const n=++traceTicket;trace.replaceChildren();
   try{const r=await request(base+'/trace?'+new URLSearchParams({cableId:chosenCore.cableId,endSide:chosenCore.endSide,core:chosenCore.core}));if(!active()||n!==traceTicket)return;
@@ -71,15 +72,60 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  },{'data-visual-range-add':''});
  faceSelect.onchange=()=>{if(busy)return;face=faceSelect.value;clearSelection();render();};
  modeSelect.onchange=()=>{if(busy)return;mode=modeSelect.value;clearSelection();status.textContent='';render();};
- const table=E('div',{class:'fp-visual-table'},E('table',{},E('caption',{text:L('Connections · saved records and unsaved drafts','اتصال‌ها · ثبت‌شده‌ها و پیش‌نویس‌های ذخیره‌نشده')}),E('thead',{},E('tr',{},...['Source','Destination','Status','Action'].map((en,i)=>E('th',{scope:'col',text:L(en,['مبدأ','مقصد','وضعیت','عملیات'][i])})))),rows));
+ const textA=E('input',{'data-connection-text':'a','aria-label':L('Source endpoint','شناسه سر مبدأ'),list:'fp-text-a-'+pointId,autocomplete:'off',dir:'auto'}),textB=E('input',{'data-connection-text':'b','aria-label':L('Destination endpoint','شناسه سر مقصد'),list:'fp-text-b-'+pointId,autocomplete:'off',dir:'auto'});
+ const listA=E('datalist',{id:'fp-text-a-'+pointId}),listB=E('datalist',{id:'fp-text-b-'+pointId});
+ const textStatus=E('p',{'data-connection-text-status':'',role:'status'}),paste=E('textarea',{'data-connection-paste':'','aria-label':L('Paste two columns: source and destination','چسباندن دو ستون: مبدأ و مقصد'),rows:4,dir:'auto',placeholder:'ANBAR/end/44\tEDARI/start/44'});
+ const textAdd=btn(L('Add pair to table','افزودن جفت به جدول'),()=>{
+  if(busy||!active()||!isEditable()||!catalog)return;
+  try{const p={a:resolveConnectionEnd(catalog,textA.value,true),b:resolveConnectionEnd(catalog,textB.value)};queueMany([p],editing,true);clearText();updateActions();}catch(e){textStatus.textContent=errorText(e);}
+ },{'data-connection-text-add':''});
+ const textCancel=btn(L('Clear text / cancel edit','پاک‌کردن متن / لغو ویرایش'),()=>{if(!busy){clearText();updateActions();}},{'data-connection-text-cancel':''});
+ const pasteAdd=btn(L('Add pasted pairs to table','افزودن جفت‌های چسبانده‌شده به جدول'),()=>{
+  if(busy||!active()||!isEditable()||!catalog||editing)return;
+  try{queueMany(parseConnectionRows(catalog,paste.value),null,true);paste.value='';textStatus.textContent='';updateActions();}catch(e){textStatus.textContent=(e.line||e.row?L('Row ','ردیف ')+(e.line||e.row)+': ':'')+errorText(e);}
+ },{'data-connection-paste-add':''});
+ const editor=E('section',{class:'fp-connection-editor','data-connection-editor':''},E('h4',{text:L('Type or draw · one connection table','تایپ یا ترسیم · یک جدول اتصال')}),
+  E('p',{class:'fp-muted',text:L('Choose a suggestion or type code/end/core (ANBAR/end/44), or panel/face/port (PP-24/rear/1). start/end name recorded cable ends; front/rear name panel faces. Names alone cannot identify an endpoint.','از پیشنهادها انتخاب کنید یا کد/سر/کور (ANBAR/end/44) و برای پنل کد/سمت/پورت (PP-24/rear/1) بنویسید. start/end ابتدای/انتهای کابل و front/rear جلو/پشت پنل است. نام به‌تنهایی شناسه سر اتصال نیست.')}),
+  E('div',{class:'fp-connection-inputs'},E('label',{},L('Source endpoint','شناسه سر مبدأ'),textA,listA),E('label',{},L('Destination endpoint','شناسه سر مقصد'),textB,listB)),
+  E('div',{class:'fp-toolbar'},textAdd,textCancel),E('details',{'data-connection-paste-box':''},E('summary',{text:L('Paste pairs from two spreadsheet columns','چسباندن جفت‌ها از دو ستون جدول')}),E('p',{text:L('One pair per line, separated by a Tab. All rows must be valid; nothing is written until Save all.','هر خط یک جفت؛ دو ستون با Tab جدا شوند. همه ردیف‌ها باید معتبر باشند؛ تا «ذخیره همه» چیزی ثبت نمی‌شود.')}),paste,pasteAdd),textStatus);
+ const search=E('input',{type:'search','data-connection-search':'','aria-label':L('Search connections','جستجوی اتصال‌ها'),placeholder:L('Search name, code, core or status','جستجوی نام، کد، کور یا وضعیت')}),shown=E('span',{'data-connection-shown':'','aria-live':'polite'});
+ const table=E('div',{class:'fp-visual-table'},E('table',{},E('caption',{text:L('Connections · saved records and unsaved drafts','اتصال‌ها · ثبت‌شده‌ها و پیش‌نویس‌های ذخیره‌نشده')}),E('thead',{},E('tr',{},...['Point / operation','Source','Destination','Status','Action'].map((en,i)=>E('th',{scope:'col',text:L(en,['نقطه / عمل','مبدأ','مقصد','وضعیت','عملیات'][i])})))),rows));
+ textA.oninput=()=>{suggestions();updateActions();};textB.oninput=textA.oninput;paste.oninput=()=>updateActions();search.oninput=()=>renderTable();
  dialog.append(E('header',{class:'fp-toolbar'},E('h3',{text:L('Inside: ','نمای داخلی: ')+(pointLabel||L('Selected point','نقطه انتخاب‌شده'))}),close),instructions,
   E('div',{class:'fp-toolbar'},E('label',{},L('Connection type: ','نوع اتصال: '),modeSelect),E('label',{},L('Panel face: ','سمت پنل: '),faceSelect),reload),status,board,
   E('details',{class:'fp-visual-range'},E('summary',{text:L('Connect a numbered range','اتصال یک بازه شماره‌دار')}),E('div',{class:'fp-toolbar'},E('label',{},L('Source from','مبدأ از'),rangeFirst),E('label',{},L('to','تا'),rangeLast),E('label',{},L('Destination starts at','مقصد از'),rangeTarget),rangeAdd)),
-  table,E('div',{class:'fp-visual-savebar'},count,undo,save),E('div',{class:'fp-toolbar'},traceButton,remove),cassettes.root,trace,
+  editor,E('div',{class:'fp-toolbar'},search,shown),table,E('div',{class:'fp-visual-savebar'},count,undo,save),E('div',{class:'fp-toolbar'},traceButton,remove),cassettes.root,trace,
   E('p',{class:'fp-muted',text:L('Recorded cable ends only. A passing route is not a cut or splice. Switch interfaces and mid-span cuts are not edited here.','فقط سر کابل‌های ثبت‌شده؛ عبور مسیر، برش یا فیوژن نیست. برش میانی و اینترفیس سوئیچ در این نما ویرایش نمی‌شوند.')}));
- function errorText(e){return L({'occupied':'An endpoint is occupied or already in the draft table.','endpoint':'Select both cable ends, or a panel socket.','same-cable':'Choose a different physical cable for B.','range':'Invalid numbered range.','limit':'Maximum 288 draft pairs.'}[e.message]||e.message,{'occupied':'سر اتصال اشغال است یا قبلاً در جدول پیش‌نویس آمده است.','endpoint':'دو سر کابل یا سوکت پنل مقصد را انتخاب کنید.','same-cable':'برای B یک کابل فیزیکی دیگر انتخاب کنید.','range':'بازه شماره‌دار نامعتبر است.','limit':'حداکثر ۲۸۸ جفت در هر ذخیره.'}[e.message]||e.message);}
- function canClose(){return !drafts.length||confirm(L('Close and discard unsaved draft pairs?','بستن و کنارگذاشتن جفت‌های ذخیره‌نشده؟'));}
- function setBusy(value){busy=value;if(!dialog.isConnected)return;for(const el of dialog.querySelectorAll('button,input,select'))el.disabled=value;if(!value)render();cassettes.setBusy(value);}
+ function errorText(e){const messages={
+  occupied:['An endpoint is occupied or already in the draft table.','سر اتصال اشغال است یا قبلاً در جدول پیش‌نویس آمده است.'],endpoint:['Select both cable ends, or a panel socket.','دو سر کابل یا سوکت پنل مقصد را انتخاب کنید.'],
+  'same-cable':['Choose a different physical cable for B.','برای B یک کابل فیزیکی دیگر انتخاب کنید.'],range:['Invalid numbered range.','بازه شماره‌دار نامعتبر است.'],limit:['Maximum 288 draft pairs.','حداکثر ۲۸۸ جفت در هر ذخیره.'],
+  'text-endpoint':['Endpoint not found at this point. Choose an exact suggestion or code/end/number.','این سر اتصال در این نقطه پیدا نشد؛ پیشنهاد دقیق یا کد/سر/شماره را انتخاب کنید.'],
+  'ambiguous-endpoint':['This identifier is ambiguous. Choose the suggestion with the physical ID.','این شناسه مبهم است؛ پیشنهاد دارای شناسه فیزیکی را انتخاب کنید.'],
+  'source-cable':['The source must be a recorded cable core.','مبدأ باید کور یک کابل ثبت‌شده باشد.'],
+  'two-columns':['Paste two Tab-separated columns, one pair per line.','دو ستون جداشده با Tab بچسبانید؛ هر خط یک جفت.'],
+  'panel-changed':['Panel changed; refresh and select its socket again.','پنل تغییر کرده؛ تازه‌سازی و سوکت آن را دوباره انتخاب کنید.'],
+  'draft-missing':['This draft is no longer in the queue. Cancel the edit and review saved rows.','این پیش‌نویس دیگر در صف نیست؛ ویرایش را لغو و ردیف‌های ثبت‌شده را بررسی کنید.'],
+  'text-pending':['Add the typed pairs to the table or cancel the text edit before continuing.','ابتدا متن را به جدول اضافه کنید یا ویرایش متن را لغو کنید.']
+ };return messages[e.message]?L(...messages[e.message]):e.message;}
+ function hasText(){return !!(editing||textA.value.trim()||textB.value.trim()||paste.value.trim());}
+ function clearText(){editing=null;textA.value=textB.value=paste.value='';textStatus.textContent='';suggestions();}
+ function canClose(){return (!drafts.length&&!hasText())||confirm(L('Close and discard unsaved pairs and text?','بستن و کنارگذاشتن جفت‌ها و متن ذخیره‌نشده؟'));}
+ function setBusy(value){busy=value;if(!dialog.isConnected)return;for(const el of dialog.querySelectorAll('button,input,select,textarea'))el.disabled=value;if(!value)render();cassettes.setBusy(value);}
+ function suggestions(){
+  for(const [input,list,source] of [[textA,listA,true],[textB,listB,false]]){
+   const q=input.value.trim().toLocaleLowerCase();list.replaceChildren();if(!catalog)return;
+   const found=catalog.entries.filter(e=>(!source||e.endpoint.cableId)&&(!q||[e.value,e.short,e.id].some(s=>s.toLocaleLowerCase().includes(q)))).slice(0,100);
+   list.append(...found.map(e=>E('option',{value:e.value,label:e.short+' · '+statusNames(e.endpoint)})));
+  }
+ }
+ function focusDraft(d){
+  mode=d.b.cableId?'splice':'termination';modeSelect.value=mode;
+  if(d.b.panelId){face=d.b.panelFace;faceSelect.value=face;}
+  for(const [role,e] of [['a',d.a],['b',d.b]])if(e.cableId){selections[role]=endKey(e);const end=endFor(e);if(end)tubes[role]=buildLayout({cableId:end.cableId,...end.profile}).find(t=>t.cores.some(c=>c.number===e.core))?.number||1;}
+ }
+ function editDraft(d){if(busy||!active()||!isEditable())return;if(hasText()){textStatus.textContent=errorText(new Error('text-pending'));return;}
+  editing=d;textA.value=label(d.a);textB.value=label(d.b);clearSelection();focusDraft(d);render();textA.focus();editor.scrollIntoView({block:'nearest'});
+ }
  function cableSpec(c,last=c.core){const e=endFor(c);if(!e)throw new Error('endpoint');return {cableId:e.cableId,endSide:e.endSide,routeId:e.routeId,routeRevision:e.routeRevision,stepId:e.stepId,first:c.core,last};}
  function panelSpec(p,last=p.port){const panel=data.panels.find(x=>x.id===p.panelId);if(!panel)throw new Error('endpoint');return {panelId:p.panelId,panelFace:p.panelFace,panelRevision:panel.revision,first:p.port,last};}
  function payload(){if(!chosenCore||!target())throw new Error('endpoint');return {a:cableSpec(chosenCore),b:mode==='splice'?cableSpec(chosenPeer):panelSpec(chosenPort)};}
@@ -87,13 +133,21 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
    for(const e of [d.payload.a,d.payload.b])if(e.panelId&&data.panels.find(p=>p.id===e.panelId)?.revision!==e.panelRevision)throw new Error(L('Panel changed; remove and select again.','پنل تغییر کرده؛ این جفت را حذف و دوباره انتخاب کنید.'));
    previewOpticalConnection({...data,links},d.payload);links.push({a:d.a,b:d.b});
   }catch(e){d.error=errorText(e);}}}
- function queue(p){
-  const reviewed=previewOpticalConnection({...data,links:[...data.links,...drafts.map(d=>({a:d.a,b:d.b}))]},p);
-  if(drafts.length+reviewed.rows.length>288)throw new Error('limit');
-  for(const row of reviewed.rows){const a={cableId:row.a.cableId,endSide:row.a.endSide,core:row.a.core},b=row.b.cableId?{cableId:row.b.cableId,endSide:row.b.endSide,core:row.b.core}:{panelId:row.b.panelId,panelFace:row.b.panelFace,port:row.b.port};drafts.push({a,b,payload:{a:{...p.a,first:a.core,last:a.core},b:{...p.b,first:b.core??b.port,last:b.core??b.port}}});}
-  clearSelection();status.textContent=L('Pair(s) added to drafts. Select the next pair or save all.','جفت‌ها به پیش‌نویس اضافه شدند؛ جفت بعدی را انتخاب کنید یا همه را ذخیره کنید.');render();
+ function queue(p){if(hasText())throw new Error('text-pending');queueMany([p]);}
+ function queueMany(payloads,replace=null,focus=false){
+  const next=queueConnectionDrafts(data,drafts,payloads,replace),selected=replace?next[drafts.indexOf(replace)]:next.at(-1);
+  drafts=next;clearSelection();if(focus&&selected)focusDraft(selected);validateDrafts();
+  status.textContent=L('Pair(s) added to drafts. Select the next pair or save all.','جفت‌ها به پیش‌نویس اضافه شدند؛ جفت بعدی را انتخاب کنید یا همه را ذخیره کنید.');render();
  }
- function updateActions(){save.disabled=busy||!isEditable()||!drafts.length||uncertain||drafts.some(d=>d.error);undo.disabled=busy||!drafts.length||!isEditable();remove.disabled=busy||!isEditable()||!chosenLink;traceButton.disabled=busy||!chosenCore;faceSelect.disabled=busy||mode==='splice';rangeAdd.disabled=busy||!isEditable();count.textContent=L('Ready to save: ','آماده ذخیره: ')+drafts.filter(d=>!d.error).length+(uncertain?L(' · Refresh required',' · نیازمند تازه‌سازی'):'');}
+ function updateActions(){
+  const blocked=busy||!active()||!isEditable();
+  save.disabled=blocked||!drafts.length||uncertain||drafts.some(d=>d.error)||hasText();undo.disabled=blocked||!drafts.length||!!editing;
+  remove.disabled=blocked||!chosenLink;traceButton.disabled=busy||!chosenCore;faceSelect.disabled=busy||mode==='splice';rangeAdd.disabled=blocked||hasText();
+  textA.disabled=textB.disabled=paste.disabled=blocked;paste.disabled||=!!editing;
+  textAdd.disabled=blocked||!textA.value.trim()||!textB.value.trim()||!!paste.value.trim();textCancel.disabled=busy||!hasText();pasteAdd.disabled=blocked||!!editing||!paste.value.trim()||!!textA.value.trim()||!!textB.value.trim();
+  textAdd.textContent=editing?L('Apply draft edit','اعمال ویرایش پیش‌نویس'):L('Add pair to table','افزودن جفت به جدول');editor.hidden=!canEdit;
+  count.textContent=L('Ready to save (all rows): ','آماده ذخیره (همه ردیف‌ها): ')+drafts.filter(d=>!d.error).length+(uncertain?L(' · Refresh required',' · نیازمند تازه‌سازی'):'')+(hasText()?L(' · Text has not been added',' · متن هنوز به جدول اضافه نشده'):'');
+ }
  function choose(e,role='a'){
   if(busy||!active())return;reset();chosenLink=occupied(e)||null;
   if(e.cableId){if(mode==='splice'&&role==='b')chosenPeer=e;else chosenCore=e;}else chosenPort=e;
@@ -123,8 +177,19 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   for(const c of t.cores){const e={cableId:end.cableId,endSide:end.endSide,core:c.number},k=key(e);cores.append(btn(String(c.number),()=>choose(e,role),{'data-visual-core':c.number,'data-visual-cable':end.cableId,'data-visual-end':end.endSide,'data-visual-role':role,'data-visual-key':role+':'+k,'data-connected':String(!!occupied(e)),'data-draft':String(pending(e)),'aria-pressed':String(!!selected&&key(selected)===k),'aria-label':label(e)+' · '+colorName(c.color)+(c.marker?' · '+c.marker:'')+' · '+statusNames(e),style:'--core-color:'+palette[colors.indexOf(c.color)]}));}
   section.append(cores);into.append(section);
  }
- function renderTable(){rows.replaceChildren();for(const d of drafts){const tr=E('tr',{'data-visual-row':'draft','data-invalid':String(!!d.error)},E('td',{text:label(d.a)}),E('td',{text:label(d.b)}),E('td',{text:d.error||L('Unsaved','ذخیره‌نشده')}),E('td',{},btn(L('Remove draft','حذف پیش‌نویس'),()=>{if(!busy){drafts=drafts.filter(x=>x!==d);validateDrafts();render();}},{disabled:!isEditable(),'data-visual-remove-draft':''})));rows.append(tr);}
-  for(const l of data.links){const a={...l.a,panelFace:l.a.panelFace??l.panelFace},b={...l.b,panelFace:l.b.panelFace??l.panelFace};rows.append(E('tr',{'data-visual-row':'saved'},E('td',{text:label(a)}),E('td',{text:label(b)}),E('td',{text:l.stale?L('Needs review','نیازمند بازبینی'):L('Saved','ذخیره‌شده')}),E('td',{},btn(L('Inspect','نمایش'),()=>{mode=l.kind==='splice'?'splice':'termination';modeSelect.value=mode;if(l.kind==='termination'){face=l.panelFace==='front'?'front':'rear';faceSelect.value=face;}choose(a.cableId?a:b);},{'data-visual-inspect':l.id}))));}
+ function renderTable(){
+  rows.replaceChildren();if(!data)return;const q=search.value.trim().toLocaleLowerCase();let visible=0;
+  const kind=b=>b.cableId?L('Splice','فیوژن'):L('Termination','اتصال به پنل');
+  const matches=(a,b,state)=>[pointLabel||pointId,kind(b),label(a),label(b),state,entryFor(a)?.short||'',entryFor(b)?.short||''].join(' ').toLocaleLowerCase().includes(q);
+  for(const d of drafts){const state=d.error||L('Unsaved','ذخیره‌نشده');if(!matches(d.a,d.b,state))continue;visible++;
+   rows.append(E('tr',{'data-visual-row':'draft','data-invalid':String(!!d.error)},E('td',{text:(pointLabel||pointId)+' · '+kind(d.b)}),E('td',{text:label(d.a),dir:'auto'}),E('td',{text:label(d.b),dir:'auto'}),E('td',{text:state}),E('td',{},
+    btn(L('Edit draft','ویرایش پیش‌نویس'),()=>editDraft(d),{disabled:busy||!isEditable(),'data-connection-edit':''}),
+    btn(L('Remove draft','حذف پیش‌نویس'),()=>{if(!busy&&isEditable()){drafts=drafts.filter(x=>x!==d);if(editing===d)clearText();validateDrafts();render();}},{disabled:busy||!isEditable(),'data-visual-remove-draft':''}))));
+  }
+  for(const l of data.links){const a={...l.a,panelFace:l.a.panelFace??l.panelFace},b={...l.b,panelFace:l.b.panelFace??l.panelFace},state=l.stale?L('Needs review','نیازمند بازبینی'):L('Saved','ذخیره‌شده');if(!matches(a,b,state))continue;visible++;
+   rows.append(E('tr',{'data-visual-row':'saved'},E('td',{text:(pointLabel||pointId)+' · '+kind(b)}),E('td',{text:label(a),dir:'auto'}),E('td',{text:label(b),dir:'auto'}),E('td',{text:state}),E('td',{},btn(L('Inspect','نمایش'),()=>{mode=l.kind==='splice'?'splice':'termination';modeSelect.value=mode;if(l.kind==='termination'){face=l.panelFace==='front'?'front':'rear';faceSelect.value=face;}choose(a.cableId?a:b);},{'data-visual-inspect':l.id}))));
+  }
+  shown.textContent=L('Shown: ','نمایش: ')+visible+' / '+(drafts.length+data.links.length);
  }
  function render(){
   if(!active()||!data)return;board.dataset.mode=mode;
@@ -138,7 +203,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   }
   if(!data.ends.length)cables.append(E('p',{text:L('No eligible cable ends. A passing route does not create an end.','سر کابل قابل اتصال وجود ندارد؛ عبور مسیر، سر کابل ایجاد نمی‌کند.')}));
   if(mode==='termination'&&!data.panels.length)panels.append(E('p',{text:L('No panel recorded here. Create it in the connection details first.','پچ پنل این نقطه ثبت نشده؛ ابتدا آن را در جزئیات اتصالات ایجاد کنید.')}));
-  renderTable();cassettes.update(data,chosenLink,isEditable()&&!drafts.length,mode==='splice');updateActions();requestAnimationFrame(draw);
+  renderTable();suggestions();cassettes.update(data,chosenLink,isEditable()&&!drafts.length&&!hasText(),mode==='splice');updateActions();requestAnimationFrame(draw);
  }
  function draw(){
   if(!active()||!data)return;svg.replaceChildren();const rect=board.getBoundingClientRect();svg.setAttribute('viewBox',`0 0 ${rect.width} ${rect.height}`);
@@ -152,8 +217,8 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   for(const d of drafts)if(!d.error&&((mode==='splice'&&d.b.cableId)||(mode==='termination'&&d.b.panelFace===face)))wire(d.a,d.b,true);
  }
  async function load(message='',reviewUncertain=false){
-  const n=++ticket;data=null;clearSelection();cassettes.update(null,null,false,mode==='splice');cables.replaceChildren();panels.replaceChildren();svg.replaceChildren();updateActions();status.textContent=L('Loading saved connections…','در حال دریافت اتصال‌های ثبت‌شده…');
-  try{const [result,locations]=await Promise.all([request(base),request(base+'/cassettes')]);if(!active()||n!==ticket)return;data={...result,...locations};
+  const n=++ticket;data=null;catalog=null;clearSelection();cassettes.update(null,null,false,mode==='splice');cables.replaceChildren();panels.replaceChildren();svg.replaceChildren();updateActions();status.textContent=L('Loading saved connections…','در حال دریافت اتصال‌های ثبت‌شده…');
+  try{const [result,locations]=await Promise.all([request(base),request(base+'/cassettes')]);if(!active()||n!==ticket)return;data={...result,...locations};catalog=connectionCatalog(data);
    if(reviewUncertain)uncertain=false;
    // A saved response can be lost. Reconcile only exact endpoint pairs; never
    // replace occupied endpoints or rebase a stale route/panel revision silently.

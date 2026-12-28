@@ -1,0 +1,78 @@
+import {buildLayout} from './engine.mjs';
+import {endpointKeys} from './panel-sockets.mjs';
+import {previewOpticalConnection} from './optical-review.mjs';
+
+const endpointKey = e => endpointKeys(e)[0];
+const marked = (color, marker) => color + (marker ? '(' + marker + ')' : '');
+
+// Labels are a projection of this point's scoped snapshot, never identifiers
+// parsed into writes. Route/step/revision and physical IDs come from the snapshot.
+export function connectionCatalog(data) {
+ const entries = [];
+ for (const end of data.ends) {
+  for (const tube of buildLayout({cableId:end.cableId,...end.profile})) for (const core of tube.cores) {
+   const endpoint = {cableId:end.cableId,endSide:end.endSide,core:core.number};
+   const label = `${end.name} [${end.code}] · f${end.profile.total}-t${tube.number}:${marked(tube.color,tube.marker)}-c${core.local}:${marked(core.color,core.marker)}-${core.number} · ${end.endSide}`;
+   entries.push({endpoint,label,short:`${end.code}/${end.endSide}/${core.number}`,spec:{cableId:end.cableId,endSide:end.endSide,routeId:end.routeId,routeRevision:end.routeRevision,stepId:end.stepId,first:core.number,last:core.number}});
+  }
+ }
+ for (const panel of data.panels) for (const face of ['front','rear']) for (let port=1;port<=panel.adapters*(panel.duplex?2:1);port++) {
+  const endpoint = {panelId:panel.id,panelFace:face,port};
+  entries.push({endpoint,label:`${panel.name} [${panel.code}] · port${port} · ${face}`,short:`${panel.code}/${face}/${port}`,spec:{panelId:panel.id,panelFace:face,panelRevision:panel.revision,first:port,last:port}});
+ }
+ const aliases = new Map(), byKey = new Map();
+ const add = (alias,entry) => {const matches=aliases.get(alias)||[];if(!matches.includes(entry))matches.push(entry);aliases.set(alias,matches);};
+ for (const entry of entries) {
+  entry.id = 'id:'+endpointKey(entry.endpoint);
+  if(byKey.has(endpointKey(entry.endpoint)))throw new Error('duplicate-endpoint');
+  byKey.set(endpointKey(entry.endpoint),entry);
+  for(const alias of [entry.label,entry.short,entry.id])add(alias,entry);
+ }
+ for(const entry of entries){entry.value=aliases.get(entry.label).length===1?entry.label:entry.label+' · '+entry.id;add(entry.value,entry);}
+ return {entries,byKey,aliases};
+}
+
+export function resolveConnectionEnd(catalog, text, source=false) {
+ const matches=catalog.aliases.get(String(text).trim())||[];
+ if(!matches.length)throw new Error('text-endpoint');
+ if(matches.length!==1)throw new Error('ambiguous-endpoint');
+ const entry=matches[0];
+ if(source&&!entry.endpoint.cableId)throw new Error('source-cable');
+ return structuredClone(entry.spec);
+}
+
+export function parseConnectionRows(catalog, text) {
+ const lines=String(text).split(/\r?\n/), payloads=[];
+ for(const [index,line] of lines.entries()){
+  if(!line.trim())continue;
+  try{
+   const cells=line.split('\t');if(cells.length!==2||cells.some(c=>!c.trim()))throw new Error('two-columns');
+   if(payloads.length>=288)throw new Error('limit');
+   payloads.push({a:resolveConnectionEnd(catalog,cells[0],true),b:resolveConnectionEnd(catalog,cells[1])});
+  }catch(e){e.line=index+1;throw e;}
+ }
+ if(!payloads.length)throw new Error('two-columns');
+ return payloads;
+}
+
+// The graphic, typed row and TSV paste share this all-or-nothing LOCAL queue.
+// The existing batch API remains the authority for atomic persistence and scope.
+export function queueConnectionDrafts(data, previous, payloads, replace=null) {
+ if(replace&&!previous.includes(replace))throw new Error('draft-missing');
+ const kept=previous.filter(d=>d!==replace), links=[...data.links,...kept.map(d=>({a:d.a,b:d.b}))], added=[];
+ for(const [index,payload] of payloads.entries()){
+  try{
+   for(const spec of [payload.a,payload.b])if(spec?.panelId&&data.panels.find(p=>p.id===spec.panelId)?.revision!==spec.panelRevision)throw new Error('panel-changed');
+   const reviewed=previewOpticalConnection({...data,links},payload);
+   if(kept.length+added.length+reviewed.rows.length>288)throw new Error('limit');
+   for(const row of reviewed.rows){
+    const a={cableId:row.a.cableId,endSide:row.a.endSide,core:row.a.core};
+    const b=row.b.cableId?{cableId:row.b.cableId,endSide:row.b.endSide,core:row.b.core}:{panelId:row.b.panelId,panelFace:row.b.panelFace,port:row.b.port};
+    const d={a,b,payload:{a:{...payload.a,first:a.core,last:a.core},b:{...payload.b,first:b.core??b.port,last:b.core??b.port}}};
+    added.push(d);links.push({a,b});
+   }
+  }catch(e){e.row=index+1;throw e;}
+ }
+ if(replace){const next=[...previous];next.splice(previous.indexOf(replace),1,...added);return next;}
+ return [...kept,...added];
+}

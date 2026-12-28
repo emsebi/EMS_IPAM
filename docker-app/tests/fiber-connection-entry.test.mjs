@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {connectionCatalog,resolveConnectionEnd,parseConnectionRows,queueConnectionDrafts} from '../../modules/fiber-planner/public/connection-entry.mjs';
+
+const end=(id,code,side)=>({cableId:id,code,name:'Duplicate name',endSide:side,routeId:'route-'+id,routeRevision:3,stepId:'step-'+id,profile:{total:144,tubes:Array(12).fill(12)}});
+const snapshot=()=>({ends:[end('id-a','ANBAR','end'),end('id-b','EDARI','start')],panels:[{id:'p1',code:'PP-24',name:'Panel',revision:2,adapters:12,duplex:true}],links:[]});
+const pair=(catalog,a,b)=>({a:resolveConnectionEnd(catalog,a,true),b:resolveConnectionEnd(catalog,b)});
+
+test('Readable absolute core 44 uses the actual tube 4/local core 8 and immutable route identity',()=>{
+ const data=snapshot(),catalog=connectionCatalog(data),entry=catalog.entries.find(e=>e.short==='ANBAR/end/44');
+ assert.match(entry.label,/Duplicate name \[ANBAR\].*f144-t4:brown-c8:black-44.*end$/);
+ const spec=resolveConnectionEnd(catalog,entry.value,true);
+ assert.deepEqual(spec,{cableId:'id-a',endSide:'end',routeId:'route-id-a',routeRevision:3,stepId:'step-id-a',first:44,last:44});
+ spec.routeRevision=99;assert.equal(resolveConnectionEnd(catalog,entry.id).routeRevision,3);
+ assert.equal(resolveConnectionEnd(catalog,'EDARI/start/44').cableId,'id-b');
+ assert.throws(()=>resolveConnectionEnd(catalog,'Duplicate name'),/text-endpoint/);
+});
+test('Nonuniform profiles and manufacturer repeat markings do not assume 12 cores per tube',()=>{
+ const data=snapshot();data.ends[0].profile={total:30,tubes:[6,24],coreMarkers:[{default:'one ring',black:'white ring'}]};
+ const catalog=connectionCatalog(data),label=n=>catalog.entries.find(e=>e.short==='ANBAR/end/'+n).label;
+ assert.match(label(8),/f30-t2:orange-c2:orange-8/);
+ assert.match(label(26),/t2:orange-c20:black\(white ring\)-26/);
+ data.ends[0].profile={total:13,tubes:Array(13).fill(1),tubeMarkers:[{default:'two rings',black:'white rings'}]};
+ assert.match(connectionCatalog(data).entries.find(e=>e.short==='ANBAR/end/13').label,/t13:blue\(two rings\)-c1:blue-13/);
+});
+test('Duplicate names or codes never resolve to the first physical cable silently',()=>{
+ const data=snapshot();data.ends[1].code='ANBAR';data.ends[1].endSide='end';const catalog=connectionCatalog(data);
+ const entries=catalog.entries.filter(e=>e.short==='ANBAR/end/1');assert.equal(entries.length,2);
+ assert.throws(()=>resolveConnectionEnd(catalog,'ANBAR/end/1'),/ambiguous-endpoint/);
+ assert.throws(()=>resolveConnectionEnd(catalog,entries[0].label),/ambiguous-endpoint/);
+ for(const entry of entries){assert.ok(entry.value.includes(entry.id));assert.equal(resolveConnectionEnd(catalog,entry.value).cableId,entry.endpoint.cableId);}
+});
+test('Panel front/rear sockets are explicit, have no fabricated tube or polarity, and cannot be cable sources',()=>{
+ const catalog=connectionCatalog(snapshot()),front=catalog.entries.find(e=>e.short==='PP-24/front/1'),rear=catalog.entries.find(e=>e.short==='PP-24/rear/1');
+ assert.notEqual(front.id,rear.id);assert.equal(front.label,'Panel [PP-24] · port1 · front');
+ assert.deepEqual(resolveConnectionEnd(catalog,rear.value),{panelId:'p1',panelFace:'rear',panelRevision:2,first:1,last:1});
+ assert.throws(()=>resolveConnectionEnd(catalog,front.value,true),/source-cable/);
+ for(const text of ['PP-24/1','ANBAR/start/1','ANBAR/end/0','ANBAR/end/145','FOREIGN/end/1','PATCH/A/1'])assert.throws(()=>resolveConnectionEnd(catalog,text),/text-endpoint/);
+ const data=snapshot();data.ends[0].profile={total:4};assert.throws(()=>connectionCatalog(data),/invalid explicit cable layout/); // no guessed tube for an unmodelled drop
+});
+test('TSV rows accept suggestions and compact codes, reject malformed or ambiguous input with its line',()=>{
+ const catalog=connectionCatalog(snapshot()),full=catalog.entries.find(e=>e.short==='ANBAR/end/44').value;
+ const rows=parseConnectionRows(catalog,full+'\tEDARI/start/44\r\n ANBAR/end/45 \t PP-24/rear/1 \r\n');
+ assert.deepEqual(rows.map(p=>[p.a.first,p.b.first]),[[44,44],[45,1]]);
+ for(const text of ['ANBAR/end/1 EDARI/start/1','ANBAR/end/1\t','\tEDARI/start/1','ANBAR/end/1\tEDARI/start/1\textra',''])assert.throws(()=>parseConnectionRows(catalog,text),/two-columns/);
+ assert.throws(()=>parseConnectionRows(catalog,'ANBAR/end/1\tEDARI/start/1\nFOREIGN/end/2\tEDARI/start/2'),e=>e.message==='text-endpoint'&&e.line===2);
+ assert.throws(()=>parseConnectionRows(catalog,Array(289).fill('ANBAR/end/1\tEDARI/start/1').join('\n')),/limit/);
+});
+test('Graphic and text drafts share occupancy; one bad pasted pair leaves the entire original queue untouched',()=>{
+ const data=snapshot(),catalog=connectionCatalog(data),previous=queueConnectionDrafts(data,[],[pair(catalog,'ANBAR/end/1','EDARI/start/1')]),before=structuredClone(previous),original=structuredClone(data);
+ const rows=parseConnectionRows(catalog,'ANBAR/end/2\tEDARI/start/2\nANBAR/end/3\tEDARI/start/1');
+ assert.throws(()=>queueConnectionDrafts(data,previous,rows),e=>e.message==='occupied'&&e.row===2);
+ assert.deepEqual(previous,before);assert.deepEqual(data,original);
+ const next=queueConnectionDrafts(data,previous,parseConnectionRows(catalog,'ANBAR/end/2\tEDARI/start/2\nANBAR/end/3\tEDARI/start/3'));
+ assert.deepEqual(next.map(d=>[d.a.core,d.b.core]),[[1,1],[2,2],[3,3]]);assert.deepEqual(previous,before);
+ assert.throws(()=>queueConnectionDrafts(data,[],[pair(catalog,'ANBAR/end/5','ANBAR/end/6')]),/same-cable/);
+});
+test('Editing one queued pair preserves order, other pairs and the original on conflict',()=>{
+ const data=snapshot(),catalog=connectionCatalog(data),previous=queueConnectionDrafts(data,[],parseConnectionRows(catalog,'ANBAR/end/1\tEDARI/start/1\nANBAR/end/2\tEDARI/start/2'));
+ const next=queueConnectionDrafts(data,previous,[pair(catalog,'ANBAR/end/1','EDARI/start/4')],previous[0]);
+ assert.deepEqual(next.map(d=>[d.a.core,d.b.core]),[[1,4],[2,2]]);assert.deepEqual(previous.map(d=>[d.a.core,d.b.core]),[[1,1],[2,2]]);
+ assert.throws(()=>queueConnectionDrafts(data,previous,[pair(catalog,'ANBAR/end/1','EDARI/start/2')],previous[0]),/occupied/);
+ assert.throws(()=>queueConnectionDrafts(data,previous,[pair(catalog,'ANBAR/end/1','EDARI/start/4')],{}),/draft-missing/);
+});
+test('Fresh snapshot rejects stale route/panel specs; occupied legacy faces cannot be overwritten',()=>{
+ const data=snapshot(),catalog=connectionCatalog(data),payload=pair(catalog,'ANBAR/end/44','PP-24/front/1');
+ data.panels[0].revision++;assert.throws(()=>queueConnectionDrafts(data,[],[payload]),/panel-changed/);data.panels[0].revision--;
+ data.ends[0].routeRevision++;assert.throws(()=>queueConnectionDrafts(data,[],[payload]),/endpoint/);data.ends[0].routeRevision--;
+ data.links=[{a:{cableId:'id-b',endSide:'start',core:12},b:{panelId:'p1',port:1}}];
+ assert.throws(()=>queueConnectionDrafts(data,[],[payload]),/occupied/);
+ data.links[0].b.panelFace='rear';assert.equal(queueConnectionDrafts(data,[],[payload]).length,1);
+});

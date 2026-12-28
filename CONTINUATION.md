@@ -1,6 +1,9 @@
 ## 2026-12-28 — independent visual cable selection and atomic connection queue
 
-PR #102 continues from f82f416 (cassette CI green, not deployed). New 0.15.0-lab.1: independent A/B cable ends, persistent draft pairs, undo/remove, numbered range and one atomic Save; physical one-row panel sockets. Contract and remaining acceptance: docs/FIBER-VISUAL-ACCEPTANCE-FA.md. Candidate is not installed; last proven VM Fiber remains 0.13.1-lab.1 / 1f405e2 (52113863002). No RADIUS changes. Batch API local targeted tests pass; ordinary Persian 144-core browser and exact-source CI pending. Migration014 from prior HEAD still requires additive protected rehearsal before any deployment. Do not apply the obsolete72fdd0d patch or repeat the installed build.
+PR #102 continues from b7046de. That exact source (0.15.0-lab.1) is installed on app8888: preparation52236504645 restored the private backup and proved migration014 plus rollback, activation52237430485/job161538989574 succeeded, existing data/core image/protected containers unchanged. Do not repeat that installation. User acceptance remains open; see #89/comment8135205162.
+
+New 0.16.0-lab.1 adds typed endpoint selection, editable draft rows, two-column TSV paste and search in the SAME visual connection queue. Immutable scoped endpoint identities and revision checks feed the existing atomic batch API; ambiguous names, invalid rows and occupied endpoints cannot partially alter the local queue. One Save handles graphic and typed pairs together. Saved connection replacement, patch-cord text editing and typeless drop profiles are not delivered. The new source needs exact-SHA CI and protected module-only installation before any VM claim. RADIUS remains frozen; no backend/schema changes in this increment. Contract: docs/FIBER-VISUAL-ACCEPTANCE-FA.md.
+
 
 # Fiber visual cassette positions — 2026-12-27
 
