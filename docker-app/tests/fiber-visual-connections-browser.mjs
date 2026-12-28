@@ -80,7 +80,7 @@ try{
  await chooseTube('a',7);await chooseTube('b',7);await pair(73,73);
  const typePair=async(left,right)=>{await d.getByRole('combobox',{name:'شناسه سر مبدأ',exact:true}).fill(left);await d.getByRole('combobox',{name:'شناسه سر مقصد',exact:true}).fill(right);await d.getByRole('button',{name:'افزودن جفت به جدول',exact:true}).click();};
  await d.getByRole('combobox',{name:'شناسه سر مبدأ',exact:true}).fill('ANBAR/end/74');
- await expect(d.locator('datalist option[label^="ANBAR/end/74"]')).toHaveCount(1);
+ await expect(d.locator('datalist[id^="fp-text-a-"] option[label^="ANBAR/end/74"]')).toHaveCount(1);
  await expect(d.locator('[data-visual-save]')).toBeDisabled();
  await d.getByRole('combobox',{name:'شناسه سر مقصد',exact:true}).fill('EDARI/start/74');await d.getByRole('button',{name:'افزودن جفت به جدول',exact:true}).click();
  await expect(d.locator('[data-visual-row=draft]')).toHaveCount(2);await expect(d.locator('[data-visual-wire=preview]')).toHaveCount(2);
