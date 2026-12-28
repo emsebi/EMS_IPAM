@@ -2,7 +2,7 @@ import {cassetteOperation} from './cassettes.mjs';
 import {randomUUID} from 'node:crypto';
 import {uuid} from '../public/plant.mjs';
 import {buildLayout} from '../public/engine.mjs';
-import {panelFaces,socketFaces} from '../public/panel-sockets.mjs';
+import {panelFaces,socketFaces,endpointKeys} from '../public/panel-sockets.mjs';
 import {previewPatchCord} from '../public/patch-cord.mjs';
 import {opticalWalker,panelHop} from './optical-trace.mjs';
 
@@ -48,7 +48,7 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
  }
  function current(e,all){return !e.cableId||sameEnd(e,all.get(endpointKey(e)));}
  function resolve(e,ends,panels,at){
-  checked(e,['cableId','endSide','routeId','routeRevision','stepId','panelId','panelFace','first','last']);
+  checked(e,['cableId','endSide','routeId','routeRevision','stepId','panelId','panelFace','panelRevision','first','last']);
   let result,max;
   if(e.panelId){if(e.cableId||!uuid(e.panelId))throw fail('Choose one endpoint');const p=panels.find(x=>x.id===e.panelId&&x.pointId===at);if(!p)throw fail('Panel not found',404);const face=e.panelFace===undefined?'unknown':e.panelFace;if(!panelFaces.includes(face))throw fail('Choose unknown, front or rear');result={panelId:p.id,panelFace:face};max=p.adapters*(p.duplex?2:1);}
   else{if(e.panelFace!==undefined)throw fail('Only a panel endpoint has a face');const x=ends.get(endpointKey(e));if(!x||x.pointId!==at)throw fail('Cable end is not at this point or its route is ambiguous',409);if(!sameEnd(e,x))throw fail('Cable route changed. Reload before connecting.',409);
@@ -57,7 +57,7 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
   const n=Math.abs(e.last-e.first)+1,dir=e.last>=e.first?1:-1;return Array.from({length:n},(_,i)=>({...result,[result.cableId?'core':'port']:e.first+i*dir}));
  }
  return async(req,res,url,user,args)=>{
-  const match=url.pathname.match(/^\/api\/fiber-planner\/optical\/([^/]+)(?:\/(panels|links|connections|patch-cords|adapters|cassettes|cassette-positions|trace)(?:\/([^/]+))?)?$/);
+  const match=url.pathname.match(/^\/api\/fiber-planner\/optical\/([^/]+)(?:\/(panels|links|batches|connections|patch-cords|adapters|cassettes|cassette-positions|trace)(?:\/([^/]+))?)?$/);
   if(!match||!uuid(match[1]))throw fail('Point not found',404);
   const [,pointId,action,groupId]=match,method=req.method,body=['POST','PUT'].includes(method)?await readBody(req):null;
   const result=await txn(async db=>{
@@ -126,19 +126,39 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
     for(const [side,e] of [['a',b.a],['b',b.b]])await db.query('INSERT INTO fiber_planner_optical_ends(link_id,company_id,side,panel_id,port) VALUES($1,$2,$3,$4,$5)',[id,cid,side,e.panelId,e.port]);
     return{companyId:cid,payload:{id,groupId:group},status:201,operation:'patch-cord.create',auditDetails:{id,...b}};
    }
-   if(method==='POST'&&action==='links'&&!groupId){
-    checked(body,['a','b']);const a=resolve(body.a,all,panels,pointId),b=resolve(body.b,all,panels,pointId);
-    if(!a[0].cableId||a.length!==b.length)throw fail('Choose a cable and equal-size ranges');
-    if(b[0].cableId===a[0].cableId)throw fail('Choose a different cable');
-    // Lock all referenced routes; reject revisions that changed before locking.
-    for(const e of [a[0],b[0]].filter(e=>e.cableId).sort((a,b)=>a.routeId.localeCompare(b.routeId))){
-     const r=(await db.query('SELECT revision FROM fiber_planner_routes WHERE id=$1 FOR SHARE',[e.routeId])).rows[0];if(!r||r.revision!==e.routeRevision)throw fail('Route changed. Reload before connecting.',409);
+   if(method==='POST'&&['links','batches'].includes(action)&&!groupId){
+    const batch=action==='batches';checked(body,batch?['connections']:['a','b']);
+    const mappings=batch?body.connections:[body];
+    if(!Array.isArray(mappings)||!mappings.length||mappings.length>288)throw fail('Choose 1–288 connections');
+    const prepared=[],used=new Set((batch?await readLinks(db,cid,pointId):[]).flatMap(l=>[...endpointKeys(l.a,l.a.panelFace??l.panelFace),...endpointKeys(l.b,l.b.panelFace??l.panelFace)]));let count=0;
+    // Validate the entire reviewed queue before inserting. Database uniqueness,
+    // route/panel locks and the surrounding transaction also protect races.
+    for(const [index,mapping] of mappings.entries()){
+     try{
+      checked(mapping,['a','b']);const a=resolve(mapping.a,all,panels,pointId),b=resolve(mapping.b,all,panels,pointId);
+      if(!a[0].cableId||a.length!==b.length)throw fail('Choose a cable and equal-size ranges');
+      if(b[0].cableId===a[0].cableId)throw fail('Choose a different cable');
+      count+=a.length;if(count>288)throw fail('Maximum 288 connections per save');
+      for(const e of [a[0],b[0]].filter(e=>e.cableId).sort((a,b)=>a.routeId.localeCompare(b.routeId))){
+       const r=(await db.query('SELECT revision FROM fiber_planner_routes WHERE id=$1 FOR SHARE',[e.routeId])).rows[0];if(!r||r.revision!==e.routeRevision)throw fail('Route changed. Reload before connecting.',409);
+      }
+      if(b[0].panelId&&(batch||mapping.b.panelRevision!==undefined)){
+       if(!int(mapping.b.panelRevision,1,2147483647))throw fail('Panel revision is required');
+       const p=(await db.query('SELECT revision FROM fiber_planner_panels WHERE id=$1 AND company_id=$2 FOR SHARE',[b[0].panelId,cid])).rows[0];
+       if(!p||p.revision!==mapping.b.panelRevision)throw fail('Panel changed. Reload before connecting.',409);
+      }
+      for(const e of [...a,...b]){const keys=endpointKeys(e);if(keys.some(k=>used.has(k)))throw fail('Endpoint occupied or repeated in this save. No connections were saved.',409);keys.forEach(k=>used.add(k));}
+      prepared.push({a,b});
+     }catch(e){if(batch&&e.status)e.message='Pair '+(index+1)+': '+e.message;throw e;}
     }
-    const group=randomUUID(),kind=b[0].panelId?'termination':'splice';
-    for(let i=0;i<a.length;i++){const id=randomUUID();await db.query('INSERT INTO fiber_planner_optical_links(id,group_id,company_id,point_id,kind) VALUES($1,$2,$3,$4,$5)',[id,group,cid,pointId,kind]);
-     if(kind==='termination'&&b[i].panelFace!=='unknown')await db.query('INSERT INTO fiber_planner_termination_faces(link_id,company_id,face,revision) VALUES($1,$2,$3,1)',[id,cid,b[i].panelFace]);
-     for(const [side,e] of [['a',a[i]],['b',b[i]]])await db.query('INSERT INTO fiber_planner_optical_ends(link_id,company_id,side,cable_id,route_id,step_id,route_revision,end_side,core,panel_id,port) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[id,cid,side,e.cableId||null,e.routeId||null,e.stepId||null,e.routeRevision||null,e.endSide||null,e.core||null,e.panelId||null,e.port||null]);}
-    return {companyId:cid,payload:{id:group,count:a.length},status:201,operation:'links.create'};
+    const group=randomUUID();
+    for(const {a,b} of prepared){const kind=b[0].panelId?'termination':'splice';
+     for(let i=0;i<a.length;i++){const id=randomUUID();await db.query('INSERT INTO fiber_planner_optical_links(id,group_id,company_id,point_id,kind) VALUES($1,$2,$3,$4,$5)',[id,group,cid,pointId,kind]);
+      if(kind==='termination'&&b[i].panelFace!=='unknown')await db.query('INSERT INTO fiber_planner_termination_faces(link_id,company_id,face,revision) VALUES($1,$2,$3,1)',[id,cid,b[i].panelFace]);
+      for(const [side,e] of [['a',a[i]],['b',b[i]]])await db.query('INSERT INTO fiber_planner_optical_ends(link_id,company_id,side,cable_id,route_id,step_id,route_revision,end_side,core,panel_id,port) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[id,cid,side,e.cableId||null,e.routeId||null,e.stepId||null,e.routeRevision||null,e.endSide||null,e.core||null,e.panelId||null,e.port||null]);
+     }
+    }
+    return {companyId:cid,payload:{id:group,count,...(batch?{atomic:true}:{})},status:201,operation:batch?'batch.create':'links.create',auditDetails:batch?{groupId:group,count}:undefined};
    }
    if(method==='PUT'&&action==='connections'&&uuid(groupId)){
     checked(body,['panelFace','faceRevision']);

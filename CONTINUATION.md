@@ -1,3 +1,7 @@
+## 2026-12-28 — independent visual cable selection and atomic connection queue
+
+PR #102 continues from f82f416 (cassette CI green, not deployed). New 0.15.0-lab.1: independent A/B cable ends, persistent draft pairs, undo/remove, numbered range and one atomic Save; physical one-row panel sockets. Contract and remaining acceptance: docs/FIBER-VISUAL-ACCEPTANCE-FA.md. Candidate is not installed; last proven VM Fiber remains 0.13.1-lab.1 / 1f405e2 (52113863002). No RADIUS changes. Batch API local targeted tests pass; ordinary Persian 144-core browser and exact-source CI pending. Migration014 from prior HEAD still requires additive protected rehearsal before any deployment. Do not apply the obsolete72fdd0d patch or repeat the installed build.
+
 # Fiber visual cassette positions — 2026-12-27
 
 Continue #102 from exact1f405e20668e1ec1f208f58828e28674bc446339 /0.13.1-lab.1, installed on existing VM8888 by protected52113863002/job161142902067 after restored rehearsal52112998666. Source CI52085375563 and52085375600 passed. Core-to-panel and core-to-core visual connections are delivered for review, not final user acceptance. Do not rebuild/reinstall that same build. Existing data/core/protected containers were preserved and the owned fixture removed.
