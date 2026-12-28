@@ -16,8 +16,8 @@ concurrency:
   cancel-in-progress: false
 env:
   FIBER_SOURCE_SHA: 4c999e81e38f8cef18c646ada159d370c18d0b48
-  FIBER_ACTION: prepare
-  FIBER_PREPARATION: ${{ github.run_id }}
+  FIBER_ACTION: apply
+  FIBER_PREPARATION: "52395404658"
 jobs:
   reviewed-ci-and-fixture:
     runs-on: ubuntu-24.04
@@ -40,7 +40,19 @@ jobs:
               assert run['status']=='completed' and run['conclusion']=='success'
               assert run['head_repository']['full_name']=='emsebi/EMS_IPAM'
               print('PASS exact-source CI',run_id,run['head_sha'])
-          assert os.environ['FIBER_ACTION']=='prepare', 'This revision authorizes preparation only'
+          assert os.environ['FIBER_ACTION']=='apply'
+          preparation='d210c8f66bac5058dd8013853f6256ac8ab29eac'
+          def get(path):
+              request=urllib.request.Request('https://api.github.com/repos/emsebi/EMS_IPAM/'+path,headers={'Authorization':'Bearer '+os.environ['GH_READ_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(request,timeout=30) as response: return json.load(response)
+          run=get('actions/runs/'+os.environ['FIBER_PREPARATION'])
+          assert run['head_sha']==preparation and run['name']=='Fiber text table protected module activation' and run['event']=='push'
+          assert run['status']=='completed' and run['conclusion']=='success' and run['head_repository']['full_name']=='emsebi/EMS_IPAM'
+          comparison=get('compare/'+preparation+'...'+os.environ['GITHUB_SHA'])
+          assert comparison['status']=='ahead' and comparison['total_commits']==1
+          assert {f['filename'] for f in comparison['files']}=={'.github/workflows/fiber-text-activation.yml','SHA256SUMS'}
+          assert all(f['status']=='modified' for f in comparison['files'])
+          print('PASS unchanged reviewed installer/browser and successful restored rehearsal',run['id'])
           PY
       - name: Fetch exact baseline and candidate for guard and cleanup tests
         if: env.FIBER_ACTION == 'prepare'
