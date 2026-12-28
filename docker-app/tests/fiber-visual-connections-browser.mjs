@@ -78,15 +78,15 @@ try{
  // Text, edits, autocomplete suggestions and TSV use the SAME queue as clicks.
  // Two physically different cables deliberately have the same display name.
  await chooseTube('a',7);await chooseTube('b',7);await pair(73,73);
- const typePair=async(left,right)=>{await d.getByRole('textbox',{name:'شناسه سر مبدأ',exact:true}).fill(left);await d.getByRole('textbox',{name:'شناسه سر مقصد',exact:true}).fill(right);await d.getByRole('button',{name:'افزودن جفت به جدول',exact:true}).click();};
- await d.getByRole('textbox',{name:'شناسه سر مبدأ',exact:true}).fill('ANBAR/end/74');
+ const typePair=async(left,right)=>{await d.getByRole('combobox',{name:'شناسه سر مبدأ',exact:true}).fill(left);await d.getByRole('combobox',{name:'شناسه سر مقصد',exact:true}).fill(right);await d.getByRole('button',{name:'افزودن جفت به جدول',exact:true}).click();};
+ await d.getByRole('combobox',{name:'شناسه سر مبدأ',exact:true}).fill('ANBAR/end/74');
  await expect(d.locator('datalist option[label^="ANBAR/end/74"]')).toHaveCount(1);
  await expect(d.locator('[data-visual-save]')).toBeDisabled();
- await d.getByRole('textbox',{name:'شناسه سر مقصد',exact:true}).fill('EDARI/start/74');await d.getByRole('button',{name:'افزودن جفت به جدول',exact:true}).click();
+ await d.getByRole('combobox',{name:'شناسه سر مقصد',exact:true}).fill('EDARI/start/74');await d.getByRole('button',{name:'افزودن جفت به جدول',exact:true}).click();
  await expect(d.locator('[data-visual-row=draft]')).toHaveCount(2);await expect(d.locator('[data-visual-wire=preview]')).toHaveCount(2);
  const editRow=d.locator('[data-visual-row=draft]').filter({hasText:'-74 · end'});await editRow.getByRole('button',{name:'ویرایش پیش‌نویس',exact:true}).click();
- await d.getByRole('textbox',{name:'شناسه سر مقصد',exact:true}).fill('EDARI/start/73');await d.getByRole('button',{name:'اعمال ویرایش پیش‌نویس',exact:true}).click();await expect(d.locator('[data-connection-text-status]')).toContainText('اشغال');await expect(editRow).toContainText('-74 · start');
- await d.getByRole('textbox',{name:'شناسه سر مقصد',exact:true}).fill('EDARI/start/75');await d.getByRole('button',{name:'اعمال ویرایش پیش‌نویس',exact:true}).click();await expect(editRow).toContainText('-75 · start');
+ await d.getByRole('combobox',{name:'شناسه سر مقصد',exact:true}).fill('EDARI/start/73');await d.getByRole('button',{name:'اعمال ویرایش پیش‌نویس',exact:true}).click();await expect(d.locator('[data-connection-text-status]')).toContainText('اشغال');await expect(editRow).toContainText('-74 · start');
+ await d.getByRole('combobox',{name:'شناسه سر مقصد',exact:true}).fill('EDARI/start/75');await d.getByRole('button',{name:'اعمال ویرایش پیش‌نویس',exact:true}).click();await expect(editRow).toContainText('-75 · start');
  await d.locator('[data-connection-paste-box] summary').click();
  const bulk=['ANBAR/end/75\tEDARI/start/74',...Array.from({length:9},(_,i)=>'ANBAR/end/'+(76+i)+'\tEDARI/start/'+(76+i))].join('\n');
  await d.getByRole('textbox',{name:'چسباندن دو ستون: مبدأ و مقصد',exact:true}).fill(bulk);await d.getByRole('button',{name:'افزودن جفت‌های چسبانده‌شده به جدول',exact:true}).click();
