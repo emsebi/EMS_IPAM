@@ -71,7 +71,7 @@ c204a0439a7920da9d65f68cd63ccbbf30145601520986c34625bef65742d408  docker-app/tes
 17574a97061c377a2d26ae303330ddc860e9d74ed53f367d7ab2c49fd088722c  docker-app/tests/fiber-geometry.test.mjs
 61da650ddb462dee198fd10c19391d5a136943764be9b095b23e6979ec94c63f  docker-app/tests/fiber-installed-batch-browser.mjs
 9279ceddf6a48f7512173a2814e3b3b6610082cb3d0a2ca37e520b924d94e371  docker-app/tests/fiber-installed-batch-fixture.mjs
-89b3c347e5ad9bcfba68605daedcc3fbc01b9879c4383e568b358f05d329ce95  docker-app/tests/fiber-installed-text-browser.mjs
+e899b220603e1b15f0130b25d007cdbdd421d5ecdfd6b3e47e8278c677c40bfa  docker-app/tests/fiber-installed-text-browser.mjs
 780bf4d9d991b555d63d357f8a3c1d20e0cd5e3156a634486d15abc1d8b2019f  docker-app/tests/fiber-installed-text-fixture.mjs
 2cb2a72d459a43f63495d151b2fa03ffc621104904266740aa9d0c1d65cbb7eb  docker-app/tests/fiber-installed-visual-browser.mjs
 eaa3e21970c75c970e669e373b0865cd456353423b72bb19e2f4a1e252516c8a  docker-app/tests/fiber-installed-visual-fixture.mjs

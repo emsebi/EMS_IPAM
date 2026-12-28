@@ -80,7 +80,7 @@ try{
  const panel=await api('POST',optical(odc)+'/panels',{code:'PP-24',name:'پنل آزمایشی ۲۴ سوکت',adapters:12,duplex:true},201);state.panels.push({...panel,pointId:odc.id});
  let map=(await api('POST',prefix+'/maps'+query,{code:'TEXT-ACCEPTANCE',name:'نمونه مستقل جدول و اتصال تصویری',notes:token,background:fixture.background},201)).item;state.maps.push(map);
  map=(await api('PUT',prefix+'/maps/'+map.id+'/placements',{revision:map.revision,placements:state.points.map((p,i)=>({pointId:p.id,x:.1+i*.35,y:.4}))})).item;state.maps[0]=map;
- const open=async(point=odc,mapId=map.id)=>{await nav.click();await page.locator('[data-fp-tab=maps]').click();await page.locator('#fpMapsCompany option[value="'+state.company.id+'"]').waitFor({state:'attached'});await page.locator('#fpMapsCompany').selectOption(state.company.id);await page.locator('[data-map-id="'+mapId+'"]').click();await page.locator('[data-map-point="'+point.id+'"]').click();await page.getByRole('button',{name:'اتصال تصویری کور و پورت',exact:true}).click();await expect(page.locator('[data-visual-cable-select=a]')).toBeVisible();await page.locator('[data-visual-mode]').selectOption('splice');};
+ const open=async(point=odc,mapId=map.id,mode='splice')=>{await nav.click();await page.locator('[data-fp-tab=maps]').click();await page.locator('#fpMapsCompany option[value="'+state.company.id+'"]').waitFor({state:'attached'});await page.locator('#fpMapsCompany').selectOption(state.company.id);await page.locator('[data-map-id="'+mapId+'"]').click();await page.locator('[data-map-point="'+point.id+'"]').click();await page.getByRole('button',{name:'اتصال تصویری کور و پورت',exact:true}).click();await expect(page.locator('[data-visual-cable-select=a]')).toBeVisible();await page.locator('[data-visual-mode]').selectOption(mode);};
  await open();const d=page.locator('[data-visual-point]'),core=(role,n)=>d.locator('[data-visual-role="'+role+'"][data-visual-core="'+n+'"]'),tube=async(role,n)=>d.locator('[data-visual-tube-role="'+role+'"][data-visual-tube="'+n+'"]').click();
  const typePair=async(left,right)=>{await d.getByRole('combobox',{name:'شناسه سر مبدأ',exact:true}).fill(left);await d.getByRole('combobox',{name:'شناسه سر مقصد',exact:true}).fill(right);await d.getByRole('button',{name:'افزودن جفت به جدول',exact:true}).click();};
  const save=async(n,point=odc)=>{const[r]=await Promise.all([page.waitForResponse(r=>r.url().endsWith(optical(point)+'/batches')&&r.request().method()==='POST'),d.locator('[data-visual-save]').click()]);assert.equal(r.status(),201);const saved=await r.json();state.groups.add(saved.id);assert.equal(saved.count,n);assert.equal(saved.atomic,true);await expect(d.locator('[data-visual-row=draft]')).toHaveCount(0);};
@@ -130,11 +130,11 @@ try{
  const jointLinks=(await api('GET',optical(joint))).links;assert.deepEqual(jointLinks.map(l=>[l.a.cableId,l.a.core,l.b.cableId,l.b.core]).sort((a,b)=>a[1]-b[1]),[[c72.id,61,c36.id,25],[c72.id,62,c36.id,26]]);
  assert.ok(jointLinks.every(l=>l.a.cableId!==duplicate.id&&l.b.cableId!==duplicate.id));
  await d.locator('[data-visual-close]').click();
- stage='realistic-independent-rear-ports-persistence';await open(panelPoint,realisticMap.id);
+ stage='realistic-independent-rear-ports-persistence';await open(panelPoint,realisticMap.id,'termination');
  await d.locator('[data-connection-paste-box] summary').click();await d.locator('[data-connection-paste]').fill('B36/end/25\tPP-2/rear/1\nB36/end/26\tPP-2/rear/2');await d.locator('[data-connection-paste-add]').click();await save(2,panelPoint);
  const rearLinks=(await api('GET',optical(panelPoint))).links;assert.deepEqual(rearLinks.map(l=>[l.a.core,l.b.port,l.b.panelFace??l.panelFace]).sort((a,b)=>a[0]-b[0]),[[25,1,'rear'],[26,2,'rear']]);
  assert.equal((await api('GET',optical(panelPoint)+'/adapters')).adapters.length,0);
- await d.locator('[data-visual-close]').click();await page.reload();await open(panelPoint,realisticMap.id);
+ await d.locator('[data-visual-close]').click();await page.reload();await open(panelPoint,realisticMap.id,'termination');
  await expect(d.locator('[data-visual-row=saved]')).toHaveCount(2);await d.locator('[data-visual-cable-select=a]').selectOption(c36.id+':end');await tube('a',3);await expect(d.locator('[data-visual-wire=saved]')).toHaveCount(2);
  await d.locator('[data-visual-panels]').scrollIntoViewIfNeeded();await d.screenshot({path:path.join(out,'fiber-installed-text-72-36-panel-fa.png')});await d.locator('[data-visual-close]').click();
  stage='realistic-bidirectional-trace-stops-at-unknown-front';
