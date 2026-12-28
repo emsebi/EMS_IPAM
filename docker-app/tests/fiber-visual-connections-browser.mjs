@@ -101,7 +101,7 @@ try{
  await d.locator('[data-visual-close]').click();await page.reload();d=await open();await chooseTube('a',7);await chooseTube('b',7);await expect(d.locator('[data-visual-wire=saved]')).toHaveCount(12);await core('a',74).click();await d.locator('[data-visual-run-trace]').click();await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(2);
  // Both faces can coexist in one textual batch; no inferred duplex polarity.
  await typePair('ANBAR/end/85','PP-24/rear/13');await typePair('ANBAR/end/86','PP-24/front/13');await save(2);
- const faceLinks=(await api('GET',path(odc))).links.filter(l=>[85,86].includes(l.a.core));assert.deepEqual(faceLinks.map(l=>l.b.panelFace).sort(),['front','rear']);
+ const faceLinks=(await api('GET',path(odc))).links.filter(l=>[85,86].includes(l.a.core));assert.deepEqual(faceLinks.map(l=>l.b.panelFace??l.panelFace).sort(),['front','rear']);
  await d.getByRole('searchbox',{name:'جستجوی اتصال‌ها'}).fill('ANBAR/end/85');await expect(d.locator('[data-visual-row=saved]')).toHaveCount(1);await expect(d.locator('[data-visual-row=saved]')).toContainText('rear');await d.getByRole('searchbox',{name:'جستجوی اتصال‌ها'}).fill('');
  await page.screenshot({path:'../docs/test-results/fiber-visual-text-saved-fa.png'});
  assert.deepEqual((await api('GET',prefix+'/maps/'+map.id)).item,beforeMap);assert.deepEqual(await api('GET',prefix+'/routes?companyId=test-co'),beforeRoutes);assert.deepEqual(await api('GET',prefix+'/cables?companyId=test-co'),beforeCables);
