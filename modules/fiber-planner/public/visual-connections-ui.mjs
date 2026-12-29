@@ -17,7 +17,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  const base='/api/fiber-planner/optical/'+encodeURIComponent(pointId);
  let data=null,catalog=null,editing=null,editingSaved=null,mode='termination',face='rear',chosenCore=null,chosenPeer=null,chosenPort=null,chosenLink=null,traceOrigin=null,busy=false,ticket=0,traceTicket=0,drafts=[],uncertain=false;
  const selections={a:'',b:''},tubes={a:1,b:1};
- const patchFaces={a:'front',b:'front'},patchFields={};
+ const patchFaces={a:'front',b:'front'},patchPanels={a:'',b:''},patchFields={};
  const active=()=>dialog.isConnected&&dialog.open&&owns(),isEditable=()=>canEdit&&data?.canEdit;
  const key=e=>endpointKeys(e)[0],endKey=e=>e.cableId+':'+e.endSide;
  const faceName=v=>L(v==='front'?'Front':v==='rear'?'Rear':'Unknown face',v==='front'?'جلو':v==='rear'?'پشت':'سمت نامشخص');
@@ -148,7 +148,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  }
  function focusDraft(d){
   mode=d.payload?.patchCord||d.kind==='patch-cord'?'patch-cord':d.b.cableId?'splice':'termination';modeSelect.value=mode;
-  if(mode==='patch-cord'){patchFaces.a=d.a.panelFace;patchFaces.b=d.b.panelFace;}
+  if(mode==='patch-cord'){patchFaces.a=d.a.panelFace;patchFaces.b=d.b.panelFace;patchPanels.a=d.a.panelId;patchPanels.b=d.b.panelId;}
   if(d.b.panelId){face=['front','rear'].includes(d.b.panelFace)?d.b.panelFace:'rear';faceSelect.value=face;}
   for(const [role,e] of [['a',d.a],['b',d.b]])if(e.cableId){selections[role]=endKey(e);const end=endFor(e);if(end)tubes[role]=buildLayout({cableId:end.cableId,...end.profile}).find(t=>t.cores.some(c=>c.number===e.core))?.number||1;}
  }
@@ -247,8 +247,8 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   }
   shown.textContent=L('Shown: ','نمایش: ')+visible+' / '+(drafts.length+data.links.length);
  }
- function panelCards(into,role,panelFace){
-  for(const p of data.panels){const card=E('section',{class:'fp-visual-panel','data-visual-panel':p.id},E('h4',{text:p.code+' · '+p.name+' · '+faceName(panelFace)})),sockets=E('div',{class:'fp-visual-sockets'});
+ function panelCards(into,role,panelFace,selectedPanel=null){
+  for(const p of data.panels.filter(p=>!selectedPanel||p.id===selectedPanel)){const card=E('section',{class:'fp-visual-panel','data-visual-panel':p.id},E('h4',{text:p.code+' · '+p.name+' · '+faceName(panelFace)})),sockets=E('div',{class:'fp-visual-sockets'});
    for(let i=1;i<=p.adapters;i++){const pair=E('div',{class:'fp-visual-adapter'},E('small',{text:L('Adapter ','آداپتور ')+i}));for(let j=0;j<(p.duplex?2:1);j++){
     const port=(i-1)*(p.duplex?2:1)+j+1,e={panelId:p.id,port,panelFace},selected=mode==='patch-cord'?traceOrigin:chosenPort;
     pair.append(btn(String(port),()=>choose(e,role),{'data-visual-port':port,'data-visual-panel-role':role,'data-visual-key':role+':'+key(e),'data-connected':String(!!occupied(e)),'data-draft':String(pending(e)),'aria-pressed':String(!!selected&&key(selected)===key(e)),'aria-label':(mode==='patch-cord'?role.toUpperCase()+' · ':'')+label(e)+' · '+statusNames(e)}));
@@ -257,9 +257,12 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   }
  }
  function patchBank(into,role){
+  if(!data.panels.some(p=>p.id===patchPanels[role]))patchPanels[role]=(role==='b'?data.panels.find(p=>p.id!==patchPanels.a):data.panels[0])?.id||data.panels[0]?.id||'';
+  const panelSelect=E('select',{'data-visual-patch-panel':role,'aria-label':L('Panel at end ','پنل سر ')+(role==='a'?'1':'2')},...data.panels.map(p=>E('option',{value:p.id,text:p.code+' · '+p.name})));panelSelect.value=patchPanels[role];
+  panelSelect.onchange=()=>{patchPanels[role]=panelSelect.value;reset();render();};
   const select=E('select',{'data-visual-patch-face':role,'aria-label':L('Face at end ','سمت پنل سر ')+role.toUpperCase()},...['front','rear'].map(value=>E('option',{value,text:faceName(value)})));select.value=patchFaces[role];
   select.onchange=()=>{patchFaces[role]=select.value;reset();render();};
-  into.append(E('h4',{text:L('Patch cord end ','سر پچ‌کورد ')+(role==='a'?'1':'2')}),E('label',{},L('Panel face','سمت پنل'),select));panelCards(into,role,patchFaces[role]);
+  into.append(E('h4',{text:L('Patch cord end ','سر پچ‌کورد ')+(role==='a'?'1':'2')}),E('label',{},L('Panel','پنل'),panelSelect),E('label',{},L('Panel face','سمت پنل'),select));panelCards(into,role,patchFaces[role],patchPanels[role]);
  }
  function render(){
   if(!active()||!data)return;board.dataset.mode=mode;
