@@ -16,15 +16,12 @@ env:
   FIBER_SOURCE_SHA: ada00fd6ebca38e7b0d9a82769d20febee39827d
   FIBER_SAVED_EDIT_PROOF: single
 jobs:
-  owned-fixture:
+  reviewed-fixture:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Require proven exact source and completed installation
+      - name: Require proven source, installation and unchanged successful owned fixture
         env:
           GH_READ_TOKEN: ${{ github.token }}
         run: |
@@ -36,26 +33,24 @@ jobs:
               with urllib.request.urlopen(request,timeout=30) as response: run=json.load(response)
               assert (run['head_sha'],run['name'],run['event'])==(sha,name,event)
               assert run['status']=='completed' and run['conclusion']=='success' and run['head_repository']['full_name']=='emsebi/EMS_IPAM'
-          print('PASS exact-source CI and completed 0.17 installation; no activation in this workflow')
+          def get(path):
+              request=urllib.request.Request('https://api.github.com/repos/emsebi/EMS_IPAM/'+path,headers={'Authorization':'Bearer '+os.environ['GH_READ_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(request,timeout=30) as response: return json.load(response)
+          previous='f813a4271a26df8669f979f1d66f2d1c56e67fbb'
+          fixture_run=get('actions/runs/52507076261')
+          assert fixture_run['head_sha']==previous and fixture_run['event']=='push' and fixture_run['head_repository']['full_name']=='emsebi/EMS_IPAM'
+          job=next(j for j in get('actions/runs/52507076261/jobs')['jobs'] if j['id']==162443217564)
+          assert job['name']=='owned-fixture' and job['status']=='completed' and job['conclusion']=='success'
+          artifact=next(a for a in get('actions/runs/52507076261/artifacts')['artifacts'] if a['id']==18138571713)
+          assert artifact['name']=='single-edit-owned-fixture-result' and not artifact['expired'] and artifact['digest']=='sha256:ec1de8e70d89b2b25fad94113794b63ffc32c37346eae5e85c227cbb7f6c4534'
+          comparison=get('compare/'+previous+'...'+os.environ['GITHUB_SHA'])
+          assert comparison['status']=='ahead' and comparison['total_commits']==1
+          assert {f['filename'] for f in comparison['files']}=={'.github/workflows/fiber-saved-edit-single-proof.yml','scripts/fiber-single-edit-proof.py','SHA256SUMS'}
+          assert all(f['status']=='modified' for f in comparison['files'])
+          print('PASS unchanged browser/cleanup already passed on hosted fixture; retry only corrected installed health guard and missing VM case')
           PY
-      - name: Run only the missing scenario in a disposable hosted database
-        run: |
-          set -euo pipefail
-          git fetch -q --depth=1 origin "$FIBER_SOURCE_SHA"
-          rm -rf modules/fiber-planner
-          git archive "$FIBER_SOURCE_SHA" modules/fiber-planner | tar -x
-          cd docker-app
-          npm ci --ignore-scripts
-          npx --no-install playwright install chromium --only-shell
-          FIBER_EVIDENCE="$RUNNER_TEMP/single-fixture" node tests/fiber-installed-saved-edit-fixture.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: single-edit-owned-fixture-result
-          path: ${{ runner.temp }}/single-fixture
-          retention-days: 14
   installed-proof:
-    needs: owned-fixture
+    needs: reviewed-fixture
     runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
     timeout-minutes: 12
     steps:
