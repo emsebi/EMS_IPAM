@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {connectionCatalog,resolveConnectionEnd,parseConnectionRows,queueConnectionDrafts} from '../../modules/fiber-planner/public/connection-entry.mjs';
+import {connectionCatalog,resolveConnectionEnd,parseConnectionRows,queueConnectionDrafts,draftCount} from '../../modules/fiber-planner/public/connection-entry.mjs';
 import {connectionVersion,reviewSavedReplacements} from '../../modules/fiber-planner/public/connection-replacement.mjs';
 
 const end=(id,code,side)=>({cableId:id,code,name:'Duplicate name',endSide:side,routeId:'route-'+id,routeRevision:3,stepId:'step-'+id,profile:{total:144,tubes:Array(12).fill(12)}});
@@ -94,4 +94,29 @@ test('Fresh face revision and kind/range checks prevent silently rebasing a save
  assert.throws(()=>queueConnectionDrafts(data,[],[{...payload,b:pair(catalog,'ANBAR/end/1','EDARI/start/2').b}]),/saved-kind/);
  assert.throws(()=>queueConnectionDrafts(data,[],[{...payload,a:{...payload.a,last:2}}]),/saved-range/);
  assert.throws(()=>reviewSavedReplacements(data.links,[{...payload,replace:{...payload.replace,extra:true}}]),/saved-invalid/);
+});
+
+test('Patch A/B drafts share atomic queue, identity, conflicts and edits without fabricated tubes',()=>{
+ const data=snapshot();data.panels[0].pointId='point';data.panels.push({...data.panels[0],id:'p2',code:'PP-B'});const catalog=connectionCatalog(data);
+ const p={a:resolveConnectionEnd(catalog,'PP-24/front/1'),b:resolveConnectionEnd(catalog,'PP-B/rear/2'),patchCord:{code:'PC-1',name:'Same name',fiberType:'SM',lengthM:null,connectorA:'SC/UPC',connectorB:'LC/APC'}};
+ const source=structuredClone(data),drafts=queueConnectionDrafts(data,[],[p,pair(catalog,'ANBAR/end/1','PP-24/rear/1')]);
+ assert.deepEqual(data,source);assert.equal(drafts.length,2);assert.deepEqual(drafts[0].a,{panelId:'p1',panelFace:'front',port:1});assert.deepEqual(drafts[0].b,{panelId:'p2',panelFace:'rear',port:2});assert.deepEqual(drafts[0].payload.patchCord,p.patchCord);
+ assert.ok(!JSON.stringify(drafts[0]).includes('tube'));assert.ok(!JSON.stringify(drafts[0]).includes('core'));
+ const before=structuredClone(drafts),other={...p,patchCord:{...p.patchCord,code:'PC-2'},a:{...p.a,first:3,last:3},b:{...p.b,first:4,last:4}};
+ assert.throws(()=>queueConnectionDrafts(data,drafts,[other,pair(catalog,'ANBAR/end/2','PP-24/front/1')]),/occupied/);assert.deepEqual(drafts,before);
+ assert.throws(()=>queueConnectionDrafts(data,drafts,[{...other,patchCord:{...other.patchCord,code:' PC-1 '}}]),/duplicate/);
+ const changed=queueConnectionDrafts(data,drafts,[other],drafts[0]);assert.equal(changed[0].a.port,3);assert.equal(changed[1].a.core,1);assert.deepEqual(drafts,before);
+ for(const change of [{a:{...p.a,last:2}},{a:pair(catalog,'ANBAR/end/1','PP-24/front/1').a},{b:{...p.b,panelFace:'unknown'}},{patchCord:{...p.patchCord,tube:1}},{replace:{id:'unsupported',expected:'none'}}])assert.throws(()=>queueConnectionDrafts(data,[],[{...p,...change}]));
+ data.panels[1].revision++;assert.throws(()=>queueConnectionDrafts(data,[],[p]),/panel-changed/);
+});
+
+test('A duplex draft is one physical cord with two explicitly crossed lanes and all-or-nothing local review',()=>{
+ const data=snapshot();data.panels[0].pointId='point';data.panels.push({...data.panels[0],id:'p2',code:'PP-B'});const catalog=connectionCatalog(data);
+ const p={a:resolveConnectionEnd(catalog,'PP-24/front/1'),b:resolveConnectionEnd(catalog,'PP-B/rear/1'),patchCord:{code:'D1',name:'Duplex fixture',fiberType:'SM',lengthM:null,connectorA:'LC/UPC',connectorB:'LC/UPC',mapping:'crossed'}};
+ const queue=queueConnectionDrafts(data,[],[p]);assert.equal(queue.length,1);assert.equal(draftCount(queue),2);assert.deepEqual(queue[0].lanes.map(r=>[r.a.port,r.b.port,r.laneA,r.laneB]),[[1,2,'A','B'],[2,1,'B','A']]);
+ assert.throws(()=>queueConnectionDrafts(data,queue,[pair(catalog,'ANBAR/end/1','PP-B/rear/1')]),/occupied/);
+ const other={...p,a:{...p.a,first:3,last:3},b:{...p.b,first:3,last:3}};assert.throws(()=>queueConnectionDrafts(data,queue,[other]),/duplicate/);
+ const straight=queueConnectionDrafts(data,queue,[{...p,patchCord:{...p.patchCord,mapping:'straight'}}],queue[0]);assert.deepEqual(straight[0].lanes.map(r=>[r.a.port,r.b.port]),[[1,1],[2,2]]);assert.equal(queue[0].lanes[0].b.port,2);
+ for(const change of [{a:{...p.a,first:2,last:2}},{patchCord:{...p.patchCord,mapping:'infer'}},{patchCord:{...p.patchCord,code:'x'.repeat(63)}}])assert.throws(()=>queueConnectionDrafts(data,[],[{...p,...change}]),/duplex/);
+ data.links=[{a:{panelId:'p2',panelFace:'rear',port:2},b:{cableId:'id-b',endSide:'start',core:4}}];assert.throws(()=>queueConnectionDrafts(data,[],[p]),/occupied/);assert.equal(queue[0].lanes.length,2);
 });

@@ -2,9 +2,12 @@ import {buildLayout} from './engine.mjs';
 import {endpointKeys} from './panel-sockets.mjs';
 import {previewOpticalConnection} from './optical-review.mjs';
 import {reviewSavedReplacements} from './connection-replacement.mjs';
+import {reviewPatchMapping} from './patch-cord.mjs';
 
 const endpointKey = e => endpointKeys(e)[0];
 const marked = (color, marker) => color + (marker ? '(' + marker + ')' : '');
+export const draftLanes=d=>d.lanes||[{a:d.a,b:d.b}];
+export const draftCount=rows=>rows.reduce((n,d)=>n+draftLanes(d).length,0);
 
 // Labels are a projection of this point's scoped snapshot, never identifiers
 // parsed into writes. Route/step/revision and physical IDs come from the snapshot.
@@ -64,19 +67,26 @@ export function queueConnectionDrafts(data, previous, payloads, replace=null) {
  const links=data.links.filter(l=>!replacements.has(l.id)), added=[];
  const review=payload=>{
   for(const spec of [payload.a,payload.b])if(spec?.panelId&&data.panels.find(p=>p.id===spec.panelId)?.revision!==spec.panelRevision)throw new Error('panel-changed');
-  return previewOpticalConnection({...data,links},payload);
+  return payload.patchCord!==undefined?reviewPatchMapping({...data,links},payload):previewOpticalConnection({...data,links},payload);
  };
- for(const d of kept){review(d.payload);links.push({a:d.a,b:d.b});}
+ const remember=d=>{for(const row of draftLanes(d))links.push({...row,patchCord:d.payload.patchCord?{...d.payload.patchCord,...(d.lanes?{code:d.payload.patchCord.code.trim()+'/'+row.laneA,duplex:{code:d.payload.patchCord.code.trim()}}:{})}:undefined});};
+ for(const d of kept){review(d.payload);remember(d);}
  for(const [index,payload] of payloads.entries()){
   try{
    const reviewed=review(payload);
-   if(kept.length+added.length+reviewed.rows.length>288)throw new Error('limit');
+   if(draftCount(kept)+draftCount(added)+reviewed.rows.length>288)throw new Error('limit');
+   if(payload.patchCord?.mapping){
+    const panel=e=>({panelId:e.panelId,panelFace:e.panelFace,port:e.first});
+    const d={a:panel(payload.a),b:panel(payload.b),payload:structuredClone(payload),lanes:reviewed.rows.map(r=>({a:{panelId:r.a.panelId,panelFace:r.a.panelFace,port:r.a.port},b:{panelId:r.b.panelId,panelFace:r.b.panelFace,port:r.b.port},laneA:r.laneA,laneB:r.laneB}))};
+    added.push(d);remember(d);continue;
+   }
    for(const row of reviewed.rows){
-    const a={cableId:row.a.cableId,endSide:row.a.endSide,core:row.a.core};
+    const a=row.a.cableId?{cableId:row.a.cableId,endSide:row.a.endSide,core:row.a.core}:{panelId:row.a.panelId,panelFace:row.a.panelFace,port:row.a.port};
     const b=row.b.cableId?{cableId:row.b.cableId,endSide:row.b.endSide,core:row.b.core}:{panelId:row.b.panelId,panelFace:row.b.panelFace,port:row.b.port};
-    const d={a,b,payload:{a:{...payload.a,first:a.core,last:a.core},b:{...payload.b,first:b.core??b.port,last:b.core??b.port}}};
+    const d={a,b,payload:{a:{...payload.a,first:a.core??a.port,last:a.core??a.port},b:{...payload.b,first:b.core??b.port,last:b.core??b.port}}};
+    if(payload.patchCord!==undefined)d.payload.patchCord=structuredClone(payload.patchCord);
     if(payload.replace){d.payload.replace=structuredClone(payload.replace);d.before=structuredClone(replacements.get(payload.replace.id));}
-    added.push(d);links.push({a,b});
+    added.push(d);remember(d);
    }
   }catch(e){e.row=index+1;throw e;}
  }

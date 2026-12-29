@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {uuid} from '../public/plant.mjs';
 import {buildLayout} from '../public/engine.mjs';
 import {panelFaces,socketFaces,endpointKeys} from '../public/panel-sockets.mjs';
-import {previewPatchCord} from '../public/patch-cord.mjs';
+import {previewPatchCord,reviewPatchMapping} from '../public/patch-cord.mjs';
 import {reviewSavedReplacements} from '../public/connection-replacement.mjs';
 import {opticalWalker,panelHop} from './optical-trace.mjs';
 
@@ -40,6 +40,9 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
   const cords=links.filter(l=>l.kind==='patch-cord');if(!cords.length)return links;
   const rows=(await db.query(`SELECT link_id::text AS "linkId",code,name,fiber_type AS "fiberType",length_m::double precision AS "lengthM",connector_a AS "connectorA",connector_b AS "connectorB",face_a AS "faceA",face_b AS "faceB" FROM fiber_planner_patch_cords WHERE company_id=$1 AND link_id=ANY($2::uuid[])`,[company,cords.map(l=>l.id)])).rows;
   for(const l of cords){const row=rows.find(r=>r.linkId===l.id);if(!row)throw fail('Patch cord details unavailable. Reload connections.',409);const {linkId,faceA,faceB,...details}=row;l.patchCord={id:linkId,...details};l.a.panelFace=faceA;l.b.panelFace=faceB;}
+  const lanes=(await db.query(`SELECT l.link_id::text AS "linkId",d.id::text,d.code,l.lane_a AS "laneA",l.lane_b AS "laneB",(SELECT count(*)::int FROM fiber_planner_duplex_lanes x WHERE x.duplex_id=d.id) AS "connectedLanes"
+    FROM fiber_planner_duplex_lanes l JOIN fiber_planner_duplex_cords d ON d.id=l.duplex_id AND d.company_id=l.company_id WHERE l.company_id=$1 AND l.link_id=ANY($2::uuid[])`,[company,cords.map(l=>l.id)])).rows;
+  for(const l of cords){const lane=lanes.find(r=>r.linkId===l.id);if(lane){const {linkId,...details}=lane;l.patchCord.duplex=details;}}
   return links;
  }
  async function readLinks(db,company,point){const r=await db.query(linkSql+(point?' AND l.point_id=$2':'')+' ORDER BY l.id,e.side LIMIT 40001',point?[company,point]:[company]);if(r.rows.length>40000)throw fail('Too many connections to load safely',409);return withCords(db,company,pack(r.rows));}
@@ -117,6 +120,7 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
     try{reviewed=previewPatchCord({panels,links:await readLinks(db,cid,pointId)},body);}
     catch(e){throw fail('Patch cord: '+e.message+'. Reload connections and preview again.',['occupied','duplicate','revision'].includes(e.message)?409:e.message==='endpoint'?404:400);}
     const b=reviewed.payload;
+    if((await db.query('SELECT 1 FROM fiber_planner_duplex_cords WHERE company_id=$1 AND code=$2',[cid,b.code.trim()])).rows.length)throw fail('Duplicate patch cord code',409);
     for(const id of [...new Set([b.a.panelId,b.b.panelId])].sort()){
      const locked=(await db.query('SELECT revision FROM fiber_planner_panels WHERE id=$1 AND company_id=$2 FOR SHARE',[id,cid])).rows[0];
      if(!locked||[b.a,b.b].some(e=>e.panelId===id&&e.panelRevision!==locked.revision))throw fail('Panel changed. Reload connections and preview again.',409);
@@ -131,38 +135,48 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
     const batch=action==='batches';checked(body,batch?['connections']:['a','b']);
     const mappings=batch?body.connections:[body];
     if(!Array.isArray(mappings)||!mappings.length||mappings.length>288)throw fail('Choose 1–288 connections');
-    for(const mapping of mappings){checked(mapping,batch?['a','b','replace']:['a','b']);if(mapping.replace!==undefined&&!uuid(mapping.replace?.id))throw fail('Invalid saved connection reference');}
+    for(const mapping of mappings){checked(mapping,batch?['a','b','replace','patchCord']:['a','b']);if(mapping.replace!==undefined&&!uuid(mapping.replace?.id))throw fail('Invalid saved connection reference');}
     const saved=batch?await readLinks(db,cid,pointId):[];let replacements;
     try{replacements=reviewSavedReplacements(saved,mappings);}catch(e){throw fail('Pair '+e.row+': '+e.message+'. Refresh and review the saved connection; nothing was saved.',['saved-changed','saved-duplicate'].includes(e.message)?409:400);}
-    const prepared=[],used=new Set(saved.filter(l=>!replacements.has(l.id)).flatMap(l=>[...endpointKeys(l.a,l.a.panelFace??l.panelFace),...endpointKeys(l.b,l.b.panelFace??l.panelFace)]));let count=0;
+    const available=saved.filter(l=>!replacements.has(l.id)),prepared=[],used=new Set(available.flatMap(l=>[...endpointKeys(l.a,l.a.panelFace??l.panelFace),...endpointKeys(l.b,l.b.panelFace??l.panelFace)]));let count=0;
     // Validate the entire reviewed queue before inserting. Database uniqueness,
     // route/panel locks and the surrounding transaction also protect races.
     for(const [index,mapping] of mappings.entries()){
      try{
-      const a=resolve(mapping.a,all,panels,pointId),b=resolve(mapping.b,all,panels,pointId);
-      if(!a[0].cableId||a.length!==b.length)throw fail('Choose a cable and equal-size ranges');
-      if(b[0].cableId===a[0].cableId)throw fail('Choose a different cable');
+      const patch=mapping.patchCord!==undefined;let patchReview;
+      if(patch){
+       try{patchReview=reviewPatchMapping({panels,links:available},mapping);}
+       catch(e){throw fail('Patch cord: '+e.message,['occupied','duplicate','revision'].includes(e.message)?409:e.message==='endpoint'?404:400);}
+       if((await db.query('SELECT 1 FROM fiber_planner_duplex_cords WHERE company_id=$1 AND code=$2',[cid,mapping.patchCord.code.trim()])).rows.length)throw fail('Duplicate patch cord code',409);
+      }
+      const a=patch?patchReview.rows.map(r=>r.a):resolve(mapping.a,all,panels,pointId),b=patch?patchReview.rows.map(r=>r.b):resolve(mapping.b,all,panels,pointId);
+      if((!patch&&!a[0].cableId)||a.length!==b.length)throw fail('Choose a cable and equal-size ranges');
+      if(a[0].cableId&&b[0].cableId===a[0].cableId)throw fail('Choose a different cable');
       count+=a.length;if(count>288)throw fail('Maximum 288 connections per save');
       for(const e of [a[0],b[0]].filter(e=>e.cableId).sort((a,b)=>a.routeId.localeCompare(b.routeId))){
        const r=(await db.query('SELECT revision FROM fiber_planner_routes WHERE id=$1 FOR SHARE',[e.routeId])).rows[0];if(!r||r.revision!==e.routeRevision)throw fail('Route changed. Reload before connecting.',409);
       }
-      if(b[0].panelId&&(batch||mapping.b.panelRevision!==undefined)){
-       if(!int(mapping.b.panelRevision,1,2147483647))throw fail('Panel revision is required');
-       const p=(await db.query('SELECT revision FROM fiber_planner_panels WHERE id=$1 AND company_id=$2 FOR SHARE',[b[0].panelId,cid])).rows[0];
-       if(!p||p.revision!==mapping.b.panelRevision)throw fail('Panel changed. Reload before connecting.',409);
+      for(const e of [mapping.a,mapping.b].filter(e=>e.panelId&&(batch||e.panelRevision!==undefined)).sort((a,b)=>a.panelId.localeCompare(b.panelId))){
+       if(!int(e.panelRevision,1,2147483647))throw fail('Panel revision is required');
+       const p=(await db.query('SELECT revision FROM fiber_planner_panels WHERE id=$1 AND company_id=$2 FOR SHARE',[e.panelId,cid])).rows[0];
+       if(!p||p.revision!==e.panelRevision)throw fail('Panel changed. Reload before connecting.',409);
       }
       for(const e of [...a,...b]){const keys=endpointKeys(e);if(keys.some(k=>used.has(k)))throw fail('Endpoint occupied or repeated in this save. No connections were saved.',409);keys.forEach(k=>used.add(k));}
-      prepared.push({a,b,replace:mapping.replace});
+      prepared.push({a,b,replace:mapping.replace,patchCord:mapping.patchCord,lanes:patchReview?.rows});
+      for(let i=0;i<a.length;i++)available.push({a:a[i],b:b[i],patchCord:mapping.patchCord});
      }catch(e){if(batch&&e.status)e.message='Pair '+(index+1)+': '+e.message;throw e;}
     }
     // Release only reviewed old endpoints inside this transaction. A later
     // insert/constraint failure restores ALL old links, ends and placements.
     for(const id of replacements.keys())await db.query('DELETE FROM fiber_planner_optical_ends WHERE link_id=$1 AND company_id=$2',[id,cid]);
     const group=randomUUID(),changes=[];
-    for(const {a,b,replace} of prepared){const kind=b[0].panelId?'termination':'splice';
+    for(const {a,b,replace,patchCord,lanes} of prepared){const kind=patchCord?'patch-cord':b[0].panelId?'termination':'splice',duplexId=patchCord?.mapping?randomUUID():null;
+     if(duplexId)await db.query('INSERT INTO fiber_planner_duplex_cords(id,company_id,point_id,code) VALUES($1,$2,$3,$4)',[duplexId,cid,pointId,patchCord.code.trim()]);
      for(let i=0;i<a.length;i++){const id=randomUUID();await db.query('INSERT INTO fiber_planner_optical_links(id,group_id,company_id,point_id,kind) VALUES($1,$2,$3,$4,$5)',[id,group,cid,pointId,kind]);
       if(kind==='termination'&&b[i].panelFace!=='unknown')await db.query('INSERT INTO fiber_planner_termination_faces(link_id,company_id,face,revision) VALUES($1,$2,$3,1)',[id,cid,b[i].panelFace]);
+      if(patchCord)await db.query('INSERT INTO fiber_planner_patch_cords(link_id,company_id,code,name,fiber_type,length_m,connector_a,connector_b,face_a,face_b) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)',[id,cid,patchCord.code.trim()+(duplexId?'/'+lanes[i].laneA:''),patchCord.name.trim(),patchCord.fiberType,patchCord.lengthM,patchCord.connectorA,patchCord.connectorB,a[i].panelFace,b[i].panelFace]);
       for(const [side,e] of [['a',a[i]],['b',b[i]]])await db.query('INSERT INTO fiber_planner_optical_ends(link_id,company_id,side,cable_id,route_id,step_id,route_revision,end_side,core,panel_id,port) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[id,cid,side,e.cableId||null,e.routeId||null,e.stepId||null,e.routeRevision||null,e.endSide||null,e.core||null,e.panelId||null,e.port||null]);
+      if(duplexId)await db.query('INSERT INTO fiber_planner_duplex_lanes(duplex_id,company_id,lane_a,lane_b,link_id) VALUES($1,$2,$3,$4,$5)',[duplexId,cid,lanes[i].laneA,lanes[i].laneB,id]);
       if(replace){
        // Keep the latest physical placement; editing endpoints never edits a
        // cassette. A fresh link ID also makes stale delete/face requests safe.
