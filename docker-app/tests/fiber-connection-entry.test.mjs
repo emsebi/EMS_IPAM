@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {connectionCatalog,resolveConnectionEnd,parseConnectionRows,queueConnectionDrafts} from '../../modules/fiber-planner/public/connection-entry.mjs';
+import {connectionVersion,reviewSavedReplacements} from '../../modules/fiber-planner/public/connection-replacement.mjs';
 
 const end=(id,code,side)=>({cableId:id,code,name:'Duplicate name',endSide:side,routeId:'route-'+id,routeRevision:3,stepId:'step-'+id,profile:{total:144,tubes:Array(12).fill(12)}});
 const snapshot=()=>({ends:[end('id-a','ANBAR','end'),end('id-b','EDARI','start')],panels:[{id:'p1',code:'PP-24',name:'Panel',revision:2,adapters:12,duplex:true}],links:[]});
@@ -69,4 +70,28 @@ test('Fresh snapshot rejects stale route/panel specs; occupied legacy faces cann
  data.links=[{a:{cableId:'id-b',endSide:'start',core:12},b:{panelId:'p1',port:1}}];
  assert.throws(()=>queueConnectionDrafts(data,[],[payload]),/occupied/);
  data.links[0].b.panelFace='rear';assert.equal(queueConnectionDrafts(data,[],[payload]).length,1);
+});
+
+const saved=(id,a,b,kind='splice')=>({id,groupId:'g',pointId:'point',kind,panelFace:kind==='termination'?'rear':'unknown',faceRevision:kind==='termination'?1:0,a,b});
+test('Saved edit shares the queue, preserves the original and keeps its reviewed identity through draft edits',()=>{
+ const data=snapshot(),catalog=connectionCatalog(data),link=saved('link-1',{cableId:'id-a',endSide:'end',core:1},{cableId:'id-b',endSide:'start',core:1});data.links=[link];const original=structuredClone(data);
+ const payload={...pair(catalog,'ANBAR/end/1','EDARI/start/2'),replace:{id:link.id,expected:connectionVersion(link)}};
+ const drafts=queueConnectionDrafts(data,[],[payload,pair(catalog,'ANBAR/end/2','EDARI/start/1')]);
+ assert.deepEqual(data,original);assert.equal(drafts.length,2);assert.deepEqual(drafts[0].before,link);
+ const changed=queueConnectionDrafts(data,drafts,[{...pair(catalog,'ANBAR/end/1','EDARI/start/3'),replace:drafts[0].payload.replace}],drafts[0]);
+ assert.equal(changed[0].b.core,3);assert.equal(changed[0].payload.replace.expected,payload.replace.expected);assert.equal(drafts[0].b.core,2);
+ assert.throws(()=>queueConnectionDrafts(data,drafts,[payload]),/saved-duplicate/);
+ // Undo restores old endpoint occupancy: a dependent new draft cannot silently
+ // take the restored end. The UI flags it and keeps Save disabled.
+ assert.throws(()=>queueConnectionDrafts(data,[],[drafts[1].payload]),/occupied/);
+ data.links=[];assert.throws(()=>queueConnectionDrafts(data,[],[payload]),/saved-changed/);
+});
+test('Fresh face revision and kind/range checks prevent silently rebasing a saved edit',()=>{
+ const data=snapshot(),catalog=connectionCatalog(data),link=saved('link-panel',{cableId:'id-a',endSide:'end',core:1},{panelId:'p1',port:1},'termination');data.links=[link];
+ const payload={...pair(catalog,'ANBAR/end/1','PP-24/rear/2'),replace:{id:link.id,expected:connectionVersion(link)}};
+ assert.equal(queueConnectionDrafts(data,[],[payload])[0].b.port,2);
+ link.faceRevision++;assert.throws(()=>queueConnectionDrafts(data,[],[payload]),/saved-changed/);link.faceRevision--;
+ assert.throws(()=>queueConnectionDrafts(data,[],[{...payload,b:pair(catalog,'ANBAR/end/1','EDARI/start/2').b}]),/saved-kind/);
+ assert.throws(()=>queueConnectionDrafts(data,[],[{...payload,a:{...payload.a,last:2}}]),/saved-range/);
+ assert.throws(()=>reviewSavedReplacements(data.links,[{...payload,replace:{...payload.replace,extra:true}}]),/saved-invalid/);
 });

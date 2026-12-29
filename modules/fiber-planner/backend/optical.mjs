@@ -4,6 +4,7 @@ import {uuid} from '../public/plant.mjs';
 import {buildLayout} from '../public/engine.mjs';
 import {panelFaces,socketFaces,endpointKeys} from '../public/panel-sockets.mjs';
 import {previewPatchCord} from '../public/patch-cord.mjs';
+import {reviewSavedReplacements} from '../public/connection-replacement.mjs';
 import {opticalWalker,panelHop} from './optical-trace.mjs';
 
 // A route is eligible only when it is the one complete physical route for that cable.
@@ -130,12 +131,15 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
     const batch=action==='batches';checked(body,batch?['connections']:['a','b']);
     const mappings=batch?body.connections:[body];
     if(!Array.isArray(mappings)||!mappings.length||mappings.length>288)throw fail('Choose 1–288 connections');
-    const prepared=[],used=new Set((batch?await readLinks(db,cid,pointId):[]).flatMap(l=>[...endpointKeys(l.a,l.a.panelFace??l.panelFace),...endpointKeys(l.b,l.b.panelFace??l.panelFace)]));let count=0;
+    for(const mapping of mappings){checked(mapping,batch?['a','b','replace']:['a','b']);if(mapping.replace!==undefined&&!uuid(mapping.replace?.id))throw fail('Invalid saved connection reference');}
+    const saved=batch?await readLinks(db,cid,pointId):[];let replacements;
+    try{replacements=reviewSavedReplacements(saved,mappings);}catch(e){throw fail('Pair '+e.row+': '+e.message+'. Refresh and review the saved connection; nothing was saved.',['saved-changed','saved-duplicate'].includes(e.message)?409:400);}
+    const prepared=[],used=new Set(saved.filter(l=>!replacements.has(l.id)).flatMap(l=>[...endpointKeys(l.a,l.a.panelFace??l.panelFace),...endpointKeys(l.b,l.b.panelFace??l.panelFace)]));let count=0;
     // Validate the entire reviewed queue before inserting. Database uniqueness,
     // route/panel locks and the surrounding transaction also protect races.
     for(const [index,mapping] of mappings.entries()){
      try{
-      checked(mapping,['a','b']);const a=resolve(mapping.a,all,panels,pointId),b=resolve(mapping.b,all,panels,pointId);
+      const a=resolve(mapping.a,all,panels,pointId),b=resolve(mapping.b,all,panels,pointId);
       if(!a[0].cableId||a.length!==b.length)throw fail('Choose a cable and equal-size ranges');
       if(b[0].cableId===a[0].cableId)throw fail('Choose a different cable');
       count+=a.length;if(count>288)throw fail('Maximum 288 connections per save');
@@ -148,17 +152,27 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
        if(!p||p.revision!==mapping.b.panelRevision)throw fail('Panel changed. Reload before connecting.',409);
       }
       for(const e of [...a,...b]){const keys=endpointKeys(e);if(keys.some(k=>used.has(k)))throw fail('Endpoint occupied or repeated in this save. No connections were saved.',409);keys.forEach(k=>used.add(k));}
-      prepared.push({a,b});
+      prepared.push({a,b,replace:mapping.replace});
      }catch(e){if(batch&&e.status)e.message='Pair '+(index+1)+': '+e.message;throw e;}
     }
-    const group=randomUUID();
-    for(const {a,b} of prepared){const kind=b[0].panelId?'termination':'splice';
+    // Release only reviewed old endpoints inside this transaction. A later
+    // insert/constraint failure restores ALL old links, ends and placements.
+    for(const id of replacements.keys())await db.query('DELETE FROM fiber_planner_optical_ends WHERE link_id=$1 AND company_id=$2',[id,cid]);
+    const group=randomUUID(),changes=[];
+    for(const {a,b,replace} of prepared){const kind=b[0].panelId?'termination':'splice';
      for(let i=0;i<a.length;i++){const id=randomUUID();await db.query('INSERT INTO fiber_planner_optical_links(id,group_id,company_id,point_id,kind) VALUES($1,$2,$3,$4,$5)',[id,group,cid,pointId,kind]);
       if(kind==='termination'&&b[i].panelFace!=='unknown')await db.query('INSERT INTO fiber_planner_termination_faces(link_id,company_id,face,revision) VALUES($1,$2,$3,1)',[id,cid,b[i].panelFace]);
       for(const [side,e] of [['a',a[i]],['b',b[i]]])await db.query('INSERT INTO fiber_planner_optical_ends(link_id,company_id,side,cable_id,route_id,step_id,route_revision,end_side,core,panel_id,port) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[id,cid,side,e.cableId||null,e.routeId||null,e.stepId||null,e.routeRevision||null,e.endSide||null,e.core||null,e.panelId||null,e.port||null]);
+      if(replace){
+       // Keep the latest physical placement; editing endpoints never edits a
+       // cassette. A fresh link ID also makes stale delete/face requests safe.
+       await db.query('UPDATE fiber_planner_splice_positions SET link_id=$1 WHERE link_id=$2 AND company_id=$3',[id,replace.id,cid]);
+       await db.query('DELETE FROM fiber_planner_optical_links WHERE id=$1 AND company_id=$2 AND point_id=$3',[replace.id,cid,pointId]);
+       changes.push({before:replacements.get(replace.id),after:{id,a:a[i],b:b[i],kind}});
+      }
      }
     }
-    return {companyId:cid,payload:{id:group,count,...(batch?{atomic:true}:{})},status:201,operation:batch?'batch.create':'links.create',auditDetails:batch?{groupId:group,count}:undefined};
+    return {companyId:cid,payload:{id:group,count,...(batch?{atomic:true,replaced:changes.map(c=>({oldId:c.before.id,id:c.after.id}))}:{})},status:201,operation:changes.length?'batch.edit':batch?'batch.create':'links.create',auditDetails:batch?{groupId:group,count,...(changes.length?{changes}:{})}:undefined};
    }
    if(method==='PUT'&&action==='connections'&&uuid(groupId)){
     checked(body,['panelFace','faceRevision']);

@@ -3,6 +3,7 @@ import {spawn} from 'node:child_process';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {chromium,expect} from 'playwright/test';
 import {fixturePng,dataUrl} from './helpers/fiber-image.mjs';
+import {connectionVersion} from '../../modules/fiber-planner/public/connection-replacement.mjs';
 const base='http://127.0.0.1:18906',prefix='/api/fiber-planner';
 const runner=spawn(process.execPath,['tests/helpers/embedded-server.mjs'],{cwd:new URL('..',import.meta.url).pathname,env:{...process.env,EMS_TEST_PORT:'18906'},stdio:['ignore','pipe','pipe']});
 let output='',browser,page;
@@ -104,12 +105,44 @@ try{
  const faceLinks=(await api('GET',path(odc))).links.filter(l=>[85,86].includes(l.a.core));assert.deepEqual(faceLinks.map(l=>l.b.panelFace??l.panelFace).sort(),['front','rear']);
  await d.getByRole('searchbox',{name:'جستجوی اتصال‌ها'}).fill('ANBAR/end/85');await expect(d.locator('[data-visual-row=saved]')).toHaveCount(1);await expect(d.locator('[data-visual-row=saved]')).toContainText('rear');await d.getByRole('searchbox',{name:'جستجوی اتصال‌ها'}).fill('');
  await page.screenshot({path:'../docs/test-results/fiber-visual-text-saved-fa.png'});
+ // Saved rows now enter the SAME queue. Cancelling writes nothing; a single
+ // transaction applies two reviewed edits plus a new pair, keeping the cassette.
+ const savedBeforeEdit=(await api('GET',path(odc))).links,oldSplice=savedBeforeEdit.find(l=>l.a.core===1),oldOther=savedBeforeEdit.find(l=>l.a.core===3);
+ const beginEdit=async id=>d.locator('[data-connection-edit-saved="'+id+'"]').click();
+ const queueEdit=async()=>d.getByRole('button',{name:'افزودن ویرایش اتصال به صف',exact:true}).click();
+ const postsBeforeEdit=posts;
+ await beginEdit(oldSplice.id);await d.locator('[data-connection-text=b]').fill('EDARI/start/5');await d.locator('[data-connection-text-cancel]').click();assert.equal(posts,postsBeforeEdit);assert.deepEqual((await api('GET',path(odc))).links,savedBeforeEdit);
+ await beginEdit(oldSplice.id);await d.locator('[data-connection-text=b]').fill('EDARI/start/5');await queueEdit();
+ await expect(d.locator('[data-connection-id="'+oldSplice.id+'"]')).toContainText('تغییر در صف');await expect(d.locator('[data-connection-replaces="'+oldSplice.id+'"]')).toContainText('قبلی:');
+ await expect(d.locator('[data-visual-wire=preview]')).toHaveCount(1);await expect(d.locator('[data-visual-wire=saved]')).toHaveCount(4);
+ // Undo removes only the proposal, then the saved row is editable again.
+ await d.locator('[data-visual-undo]').click();await expect(d.locator('[data-visual-row=draft]')).toHaveCount(0);assert.deepEqual((await api('GET',path(odc))).links,savedBeforeEdit);
+ await beginEdit(oldSplice.id);await core('b',5).click();await expect(d.locator('[data-connection-text=b]')).toHaveValue(/-5 · start$/);await queueEdit();
+ await beginEdit(oldOther.id);await core('b',6).click();await queueEdit();await typePair('ANBAR/end/87','EDARI/start/87');
+ await expect(d.locator('[data-visual-row=draft]')).toHaveCount(3);assert.equal(posts,postsBeforeEdit);assert.deepEqual((await api('GET',path(odc))).links,savedBeforeEdit);
+ await page.screenshot({path:'../docs/test-results/fiber-visual-saved-edit-drafts-fa.png'});await save(3);assert.equal(posts,postsBeforeEdit+1);
+ let edited=(await api('GET',path(odc))).links,newSplice=edited.find(l=>l.a.core===1);assert.equal(newSplice.b.core,5);assert.equal(edited.find(l=>l.a.core===3).b.core,6);assert.ok(edited.some(l=>l.a.core===87));assert.ok(!edited.some(l=>[oldSplice.id,oldOther.id].includes(l.id)));
+ assert.equal((await api('GET',path(odc)+'/cassettes')).positions.find(p=>p.position===1).linkId,newSplice.id);
+ await d.locator('[data-visual-close]').click();await page.reload();d=await open();await core('a',1).click();await d.locator('[data-visual-run-trace]').click();await expect(d.locator('[data-visual-hop=splice]')).toContainText('CAS-01 / 1');await expect(d.locator('[data-visual-hop=cable]').filter({hasText:'EDARI / 5'})).toHaveCount(1);
+ // A concurrent replacement must not overwrite the newer record or save the
+ // accompanying new pair. Refresh keeps the stale proposal visible for review.
+ await beginEdit(newSplice.id);await d.locator('[data-connection-text=b]').fill('EDARI/start/7');await queueEdit();await typePair('ANBAR/end/88','EDARI/start/88');
+ await api('POST',path(odc)+'/batches',{connections:[{a:spec(a,1),b:spec(b,8),replace:{id:newSplice.id,expected:connectionVersion(newSplice)}}]},201);
+ const concurrent=(await api('GET',path(odc))).links;await d.locator('[data-visual-save]').click();await expect(d.locator('[data-visual-status]')).toContainText('ذخیره تأیید نشد');await expect(d.locator('[data-visual-row=draft][data-invalid=true]')).toContainText('تغییر کرده');assert.deepEqual((await api('GET',path(odc))).links,concurrent);assert.ok(!concurrent.some(l=>l.a.core===88));
+ await d.locator('[data-visual-refresh]').click();await expect(d.locator('[data-visual-save]')).toBeDisabled();while(await d.locator('[data-visual-remove-draft]').count())await d.locator('[data-visual-remove-draft]').first().click();
+ // Existing terminations keep explicit front/rear identity through one Save.
+ const oldRear=concurrent.find(l=>l.a.core===85),oldFront=concurrent.find(l=>l.a.core===86);
+ await beginEdit(oldRear.id);await d.locator('[data-connection-text=b]').fill('PP-24/rear/14');await queueEdit();await beginEdit(oldFront.id);await d.locator('[data-connection-text=b]').fill('PP-24/front/14');await queueEdit();await save(2);
+ await d.locator('[data-visual-close]').click();await page.reload();d=await open(page,odc,'termination');
+ for(const side of ['rear','front']){await d.locator('[data-visual-face]').selectOption(side);await expect(d.locator('[data-visual-port="13"]')).toHaveAttribute('data-connected','false');await expect(d.locator('[data-visual-port="14"]')).toHaveAttribute('data-connected','true');}
+ edited=(await api('GET',path(odc))).links;assert.equal(edited.find(l=>l.a.core===85).panelFace,'rear');assert.equal(edited.find(l=>l.a.core===86).panelFace,'front');assert.ok(!edited.some(l=>[oldRear.id,oldFront.id].includes(l.id)));await page.screenshot({path:'../docs/test-results/fiber-visual-saved-edit-reopened-fa.png'});
  assert.deepEqual((await api('GET',prefix+'/maps/'+map.id)).item,beforeMap);assert.deepEqual(await api('GET',prefix+'/routes?companyId=test-co'),beforeRoutes);assert.deepEqual(await api('GET',prefix+'/cables?companyId=test-co'),beforeCables);
  await d.locator('[data-visual-close]').click();d=await open(page,points[0]);await expect(d.locator('[data-visual-missing-cable]')).toContainText('کابل دوم');await expect(d.locator('[data-visual-save]')).toBeDisabled();await d.locator('[data-visual-close]').click();d=await open(page,points[1]);await expect(d.locator('[data-visual-cables]')).toContainText('عبور مسیر');assert.equal((await api('GET',path(points[1]))).links.length,0);await d.locator('[data-visual-close]').click();
  await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('en')]);d=await open();await expect(d.locator('[data-visual-cable-select=b]')).toBeVisible();await core('a',1).click();await d.locator('[data-visual-run-trace]').click();await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(2);await expect(d.locator('[data-visual-row=saved]')).toHaveCount((await api('GET',path(odc))).links.length);
  await page.setViewportSize({width:430,height:1000});await page.evaluate(()=>document.documentElement.setAttribute('data-theme','dark'));assert.ok(await d.evaluate(e=>e.scrollWidth<=e.clientWidth+1));await page.screenshot({path:'../docs/test-results/fiber-visual-batch-dark-en.png'});await d.locator('[data-visual-close]').click();
  const foreign=await api('POST','/api/companies',{name:'Private batch scope'},201),hidden=(await api('POST',prefix+'/points?companyId='+foreign.id,{code:'HIDDEN',name:'Hidden point',kind:'odc',status:'planned',location:'',notes:''},201)).item;
  await api('POST','/api/users',{username:'visual-reader',password:'ReadOnly-Test-123',role:'viewer',companyIds:['test-co'],moduleIds:['fiber-planner']},201);const viewer=await browser.newContext({baseURL:base,viewport:{width:1440,height:1100}});await api('POST','/api/auth/login',{username:'visual-reader',password:'ReadOnly-Test-123'},200,viewer.request);const vp=await viewer.newPage();vp.on('pageerror',e=>errors.push(e.message));await vp.goto('/');const vd=await open(vp);await core('a',1,vp).click();await vd.locator('[data-visual-run-trace]').click();await expect(vd.locator('[data-visual-hop=cable]')).toHaveCount(2);await expect(vd.locator('[data-visual-save]')).toBeDisabled();await expect(vd.locator('[data-visual-disconnect]')).toBeDisabled();await expect(vd.locator('[data-cassette-add]')).toBeDisabled();await expect(vd.locator('[data-connection-editor]')).toBeHidden();await expect(vd.locator('[data-connection-text-add]')).toBeDisabled();
+ await expect(vd.locator('[data-connection-edit-saved]')).toHaveCount(0);
  await api('POST',path(odc)+'/batches',{connections:[{a:spec(a,80),b:spec(b,80)}]},403,viewer.request);await api('GET',path(hidden),null,404,viewer.request);await viewer.close();
- assert.deepEqual(errors,[]);await writeFile('../docs/test-results/fiber-visual-browser-result.json',JSON.stringify({status:'passed',ordinaryPersianCableAndRouteCreation:true,independentCables:true,atomicFourAndTwelvePairs:true,textAndGraphicQueue:true,duplicateCableNames:true,draftEditing:true,tsvAtomicValidation:true,textPanelFrontRear:true,search:true,persistence:true,conflictNoPartialWrite:true,frontRear:true,scopeViewer:true,gapPreservesGeometry:true,errors},null,2));await browser.close();browser=null;
+ assert.deepEqual(errors,[]);await writeFile('../docs/test-results/fiber-visual-browser-result.json',JSON.stringify({status:'passed',ordinaryPersianCableAndRouteCreation:true,independentCables:true,atomicFourAndTwelvePairs:true,textAndGraphicQueue:true,duplicateCableNames:true,draftEditing:true,savedEditing:true,savedEditCancelUndo:true,savedEditMixedAtomicSave:true,savedEditCassettePersistence:true,savedEditConcurrentConflict:true,savedEditFrontRearReopen:true,tsvAtomicValidation:true,textPanelFrontRear:true,search:true,persistence:true,conflictNoPartialWrite:true,frontRear:true,scopeViewer:true,gapPreservesGeometry:true,errors},null,2));await browser.close();browser=null;
 }catch(e){if(page)await page.screenshot({path:'../docs/test-results/fiber-visual-failure.png',fullPage:true}).catch(()=>{});throw e;}finally{if(browser)await browser.close();runner.kill('SIGTERM');}

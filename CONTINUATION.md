@@ -1,3 +1,11 @@
+## 2026-12-29 — saved connection editing in the shared queue
+
+Installed baseline is Fiber 0.16.0-lab.1 / 4c999e81e38f8cef18c646ada159d370c18d0b48 on app8888. Protected UI-only rehearsal52395404658 and apply52396410858/job162073680456 passed, including owned 72/36-core fixture, private backup restore/rollback and unchanged user data/core/protected containers. Do not reinstall it or repeat its delivery. Source CI52343454877 and52343454938 are green; user acceptance remains open (#89/comment8157797990).
+
+Candidate0.17.0-lab.1 adds saved splice/termination editing from the same visual table. Text or endpoint clicks propose changes; old solid connections remain until one atomic Save commits reviewed edits plus new rows. Cancel/Undo does not write. The API compares the old scoped identity/face revision, validates every endpoint and route/panel revision, and replaces with fresh immutable link IDs inside the transaction. Stale deletes cannot remove the replacement. Existing cassette positions follow the edited splice without changing placement metadata. A conflict or failed insert rolls back every old endpoint, socket and placement. Patch-cord replacement, kind conversion and range replacement of one saved row are deliberately outside this slice.
+
+Targeted local saved-edit/entry tests pass; PostgreSQL concurrency and Persian browser acceptance must pass on the exact new SHA in CI. Backend code changes in this increment; UI-only activation is NOT sufficient. No schema/migration or RADIUS change. VM stays at4c999e until exact-source CI and a new protected backend-compatible restored-backup rehearsal/rollback and module-only apply succeed. No user-data editing, network/device contact or old deployment workflows. Acceptance contract: docs/FIBER-VISUAL-ACCEPTANCE-FA.md. Older entries below are historical.
+
 ## 2026-12-28 — independent visual cable selection and atomic connection queue
 
 PR #102 continues from b7046de. That exact source (0.15.0-lab.1) is installed on app8888: preparation52236504645 restored the private backup and proved migration014 plus rollback, activation52237430485/job161538989574 succeeded, existing data/core image/protected containers unchanged. Do not repeat that installation. User acceptance remains open; see #89/comment8135205162.

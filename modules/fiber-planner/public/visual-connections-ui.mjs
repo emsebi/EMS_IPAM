@@ -1,8 +1,8 @@
 import {cassetteView} from './cassettes-ui.mjs';
 import {buildLayout,colors} from './engine.mjs';
-import {previewOpticalConnection} from './optical-review.mjs';
 import {endpointKeys} from './panel-sockets.mjs';
 import {connectionCatalog,resolveConnectionEnd,parseConnectionRows,queueConnectionDrafts} from './connection-entry.mjs';
+import {connectionVersion} from './connection-replacement.mjs';
 const palette=['#1677e8','#ef8518','#239f53','#874c2a','#77838f','#ffffff','#e43838','#161616','#f2d53c','#9256cc','#ee8faf','#4fd6d6'];
 const names=['آبی','نارنجی','سبز','قهوه‌ای','خاکستری','سفید','قرمز','مشکی','زرد','بنفش','صورتی','فیروزه‌ای'];
 
@@ -14,7 +14,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.classList.add('fp-visual-wires');svg.setAttribute('aria-hidden','true');board.append(panels,cables,svg);
  const trace=E('section',{'data-visual-trace':'','aria-live':'polite'}),rows=E('tbody',{'data-visual-rows':''}),count=E('strong',{'data-visual-count':'','aria-live':'polite'});
  const base='/api/fiber-planner/optical/'+encodeURIComponent(pointId);
- let data=null,catalog=null,editing=null,mode='termination',face='rear',chosenCore=null,chosenPeer=null,chosenPort=null,chosenLink=null,busy=false,ticket=0,traceTicket=0,drafts=[],uncertain=false;
+ let data=null,catalog=null,editing=null,editingSaved=null,mode='termination',face='rear',chosenCore=null,chosenPeer=null,chosenPort=null,chosenLink=null,busy=false,ticket=0,traceTicket=0,drafts=[],uncertain=false;
  const selections={a:'',b:''},tubes={a:1,b:1};
  const active=()=>dialog.isConnected&&dialog.open&&owns(),isEditable=()=>canEdit&&data?.canEdit;
  const key=e=>endpointKeys(e)[0],endKey=e=>e.cableId+':'+e.endSide;
@@ -58,7 +58,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   }catch(e){if(active()&&n===traceTicket)status.textContent=e.message;}
  },{disabled:true,'data-visual-run-trace':''});
  const remove=btn(L('Disconnect selected connection','قطع اتصال انتخاب‌شده'),async()=>{
-  if(!active()||busy||!isEditable()||!chosenLink)return;
+  if(!active()||busy||!isEditable()||!chosenLink||drafts.length||hasText())return;
   const link=chosenLink;if(!confirm(L('Disconnect only this recorded connection? Cables and routes stay.\n','فقط همین اتصال ثبت‌شده قطع شود؟ کابل و مسیر حفظ می‌شوند.\n')+label({...link.a,panelFace:link.a.panelFace??link.panelFace})+' ↔ '+label({...link.b,panelFace:link.b.panelFace??link.panelFace})))return;
   setBusy(true);try{await request(base+'/connections/'+link.id,{method:'DELETE'});if(active())await load(L('Connection removed; cable and route preserved.','اتصال قطع شد؛ کابل و مسیر حفظ شدند.'));}catch(e){if(active())await load(e.message);}finally{setBusy(false);}
  },{disabled:true,'data-visual-disconnect':''});
@@ -77,15 +77,19 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  const textStatus=E('p',{'data-connection-text-status':'',role:'status'}),paste=E('textarea',{'data-connection-paste':'','aria-label':L('Paste two columns: source and destination','چسباندن دو ستون: مبدأ و مقصد'),rows:4,dir:'auto',placeholder:'ANBAR/end/44\tEDARI/start/44'});
  const textAdd=btn(L('Add pair to table','افزودن جفت به جدول'),()=>{
   if(busy||!active()||!isEditable()||!catalog)return;
-  try{const p={a:resolveConnectionEnd(catalog,textA.value,true),b:resolveConnectionEnd(catalog,textB.value)};queueMany([p],editing,true);clearText();updateActions();}catch(e){textStatus.textContent=errorText(e);}
+  try{const p={a:resolveConnectionEnd(catalog,textA.value,true),b:resolveConnectionEnd(catalog,textB.value)};
+   if(editingSaved)p.replace={id:editingSaved.id,expected:connectionVersion(editingSaved)};
+   else if(editing?.payload.replace)p.replace=structuredClone(editing.payload.replace);
+   queueMany([p],editing,true);clearText();updateActions();}catch(e){textStatus.textContent=errorText(e);}
  },{'data-connection-text-add':''});
  const textCancel=btn(L('Clear text / cancel edit','پاک‌کردن متن / لغو ویرایش'),()=>{if(!busy){clearText();updateActions();}},{'data-connection-text-cancel':''});
  const pasteAdd=btn(L('Add pasted pairs to table','افزودن جفت‌های چسبانده‌شده به جدول'),()=>{
-  if(busy||!active()||!isEditable()||!catalog||editing)return;
+  if(busy||!active()||!isEditable()||!catalog||editing||editingSaved)return;
   try{queueMany(parseConnectionRows(catalog,paste.value),null,true);paste.value='';textStatus.textContent='';updateActions();}catch(e){textStatus.textContent=(e.line||e.row?L('Row ','ردیف ')+(e.line||e.row)+': ':'')+errorText(e);}
  },{'data-connection-paste-add':''});
  const editor=E('section',{class:'fp-connection-editor','data-connection-editor':''},E('h4',{text:L('Type or draw · one connection table','تایپ یا ترسیم · یک جدول اتصال')}),
   E('p',{class:'fp-muted',text:L('Choose a suggestion or type code/end/core (ANBAR/end/44), or panel/face/port (PP-24/rear/1). start/end name recorded cable ends; front/rear name panel faces. Names alone cannot identify an endpoint.','از پیشنهادها انتخاب کنید یا کد/سر/کور (ANBAR/end/44) و برای پنل کد/سمت/پورت (PP-24/rear/1) بنویسید. start/end ابتدای/انتهای کابل و front/rear جلو/پشت پنل است. نام به‌تنهایی شناسه سر اتصال نیست.')}),
+  E('p',{class:'fp-muted',text:L('Edit a saved row using text or clicks, then add the change to the queue. The original stays connected until Save all succeeds. Undo cancels only the proposed change; splice cassette positions are kept.','ردیف ذخیره‌شده را با متن یا کلیک ویرایش و تغییر را به صف اضافه کنید. اتصال قبلی تا موفقیت «ذخیره همه» برقرار می‌ماند. برگشت فقط تغییر پیشنهادی را لغو می‌کند؛ جای فیوژن در کاست حفظ می‌شود.')}),
   E('div',{class:'fp-connection-inputs'},E('label',{},L('Source endpoint','شناسه سر مبدأ'),textA,listA),E('label',{},L('Destination endpoint','شناسه سر مقصد'),textB,listB)),
   E('div',{class:'fp-toolbar'},textAdd,textCancel),E('details',{'data-connection-paste-box':''},E('summary',{text:L('Paste pairs from two spreadsheet columns','چسباندن جفت‌ها از دو ستون جدول')}),E('p',{text:L('One pair per line, separated by a Tab. All rows must be valid; nothing is written until Save all.','هر خط یک جفت؛ دو ستون با Tab جدا شوند. همه ردیف‌ها باید معتبر باشند؛ تا «ذخیره همه» چیزی ثبت نمی‌شود.')}),paste,pasteAdd),textStatus);
  const search=E('input',{type:'search','data-connection-search':'','aria-label':L('Search connections','جستجوی اتصال‌ها'),placeholder:L('Search name, code, core or status','جستجوی نام، کد، کور یا وضعیت')}),shown=E('span',{'data-connection-shown':'','aria-live':'polite'});
@@ -105,10 +109,14 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   'two-columns':['Paste two Tab-separated columns, one pair per line.','دو ستون جداشده با Tab بچسبانید؛ هر خط یک جفت.'],
   'panel-changed':['Panel changed; refresh and select its socket again.','پنل تغییر کرده؛ تازه‌سازی و سوکت آن را دوباره انتخاب کنید.'],
   'draft-missing':['This draft is no longer in the queue. Cancel the edit and review saved rows.','این پیش‌نویس دیگر در صف نیست؛ ویرایش را لغو و ردیف‌های ثبت‌شده را بررسی کنید.'],
+  'saved-changed':['The saved connection changed or was removed. Cancel this change, refresh and review it again.','اتصال ذخیره‌شده تغییر کرده یا حذف شده است؛ این تغییر را لغو، تازه‌سازی و دوباره بررسی کنید.'],
+  'saved-duplicate':['This saved connection already has a queued edit. Edit that draft row.','ویرایش این اتصال در صف است؛ همان ردیف پیش‌نویس را ویرایش کنید.'],
+  'saved-kind':['Keep the recorded operation: splice or termination. Patch cords are edited in their own details.','نوع عمل ثبت‌شده (فیوژن یا اتصال پنل) را حفظ کنید؛ پچ‌کورد در جزئیات خودش ویرایش می‌شود.'],
+  'saved-range':['A saved row edits one pair. Select other saved rows to edit more pairs in the same save.','هر ردیف ذخیره‌شده یک جفت است؛ برای اصلاح چند جفت، ردیف‌های دیگر را نیز به همین صف اضافه کنید.'],
   'text-pending':['Add the typed pairs to the table or cancel the text edit before continuing.','ابتدا متن را به جدول اضافه کنید یا ویرایش متن را لغو کنید.']
  };return messages[e.message]?L(...messages[e.message]):e.message;}
- function hasText(){return !!(editing||textA.value.trim()||textB.value.trim()||paste.value.trim());}
- function clearText(){editing=null;textA.value=textB.value=paste.value='';textStatus.textContent='';suggestions();}
+ function hasText(){return !!(editing||editingSaved||textA.value.trim()||textB.value.trim()||paste.value.trim());}
+ function clearText(){editing=editingSaved=null;textA.value=textB.value=paste.value='';textStatus.textContent='';suggestions();}
  function canClose(){return (!drafts.length&&!hasText())||confirm(L('Close and discard unsaved pairs and text?','بستن و کنارگذاشتن جفت‌ها و متن ذخیره‌نشده؟'));}
  function setBusy(value){busy=value;if(!dialog.isConnected)return;for(const el of dialog.querySelectorAll('button,input,select,textarea'))el.disabled=value;if(!value)render();cassettes.setBusy(value);}
  function suggestions(){
@@ -120,19 +128,24 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  }
  function focusDraft(d){
   mode=d.b.cableId?'splice':'termination';modeSelect.value=mode;
-  if(d.b.panelId){face=d.b.panelFace;faceSelect.value=face;}
+  if(d.b.panelId){face=['front','rear'].includes(d.b.panelFace)?d.b.panelFace:'rear';faceSelect.value=face;}
   for(const [role,e] of [['a',d.a],['b',d.b]])if(e.cableId){selections[role]=endKey(e);const end=endFor(e);if(end)tubes[role]=buildLayout({cableId:end.cableId,...end.profile}).find(t=>t.cores.some(c=>c.number===e.core))?.number||1;}
  }
  function editDraft(d){if(busy||!active()||!isEditable())return;if(hasText()){textStatus.textContent=errorText(new Error('text-pending'));return;}
   editing=d;textA.value=label(d.a);textB.value=label(d.b);clearSelection();focusDraft(d);render();textA.focus();editor.scrollIntoView({block:'nearest'});
  }
+ function editSaved(l){if(busy||!active()||!isEditable())return;if(hasText()){textStatus.textContent=errorText(new Error('text-pending'));return;}
+  if(drafts.some(d=>d.payload.replace?.id===l.id))return;
+  editingSaved=structuredClone(l);const a={...l.a,panelFace:l.a.panelFace??l.panelFace},b={...l.b,panelFace:l.b.panelFace??l.panelFace};
+  textA.value=label(a);textB.value=label(b);clearSelection();focusDraft({a,b});render();textA.focus();editor.scrollIntoView({block:'nearest'});
+ }
  function cableSpec(c,last=c.core){const e=endFor(c);if(!e)throw new Error('endpoint');return {cableId:e.cableId,endSide:e.endSide,routeId:e.routeId,routeRevision:e.routeRevision,stepId:e.stepId,first:c.core,last};}
  function panelSpec(p,last=p.port){const panel=data.panels.find(x=>x.id===p.panelId);if(!panel)throw new Error('endpoint');return {panelId:p.panelId,panelFace:p.panelFace,panelRevision:panel.revision,first:p.port,last};}
  function payload(){if(!chosenCore||!target())throw new Error('endpoint');return {a:cableSpec(chosenCore),b:mode==='splice'?cableSpec(chosenPeer):panelSpec(chosenPort)};}
- function validateDrafts(){if(!data)return;const links=[...data.links];for(const d of drafts){d.error=null;try{
-   for(const e of [d.payload.a,d.payload.b])if(e.panelId&&data.panels.find(p=>p.id===e.panelId)?.revision!==e.panelRevision)throw new Error(L('Panel changed; remove and select again.','پنل تغییر کرده؛ این جفت را حذف و دوباره انتخاب کنید.'));
-   previewOpticalConnection({...data,links},d.payload);links.push({a:d.a,b:d.b});
-  }catch(e){d.error=errorText(e);}}}
+ function validateDrafts(){if(!data)return;for(const d of drafts)d.error=null;
+  try{queueConnectionDrafts(data,[],drafts.map(d=>d.payload));}
+  catch(e){const d=drafts[(e.row||1)-1];if(d)d.error=errorText(e);}
+ }
  function queue(p){if(hasText())throw new Error('text-pending');queueMany([p]);}
  function queueMany(payloads,replace=null,focus=false){
   const next=queueConnectionDrafts(data,drafts,payloads,replace),selected=replace?next[drafts.indexOf(replace)]:next.at(-1);
@@ -141,15 +154,21 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  }
  function updateActions(){
   const blocked=busy||!active()||!isEditable();
-  save.disabled=blocked||!drafts.length||uncertain||drafts.some(d=>d.error)||hasText();undo.disabled=blocked||!drafts.length||!!editing;
-  remove.disabled=blocked||!chosenLink;traceButton.disabled=busy||!chosenCore;faceSelect.disabled=busy||mode==='splice';rangeAdd.disabled=blocked||hasText();
-  textA.disabled=textB.disabled=paste.disabled=blocked;paste.disabled||=!!editing;
-  textAdd.disabled=blocked||!textA.value.trim()||!textB.value.trim()||!!paste.value.trim();textCancel.disabled=busy||!hasText();pasteAdd.disabled=blocked||!!editing||!paste.value.trim()||!!textA.value.trim()||!!textB.value.trim();
-  textAdd.textContent=editing?L('Apply draft edit','اعمال ویرایش پیش‌نویس'):L('Add pair to table','افزودن جفت به جدول');editor.hidden=!canEdit;
+  save.disabled=blocked||!drafts.length||uncertain||drafts.some(d=>d.error)||hasText();undo.disabled=blocked||!drafts.length||!!editing||!!editingSaved;
+  remove.disabled=blocked||!chosenLink||!!drafts.length||hasText();traceButton.disabled=busy||!chosenCore;faceSelect.disabled=busy||mode==='splice';rangeAdd.disabled=blocked||hasText();
+  textA.disabled=textB.disabled=paste.disabled=blocked;paste.disabled||=!!editing||!!editingSaved;
+  textAdd.disabled=blocked||!textA.value.trim()||!textB.value.trim()||!!paste.value.trim();textCancel.disabled=busy||!hasText();pasteAdd.disabled=blocked||!!editing||!!editingSaved||!paste.value.trim()||!!textA.value.trim()||!!textB.value.trim();
+  textAdd.textContent=editingSaved?L('Queue saved connection edit','افزودن ویرایش اتصال به صف'):editing?L('Apply draft edit','اعمال ویرایش پیش‌نویس'):L('Add pair to table','افزودن جفت به جدول');editor.hidden=!canEdit;
   count.textContent=L('Ready to save (all rows): ','آماده ذخیره (همه ردیف‌ها): ')+drafts.filter(d=>!d.error).length+(uncertain?L(' · Refresh required',' · نیازمند تازه‌سازی'):'')+(hasText()?L(' · Text has not been added',' · متن هنوز به جدول اضافه نشده'):'');
  }
  function choose(e,role='a'){
-  if(busy||!active())return;reset();chosenLink=occupied(e)||null;
+  if(busy||!active())return;
+  if((editing||editingSaved)&&isEditable()){
+   const entry=entryFor(e);if(!entry)return;
+   if(e.cableId&&role==='a'){textA.value=entry.value;chosenCore=e;}else{textB.value=entry.value;if(e.cableId)chosenPeer=e;else chosenPort=e;}
+   reset();render();return;
+  }
+  reset();chosenLink=occupied(e)||null;
   if(e.cableId){if(mode==='splice'&&role==='b')chosenPeer=e;else chosenCore=e;}else chosenPort=e;
   if(chosenLink){const c=[chosenLink.a,chosenLink.b].find(x=>x.cableId);if(c&&mode==='termination')chosenCore=c;
    if(mode==='splice'&&chosenLink.kind==='splice'){const peer=[chosenLink.a,chosenLink.b].find(x=>key(x)!==key(e));if(role==='b'){chosenCore=peer;chosenPeer=e;}else{chosenCore=e;chosenPeer=peer;}}
@@ -181,13 +200,16 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   rows.replaceChildren();if(!data)return;const q=search.value.trim().toLocaleLowerCase();let visible=0;
   const kind=b=>b.cableId?L('Splice','فیوژن'):L('Termination','اتصال به پنل');
   const matches=(a,b,state)=>[pointLabel||pointId,kind(b),label(a),label(b),state,entryFor(a)?.short||'',entryFor(b)?.short||''].join(' ').toLocaleLowerCase().includes(q);
-  for(const d of drafts){const state=d.error||L('Unsaved','ذخیره‌نشده');if(!matches(d.a,d.b,state))continue;visible++;
-   rows.append(E('tr',{'data-visual-row':'draft','data-invalid':String(!!d.error)},E('td',{text:(pointLabel||pointId)+' · '+kind(d.b)}),E('td',{text:label(d.a),dir:'auto'}),E('td',{text:label(d.b),dir:'auto'}),E('td',{text:state}),E('td',{},
+  for(const d of drafts){const state=d.error||(d.payload.replace?L('Saved edit · not applied','ویرایش ذخیره‌شده · اعمال نشده'):L('Unsaved','ذخیره‌نشده'));if(!matches(d.a,d.b,state))continue;visible++;
+   const before=d.before?E('small',{dir:'auto',text:L('Was: ','قبلی: ')+label({...d.before.a,panelFace:d.before.a.panelFace??d.before.panelFace})+' ↔ '+label({...d.before.b,panelFace:d.before.b.panelFace??d.before.panelFace})}):null;
+   rows.append(E('tr',{'data-visual-row':'draft','data-invalid':String(!!d.error),'data-connection-replaces':d.payload.replace?.id||''},E('td',{text:(pointLabel||pointId)+' · '+kind(d.b)}),E('td',{text:label(d.a),dir:'auto'}),E('td',{text:label(d.b),dir:'auto'}),E('td',{},state,...(before?[E('br'),before]:[])),E('td',{},
     btn(L('Edit draft','ویرایش پیش‌نویس'),()=>editDraft(d),{disabled:busy||!isEditable(),'data-connection-edit':''}),
     btn(L('Remove draft','حذف پیش‌نویس'),()=>{if(!busy&&isEditable()){drafts=drafts.filter(x=>x!==d);if(editing===d)clearText();validateDrafts();render();}},{disabled:busy||!isEditable(),'data-visual-remove-draft':''}))));
   }
-  for(const l of data.links){const a={...l.a,panelFace:l.a.panelFace??l.panelFace},b={...l.b,panelFace:l.b.panelFace??l.panelFace},state=l.stale?L('Needs review','نیازمند بازبینی'):L('Saved','ذخیره‌شده');if(!matches(a,b,state))continue;visible++;
-   rows.append(E('tr',{'data-visual-row':'saved'},E('td',{text:(pointLabel||pointId)+' · '+kind(b)}),E('td',{text:label(a),dir:'auto'}),E('td',{text:label(b),dir:'auto'}),E('td',{text:state}),E('td',{},btn(L('Inspect','نمایش'),()=>{mode=l.kind==='splice'?'splice':'termination';modeSelect.value=mode;if(l.kind==='termination'){face=l.panelFace==='front'?'front':'rear';faceSelect.value=face;}choose(a.cableId?a:b);},{'data-visual-inspect':l.id}))));
+  for(const l of data.links){const a={...l.a,panelFace:l.a.panelFace??l.panelFace},b={...l.b,panelFace:l.b.panelFace??l.panelFace},queued=drafts.some(d=>d.payload.replace?.id===l.id),state=queued?L('Saved · change queued','ذخیره‌شده · تغییر در صف'):l.stale?L('Needs review','نیازمند بازبینی'):L('Saved','ذخیره‌شده');if(!matches(a,b,state))continue;visible++;
+   const actions=E('td',{},btn(L('Inspect','نمایش'),()=>{mode=l.kind==='splice'?'splice':'termination';modeSelect.value=mode;if(l.kind==='termination'){face=l.panelFace==='front'?'front':'rear';faceSelect.value=face;}choose(a.cableId?a:b);},{'data-visual-inspect':l.id}));
+   if(isEditable()&&['splice','termination'].includes(l.kind))actions.append(btn(L('Edit saved connection','ویرایش اتصال ذخیره‌شده'),()=>editSaved(l),{disabled:busy||queued,'data-connection-edit-saved':l.id}));
+   rows.append(E('tr',{'data-visual-row':'saved','data-connection-id':l.id},E('td',{text:(pointLabel||pointId)+' · '+kind(b)}),E('td',{text:label(a),dir:'auto'}),E('td',{text:label(b),dir:'auto'}),E('td',{text:state}),actions));
   }
   shown.textContent=L('Shown: ','نمایش: ')+visible+' / '+(drafts.length+data.links.length);
  }
@@ -222,7 +244,9 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
    if(reviewUncertain)uncertain=false;
    // A saved response can be lost. Reconcile only exact endpoint pairs; never
    // replace occupied endpoints or rebase a stale route/panel revision silently.
-   drafts=drafts.filter(d=>!data.links.some(l=>!l.stale&&[l.a,l.b].some(e=>key({...e,panelFace:e.panelFace??l.panelFace})===key(d.a))&&[l.a,l.b].some(e=>key({...e,panelFace:e.panelFace??l.panelFace})===key(d.b))));
+   // An edit with an interrupted response must remain reviewable. Never silently
+   // rebase its old identity onto a replacement or retry it against a fresh link.
+   drafts=drafts.filter(d=>d.payload.replace||!data.links.some(l=>!l.stale&&[l.a,l.b].some(e=>key({...e,panelFace:e.panelFace??l.panelFace})===key(d.a))&&[l.a,l.b].some(e=>key({...e,panelFace:e.panelFace??l.panelFace})===key(d.b))));
    validateDrafts();render();status.textContent=message||L('Dashed lines are drafts. Solid lines are saved. Select the next pair; save all once.','خط‌چین پیش‌نویس و خط پیوسته ذخیره‌شده است؛ جفت‌های بعدی را انتخاب و همه را یک‌بار ذخیره کنید.');
   }catch(e){if(active()&&n===ticket)status.textContent=e.message;}
  }

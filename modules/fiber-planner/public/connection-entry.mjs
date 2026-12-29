@@ -1,6 +1,7 @@
 import {buildLayout} from './engine.mjs';
 import {endpointKeys} from './panel-sockets.mjs';
 import {previewOpticalConnection} from './optical-review.mjs';
+import {reviewSavedReplacements} from './connection-replacement.mjs';
 
 const endpointKey = e => endpointKeys(e)[0];
 const marked = (color, marker) => color + (marker ? '(' + marker + ')' : '');
@@ -59,16 +60,22 @@ export function parseConnectionRows(catalog, text) {
 // The existing batch API remains the authority for atomic persistence and scope.
 export function queueConnectionDrafts(data, previous, payloads, replace=null) {
  if(replace&&!previous.includes(replace))throw new Error('draft-missing');
- const kept=previous.filter(d=>d!==replace), links=[...data.links,...kept.map(d=>({a:d.a,b:d.b}))], added=[];
+ const kept=previous.filter(d=>d!==replace), replacements=reviewSavedReplacements(data.links,[...kept.map(d=>d.payload),...payloads]);
+ const links=data.links.filter(l=>!replacements.has(l.id)), added=[];
+ const review=payload=>{
+  for(const spec of [payload.a,payload.b])if(spec?.panelId&&data.panels.find(p=>p.id===spec.panelId)?.revision!==spec.panelRevision)throw new Error('panel-changed');
+  return previewOpticalConnection({...data,links},payload);
+ };
+ for(const d of kept){review(d.payload);links.push({a:d.a,b:d.b});}
  for(const [index,payload] of payloads.entries()){
   try{
-   for(const spec of [payload.a,payload.b])if(spec?.panelId&&data.panels.find(p=>p.id===spec.panelId)?.revision!==spec.panelRevision)throw new Error('panel-changed');
-   const reviewed=previewOpticalConnection({...data,links},payload);
+   const reviewed=review(payload);
    if(kept.length+added.length+reviewed.rows.length>288)throw new Error('limit');
    for(const row of reviewed.rows){
     const a={cableId:row.a.cableId,endSide:row.a.endSide,core:row.a.core};
     const b=row.b.cableId?{cableId:row.b.cableId,endSide:row.b.endSide,core:row.b.core}:{panelId:row.b.panelId,panelFace:row.b.panelFace,port:row.b.port};
     const d={a,b,payload:{a:{...payload.a,first:a.core,last:a.core},b:{...payload.b,first:b.core??b.port,last:b.core??b.port}}};
+    if(payload.replace){d.payload.replace=structuredClone(payload.replace);d.before=structuredClone(replacements.get(payload.replace.id));}
     added.push(d);links.push({a,b});
    }
   }catch(e){e.row=index+1;throw e;}
