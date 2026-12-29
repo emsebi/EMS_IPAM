@@ -258,6 +258,13 @@ def module_tree(directory):
     return hashlib.sha256(json.dumps(entries, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
 
 
+def assert_owned_clone_removed(tag):
+    require(re.fullmatch(r'ems-fiber-check-[a-f0-9]{12}', tag), 'Invalid owned clone label')
+    selector = 'label=ems.fiber-check='+tag
+    require(not command('docker', 'ps', '-aq', '--filter', selector).strip(), 'Owned rehearsal containers remain; cleanup not confirmed')
+    require(not command('docker', 'network', 'ls', '-q', '--filter', selector).strip(), 'Owned rehearsal network remains; cleanup not confirmed')
+
+
 def assert_ui_upgrade(previous, candidate):
     before, after = module_inventory(previous), module_inventory(candidate)
     require(before.keys() == after.keys(), 'UI upgrade cannot add or remove module files')
@@ -301,6 +308,11 @@ class Activation:
         self.upgrade = upgrade
         self.source = SOURCE_SHA
         self.migration_upgrade = False
+        self.backend_upgrade = False
+
+    def upgrade_flags(self):
+        return {'ui_only_upgrade': self.upgrade and not (self.migration_upgrade or self.backend_upgrade),
+                'additive_migration_upgrade': self.migration_upgrade, 'backend_module_upgrade': self.backend_upgrade}
 
     def review_upgrade(self, previous, candidate):
         return assert_ui_upgrade(previous, candidate)
@@ -371,7 +383,7 @@ class Activation:
         self.state['rehearsed'] = True
         self.save()
         return {'status': 'rehearsed', 'preparation': self.directory.name, 'source': self.source,
-                'checks': self.state['checks'], 'ui_only_upgrade': self.upgrade and not self.migration_upgrade, 'additive_migration_upgrade': self.migration_upgrade,
+                'checks': self.state['checks'], **self.upgrade_flags(),
                 'changed_ui_files': self.state.get('changed_ui_files', []), 'live_mutation': False}
 
     def rehearse(self, original, dump):
@@ -423,12 +435,12 @@ class Activation:
             check('installed-image-and-frozen-modules-startup-preserved')
             if self.upgrade:
                 candidate.rename(modules / ('_fiber_activation_previous_'+self.directory.name))
-                check('reviewed-additive-module-migrations' if self.migration_upgrade else 'UI-only-allowlist-and-unchanged-backend-migrations')
+                check('reviewed-additive-module-migrations' if self.migration_upgrade else 'exact-module-backend-allowlist-and-unchanged-migrations' if self.backend_upgrade else 'UI-only-allowlist-and-unchanged-backend-migrations')
             shutil.copytree(self.directory / 'candidate', candidate)
             command('docker', 'restart', app)
             expected = self.expected_modules()
             require(wait_health(app, expected), 'Fiber did not load with installed runtime')
-            check('fiber-migrations-and-installed-SDK-compatible' if self.migration_upgrade or not self.upgrade else 'fiber-UI-upgrade-and-installed-SDK-compatible')
+            check('fiber-migrations-and-installed-SDK-compatible' if self.migration_upgrade or not self.upgrade else 'fiber-backend-upgrade-and-installed-SDK-compatible' if self.backend_upgrade else 'fiber-UI-upgrade-and-installed-SDK-compatible')
             self.state['candidate_tree'] = node(app, TREE_JS)[MODULE]
             require(self.snapshot(app) == self.state['data'] and self.schema(db, portable=True) == self.state['portable_schema'], 'Fiber changed existing schema or rows')
             check('existing-schema-records-permissions-and-migration-ledger-preserved')
@@ -461,6 +473,8 @@ class Activation:
             subprocess.run(['docker', 'network', 'rm', network], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             for p in (db_env, app_env):
                 p.unlink(missing_ok=True)
+            assert_owned_clone_removed(tag)
+            check('owned-restored-clone-and-network-cleanup-verified')
 
     def load(self):
         self.state = json.loads(self.evidence.read_text())
@@ -575,7 +589,7 @@ class Activation:
         self.state['applied'] = report
         self.state['installed_container'] = inspect(APP)['Id']
         self.save()
-        return {**report, 'source': self.source, 'ui_only_upgrade': self.upgrade and not self.migration_upgrade, 'additive_migration_upgrade': self.migration_upgrade, 'preparation': self.directory.name,
+        return {**report, 'source': self.source, **self.upgrade_flags(), 'preparation': self.directory.name,
                 'fiber_version':json.loads((self.directory / 'candidate' / 'module.json').read_text())['version'], 'url':'http://10.1.1.5:8888',
                 'core_image_unchanged': True, 'protected_containers_unchanged': identity() == self.state['protected'],
                 'existing_data_unchanged': self.verify_preserved_data(),
