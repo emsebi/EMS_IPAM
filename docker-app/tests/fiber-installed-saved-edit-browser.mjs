@@ -9,6 +9,7 @@ import {chromium,expect} from 'playwright/test';
 import fixture from '../../scripts/fiber-installed-fixture.cjs';
 import {connectionVersion} from '../../modules/fiber-planner/public/connection-replacement.mjs';
 const source=process.env.FIBER_SOURCE_SHA,app=process.env.FIBER_BROWSER_APP,phase=process.env.FIBER_BROWSER_PHASE;
+const singleProof=process.env.FIBER_SAVED_EDIT_PROOF==='single';
 assert.equal(source,'ada00fd6ebca38e7b0d9a82769d20febee39827d');assert.ok(process.env.FIBER_EVIDENCE);assert.ok(['installed','rehearsal','fixture'].includes(phase));
 let base,env;
 if(phase==='fixture'){
@@ -88,6 +89,33 @@ try{
  stage='create-owned-saved-baseline-through-Persian-UI';await open(joint);await type('A72/end/61','B36/start/25');await type('A72/end/62','B36/start/26');await save(joint,2);await close();await open(destination,'termination');await type('B36/end/25','PP-2/rear/1');await type('B36/end/26','PP-2/rear/2');await save(destination,2);await close();
  const original=await read(joint),one=original.find(l=>l.a.core===61),two=original.find(l=>l.a.core===62);
  const cassette=await api('POST',optical(joint)+'/cassettes',{code:'CAS-01',name:'کاست نمونه مستقل',capacity:4},201);state.cassettes.push({...cassette,pointId:joint.id});await api('PUT',optical(joint)+'/cassette-positions/'+one.id,{cassetteId:cassette.id,position:1,revision:0,cassetteRevision:1});
+ if(singleProof){
+  const positions=(await api('GET',optical(joint)+'/cassettes')).positions;
+  const traceOf=async(point,args)=>(await api('GET',optical(point)+'/trace?'+new URLSearchParams(args))).directions;
+  const otherTrace=await traceOf(origin,{cableId:a72.id,endSide:'start',core:'62'});
+  stage='occupied-destination-blocked-in-UI-and-server';await open(joint);const beforePosts=posts;
+  await begin(one.id);await d.locator('[data-connection-text=b]').fill('B36/start/26');await queue();
+  await expect(d.locator('[data-connection-text-status]')).toContainText('اشغال');await expect(d.locator('[data-visual-row=draft]')).toHaveCount(0);assert.equal(posts,beforePosts);
+  const data=await api('GET',optical(joint)),spec=(id,side,n)=>{const e=data.ends.find(e=>e.cableId===id&&e.endSide===side);assert.ok(e);return Object.fromEntries([...['cableId','endSide','routeId','routeRevision','stepId'].map(k=>[k,e[k]]),['first',n],['last',n]]);};
+  await api('POST',optical(joint)+'/batches',{connections:[{a:spec(a72.id,'end',61),b:spec(b36.id,'start',26),replace:{id:one.id,expected:connectionVersion(one)}}]},409);
+  assert.deepEqual(await read(joint),original);assert.deepEqual((await api('GET',optical(joint)+'/cassettes')).positions,positions);
+  stage='single-saved-edit-25-to-27-retains-other-connection';await d.locator('[data-connection-text=b]').fill('B36/start/27');await queue();await expect(d.locator('[data-visual-row=draft]')).toHaveCount(1);assert.deepEqual(await read(joint),original);
+  const saved=await save(joint,1);assert.equal(saved.replaced.length,1);
+  const links=await read(joint),changed=links.find(l=>l.a.core===61);assert.ok(changed&&changed.id!==one.id);assert.equal(links.length,2);assert.equal(changed.b.cableId,b36.id);assert.notEqual(changed.b.cableId,duplicate.id);assert.equal(changed.b.core,27);assert.deepEqual(links.find(l=>l.id===two.id),two);
+  assert.deepEqual((await api('GET',optical(joint)+'/cassettes')).positions,positions.map(p=>p.linkId===one.id?{...p,linkId:changed.id}:p));
+  assert.deepEqual(await traceOf(origin,{cableId:a72.id,endSide:'start',core:'62'}),otherTrace);
+  await close();await page.reload();await open(joint);await expect(d.locator('[data-connection-id="'+changed.id+'"]')).toBeVisible();await expect(d.locator('[data-connection-id="'+two.id+'"]')).toBeVisible();assert.deepEqual(await read(joint),links);
+  const pendingPath=await traceOf(origin,{cableId:a72.id,endSide:'start',core:'61'});assert.ok(pendingPath.some(p=>p.reason==='unconnected'&&p.hops.some(h=>h.kind==='cable'&&h.cableId===b36.id&&h.core===27)));assert.ok(!pendingPath.some(p=>p.hops.some(h=>h.kind==='panel')));
+  const oldPath=await traceOf(destination,{panelId:panel.id,port:'1',face:'rear',direction:'external'});assert.ok(oldPath.some(p=>p.reason==='unconnected'&&p.hops.some(h=>h.kind==='cable'&&h.cableId===b36.id&&h.core===25)));assert.ok(!oldPath.some(p=>p.hops.some(h=>h.kind==='cable'&&h.cableId===a72.id)));await close();
+  stage='single-rear-termination-edit-preserves-port-2';await open(destination,'termination');const rear=await read(destination),rearOne=rear.find(l=>l.b.port===1),rearTwo=rear.find(l=>l.b.port===2);
+  await begin(rearOne.id);await d.locator('[data-connection-text=a]').fill('B36/end/27');await queue();assert.deepEqual(await read(destination),rear);assert.equal((await save(destination,1)).replaced.length,1);assert.deepEqual((await read(destination)).find(l=>l.id===rearTwo.id),rearTwo);await close();await page.reload();
+  const forward=(await traceOf(origin,{cableId:a72.id,endSide:'start',core:'61'})).find(p=>p.reason==='panel');assert.ok(forward);assert.deepEqual(forward.hops.filter(h=>h.kind==='cable').map(h=>[h.cableId,h.core,h.coreColor]),[[a72.id,61,'blue'],[b36.id,27,'green']]);assert.deepEqual(forward.hops.filter(h=>h.kind==='panel').map(h=>[h.panelId,h.port,h.face]),[[panel.id,1,'rear']]);
+  const reverse=(await traceOf(destination,{panelId:panel.id,port:'1',face:'rear',direction:'external'}))[0];assert.equal(reverse.reason,'unconnected');assert.deepEqual(reverse.hops.filter(h=>h.kind==='cable').map(h=>[h.cableId,h.core]),[[b36.id,27],[a72.id,61]]);
+  assert.deepEqual(await traceOf(origin,{cableId:a72.id,endSide:'start',core:'62'}),otherTrace);
+  const abandoned=await traceOf(joint,{cableId:b36.id,endSide:'start',core:'25'});assert.ok(abandoned.every(p=>!p.hops.some(h=>h.kind==='panel'||h.kind==='splice')));assert.ok(abandoned.some(p=>p.reason==='unconnected'));
+  assert.equal((await api('GET',optical(destination)+'/adapters')).adapters.length,0);assert.ok(forward.hops.every(h=>!['adapter','patch-cord'].includes(h.kind)));
+  await open(joint);await begin(changed.id);await d.locator('[data-connection-text-cancel]').click();await core('a',61).click();await d.locator('[data-visual-run-trace]').click();await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(2);await expect(d.locator('[data-visual-hop=splice]')).toContainText('CAS-01 / 1');await expect(d.locator('[data-visual-trace-reason=panel]')).toContainText('پیوستگی بعدی پنل ثبت نشده');await d.locator('[data-visual-trace]').scrollIntoViewIfNeeded();await d.screenshot({path:path.join(out,'fiber-installed-saved-edit-single-fa.png')});
+ }else{
  stage='cancel-and-undo-preserve-saved-connection';await open(joint);const beforePosts=posts;
  await begin(one.id);await d.locator('[data-connection-text=b]').fill('B36/start/27');await d.locator('[data-connection-text-cancel]').click();assert.equal(posts,beforePosts);assert.deepEqual(await read(joint),original);
  await begin(one.id);await d.locator('[data-connection-text=b]').fill('B36/start/27');await queue();await expect(d.locator('[data-connection-id="'+one.id+'"]')).toContainText('تغییر در صف');await expect(d.locator('[data-visual-wire=preview]')).toHaveCount(1);await d.locator('[data-visual-undo]').click();await expect(d.locator('[data-visual-row=draft]')).toHaveCount(0);assert.deepEqual(await read(joint),original);
@@ -112,6 +140,7 @@ try{
   const reverse=(await api('GET',optical(destination)+'/trace?'+new URLSearchParams({panelId:panel.id,port:String(port),face:'rear',direction:'external'}))).directions[0];assert.equal(reverse.reason,'unconnected');assert.deepEqual(reverse.hops.filter(h=>h.kind==='cable').map(h=>[h.cableId,h.core]),[[b36.id,peer],[a72.id,n]]);
  }
  await open(joint);await begin(newOne.id);await d.locator('[data-connection-text-cancel]').click();await core('a',61).click();await d.locator('[data-visual-run-trace]').click();await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(2);await expect(d.locator('[data-visual-hop=splice]')).toContainText('CAS-01 / 1');await expect(d.locator('[data-visual-trace-reason=panel]')).toContainText('پیوستگی بعدی پنل ثبت نشده');await d.locator('[data-visual-trace]').scrollIntoViewIfNeeded();await d.screenshot({path:path.join(out,'fiber-installed-saved-edit-trace-fa.png')});
+ }
  for(const r of state.routes){const geometry=(await api('GET',prefix+'/maps/'+map.id+'/routes/'+r.id+'/geometry')).item;assert.equal(geometry.revision,0);assert.deepEqual(geometry.segments,[]);assert.deepEqual((await api('GET',prefix+'/routes/'+r.id)).item,r);}
  assert.deepEqual((await api('GET',prefix+'/maps/'+map.id)).item,map);assert.deepEqual(errors,[]);await close();
 }catch(e){failure={stage,errorType:e.name};if(phase==='fixture')console.error(e);}
@@ -119,6 +148,6 @@ finally{
  try{stage='owned-fixture-cleanup';if(phase==='rehearsal'&&!failure)await verifyOwned();else await cleanup();}catch(e){failure={...(failure||{}),cleanupErrorType:e.name};if(phase==='fixture')console.error(e);}
  if(cookie)await api('POST','/api/auth/logout').catch(()=>{});await context.close();await browser.close();
 }
-await writeFile(path.join(out,'browser-result.json'),JSON.stringify({status:failure?'failed':'passed',source,version:'0.17.0-lab.1',phase,target:phase==='installed'?'existing VM panel :8888':phase==='fixture'?'disposable hosted fixture':'restored isolated VM clone',language:'fa',fixtureScope:'new temporary company; only this invocation IDs',fixtureCleanup:cleaned,ownedCloneRetainedForRollback:phase==='rehearsal'&&!failure,savedTextAndGraphicEdits:!failure,cancelUndoNoWrite:!failure,mixedAtomicSave:!failure,cassettePreserved:!failure,concurrentConflictNoPartialWrite:!failure,rearPanelSourceEdit:!failure,reopenAndBidirectionalTrace:!failure,realistic72to36:!failure,duplicateNamesImmutableIds:!failure,coreColorsFollowEditedCable:!failure,frontContinuationUnknown:!failure,noInventedGeometry:!failure,userAcceptance:'pending',errors,...(failure?{failure}:{})},null,2));
+await writeFile(path.join(out,'browser-result.json'),JSON.stringify({status:failure?'failed':'passed',source,version:'0.17.0-lab.1',phase,target:phase==='installed'?'existing VM panel :8888':phase==='fixture'?'disposable hosted fixture':'restored isolated VM clone',language:'fa',fixtureScope:'new temporary company; only this invocation IDs',fixtureCleanup:cleaned,ownedCloneRetainedForRollback:phase==='rehearsal'&&!failure,...(singleProof?{occupiedEndpointUIAndServerRejected:!failure,oldConnectionPreservedOnConflict:!failure,single25to27EditPreserves26:!failure,cassettePositionUnchanged:!failure,oldPathDisconnected:!failure,otherTerminationAndTraceUnchanged:!failure}:{savedTextAndGraphicEdits:!failure,cancelUndoNoWrite:!failure,mixedAtomicSave:!failure,concurrentConflictNoPartialWrite:!failure}),cassettePreserved:!failure,rearPanelSourceEdit:!failure,reopenAndBidirectionalTrace:!failure,realistic72to36:!failure,duplicateNamesImmutableIds:!failure,coreColorsFollowEditedCable:!failure,frontContinuationUnknown:!failure,noInventedGeometry:!failure,userAcceptance:'pending',errors,...(failure?{failure}:{})},null,2));
 if(failure)throw new Error('Saved edit installed acceptance failed at '+(failure.stage||'cleanup'));
-console.log('PASS actual runtime: saved connection text/click edits, cancel/undo, mixed atomic Save, conflict preservation, cassette and reopened trace; only owned fixture');
+console.log(singleProof?'PASS occupied endpoint blocked; single 25-to-27 edit retains 26, cassette and other termination/trace; old path disconnects; only owned fixture':'PASS actual runtime: saved connection text/click edits, cancel/undo, mixed atomic Save, conflict preservation, cassette and reopened trace; only owned fixture');

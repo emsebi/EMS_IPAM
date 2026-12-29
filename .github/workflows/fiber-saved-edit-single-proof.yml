@@ -1,0 +1,103 @@
+name: Fiber installed single saved edit proof
+on:
+  push:
+    branches: [ops/fiber-saved-edit-single-20261229]
+    paths:
+      - '.github/workflows/fiber-saved-edit-single-proof.yml'
+      - 'scripts/fiber-single-edit-proof.py'
+      - 'docker-app/tests/fiber-installed-saved-edit-browser.mjs'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ems-ipam-lab-deploy
+  cancel-in-progress: false
+env:
+  FIBER_SOURCE_SHA: ada00fd6ebca38e7b0d9a82769d20febee39827d
+  FIBER_SAVED_EDIT_PROOF: single
+jobs:
+  owned-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require proven exact source and completed installation
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request
+          expected={52422838279:(os.environ['FIBER_SOURCE_SHA'],'EMS-IPAM CI','pull_request'),52422838278:(os.environ['FIBER_SOURCE_SHA'],'EMS-IPAM Fiber Planner Acceptance','pull_request'),52461741023:('45252e93f525ae1e72ae7d6548948d519aee390c','Fiber saved edit protected module activation','push')}
+          for run_id,(sha,name,event) in expected.items():
+              request=urllib.request.Request('https://api.github.com/repos/emsebi/EMS_IPAM/actions/runs/'+str(run_id),headers={'Authorization':'Bearer '+os.environ['GH_READ_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(request,timeout=30) as response: run=json.load(response)
+              assert (run['head_sha'],run['name'],run['event'])==(sha,name,event)
+              assert run['status']=='completed' and run['conclusion']=='success' and run['head_repository']['full_name']=='emsebi/EMS_IPAM'
+          print('PASS exact-source CI and completed 0.17 installation; no activation in this workflow')
+          PY
+      - name: Run only the missing scenario in a disposable hosted database
+        run: |
+          set -euo pipefail
+          git fetch -q --depth=1 origin "$FIBER_SOURCE_SHA"
+          rm -rf modules/fiber-planner
+          git archive "$FIBER_SOURCE_SHA" modules/fiber-planner | tar -x
+          cd docker-app
+          npm ci --ignore-scripts
+          npx --no-install playwright install chromium --only-shell
+          FIBER_EVIDENCE="$RUNNER_TEMP/single-fixture" node tests/fiber-installed-saved-edit-fixture.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: single-edit-owned-fixture-result
+          path: ${{ runner.temp }}/single-fixture
+          retention-days: 14
+  installed-proof:
+    needs: owned-fixture
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 12
+    steps:
+      - name: Fetch exact proof and module into private temporary checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          checkout=$(mktemp -d "$RUNNER_TEMP/fiber-single-proof.XXXXXX")
+          git init -q "$checkout"
+          git -C "$checkout" fetch -q --depth=1 https://github.com/emsebi/EMS_IPAM.git "$GITHUB_SHA"
+          git -C "$checkout" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$checkout" rev-parse HEAD)" = "$GITHUB_SHA"
+          git -C "$checkout" fetch -q --depth=1 https://github.com/emsebi/EMS_IPAM.git "$FIBER_SOURCE_SHA"
+          test "$(git -C "$checkout" rev-parse FETCH_HEAD)" = "$FIBER_SOURCE_SHA"
+          rm -rf "$checkout/modules/fiber-planner"
+          git -C "$checkout" archive "$FIBER_SOURCE_SHA" modules/fiber-planner | tar -x -C "$checkout"
+          echo "FIBER_CHECKOUT=$checkout" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$checkout/.playwright" >> "$GITHUB_ENV"
+          evidence=$(mktemp -d "$RUNNER_TEMP/fiber-single-evidence.XXXXXX")
+          echo "FIBER_EVIDENCE=$evidence" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare disposable browser tooling
+        run: |
+          cd "$FIBER_CHECKOUT/docker-app"
+          npm ci --ignore-scripts
+          python3 "$FIBER_CHECKOUT/scripts/fiber-browser-deps.py" "$FIBER_CHECKOUT/.browser-libs"
+          export LD_LIBRARY_PATH="$FIBER_CHECKOUT/.browser-libs/usr/lib/x86_64-linux-gnu:$FIBER_CHECKOUT/.browser-libs/lib/x86_64-linux-gnu"
+          export FONTCONFIG_FILE="$FIBER_CHECKOUT/.browser-libs/fonts.conf"
+          npx --no-install playwright install chromium --only-shell
+      - name: Test owned scope on installed 8888 with no activation or restart
+        run: |
+          export LD_LIBRARY_PATH="$FIBER_CHECKOUT/.browser-libs/usr/lib/x86_64-linux-gnu:$FIBER_CHECKOUT/.browser-libs/lib/x86_64-linux-gnu"
+          export FONTCONFIG_FILE="$FIBER_CHECKOUT/.browser-libs/fonts.conf"
+          python3 "$FIBER_CHECKOUT/scripts/fiber-single-edit-proof.py"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fiber-installed-single-edit-proof
+          path: |
+            ${{ env.FIBER_EVIDENCE }}/single-edit-proof.json
+            ${{ env.FIBER_EVIDENCE }}/installed/browser-result.json
+            ${{ env.FIBER_EVIDENCE }}/installed/fiber-installed-saved-edit-single-fa.png
+          retention-days: 30
