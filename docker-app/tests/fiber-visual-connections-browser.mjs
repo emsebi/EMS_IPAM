@@ -137,7 +137,12 @@ try{
  const oldRear=concurrent.find(l=>l.a.core===85),oldFront=concurrent.find(l=>l.a.core===86);
  await beginEdit(oldRear.id);await d.locator('[data-connection-text=b]').fill('PP-24/rear/14');await queueEdit();await beginEdit(oldFront.id);await d.locator('[data-connection-text=b]').fill('PP-24/front/14');await queueEdit();await save(2);
  await d.locator('[data-visual-close]').click();await page.reload();d=await open(page,odc,'termination');
- for(const side of ['rear','front']){await d.locator('[data-visual-face]').selectOption(side);await expect(d.locator('[data-visual-port="13"]')).toHaveAttribute('data-connected','false');await expect(d.locator('[data-visual-port="14"]')).toHaveAttribute('data-connected','true');}
+ // Port numbers repeat on the new patch panels. Check the original physical
+ // panel by immutable ID; PATCH-B/rear/13 is intentionally occupied by duplex.
+ const originalPanel=d.locator('[data-visual-panel="'+panel.id+'"]');
+ for(const side of ['rear','front']){await d.locator('[data-visual-face]').selectOption(side);await expect(originalPanel.locator('[data-visual-port="13"]')).toHaveAttribute('data-connected','false');await expect(originalPanel.locator('[data-visual-port="14"]')).toHaveAttribute('data-connected','true');}
+ await expect(d.locator('[data-visual-panel="'+patchResult.panels[1].id+'"] [data-visual-port="13"]')).toHaveAttribute('data-connected','false');
+ await d.locator('[data-visual-face]').selectOption('rear');await expect(d.locator('[data-visual-panel="'+patchResult.panels[1].id+'"] [data-visual-port="13"]')).toHaveAttribute('data-connected','true');
  edited=(await api('GET',path(odc))).links;assert.equal(edited.find(l=>l.a.core===85).panelFace,'rear');assert.equal(edited.find(l=>l.a.core===86).panelFace,'front');assert.ok(!edited.some(l=>[oldRear.id,oldFront.id].includes(l.id)));await page.screenshot({path:'../docs/test-results/fiber-visual-saved-edit-reopened-fa.png'});
  assert.deepEqual((await api('GET',prefix+'/maps/'+map.id)).item,beforeMap);assert.deepEqual(await api('GET',prefix+'/routes?companyId=test-co'),beforeRoutes);assert.deepEqual(await api('GET',prefix+'/cables?companyId=test-co'),beforeCables);
  await d.locator('[data-visual-close]').click();d=await open(page,points[0]);await expect(d.locator('[data-visual-missing-cable]')).toContainText('کابل دوم');await expect(d.locator('[data-visual-save]')).toBeDisabled();await d.locator('[data-visual-close]').click();d=await open(page,points[1]);await expect(d.locator('[data-visual-cables]')).toContainText('عبور مسیر');assert.equal((await api('GET',path(points[1]))).links.length,0);await d.locator('[data-visual-close]').click();
