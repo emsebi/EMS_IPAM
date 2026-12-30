@@ -1,0 +1,120 @@
+name: Fiber duplex protected module activation
+on:
+  push:
+    branches: [ops/fiber-duplex-activation-20261230]
+    paths:
+      - '.github/workflows/fiber-duplex-activation.yml'
+      - 'scripts/fiber-duplex-activation.py'
+      - 'scripts/fiber-installed-activation.py'
+      - 'scripts/tests/test_fiber_duplex_activation.py'
+      - 'docker-app/tests/fiber-installed-duplex-browser.mjs'
+      - 'docker-app/tests/fiber-installed-duplex-fixture.mjs'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ems-ipam-lab-deploy
+  cancel-in-progress: false
+env:
+  FIBER_SOURCE_SHA: eca95661a6772cd6908302d8cbbd1ef0ed5e23c5
+  FIBER_ACTION: prepare
+  FIBER_PREPARATION: ${{ github.run_id }}
+jobs:
+  reviewed-ci-and-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require completed successful CI for this exact source
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request
+          for run_id,name in {52660385863:'EMS-IPAM CI',52660385861:'EMS-IPAM Fiber Planner Acceptance'}.items():
+              request=urllib.request.Request('https://api.github.com/repos/emsebi/EMS_IPAM/actions/runs/'+str(run_id),headers={'Authorization':'Bearer '+os.environ['GH_READ_TOKEN'],'Accept':'application/vnd.github+json'})
+              with urllib.request.urlopen(request,timeout=30) as response: run=json.load(response)
+              assert run['head_sha']==os.environ['FIBER_SOURCE_SHA'] and run['name']==name and run['event']=='pull_request'
+              assert run['status']=='completed' and run['conclusion']=='success'
+              assert run['head_repository']['full_name']=='emsebi/EMS_IPAM'
+              print('PASS exact-source CI',run_id,run['head_sha'])
+          assert os.environ['FIBER_ACTION']=='prepare'
+          PY
+      - name: Fetch exact baseline and candidate for guard and cleanup tests
+        if: env.FIBER_ACTION == 'prepare'
+        run: |
+          set -euo pipefail
+          git fetch -q --depth=1 origin ada00fd6ebca38e7b0d9a82769d20febee39827d "$FIBER_SOURCE_SHA"
+          mkdir .previous
+          git archive ada00fd6ebca38e7b0d9a82769d20febee39827d modules/fiber-planner | tar -x -C .previous
+          rm -rf modules/fiber-planner
+          git archive "$FIBER_SOURCE_SHA" modules/fiber-planner docker-app/tests/helpers/fiber-visual-patch-browser.mjs | tar -x
+          FIBER_VISUAL_PREVIOUS_DIR="$PWD/.previous/modules/fiber-planner" FIBER_VISUAL_CANDIDATE_DIR="$PWD/modules/fiber-planner" python3 -m unittest discover -s scripts/tests -p test_fiber_duplex_activation.py
+          python3 -m unittest discover -s scripts/tests -p test_fiber_installed_activation.py
+      - name: Test actual acceptance and cleanup only in a disposable local database
+        if: env.FIBER_ACTION == 'prepare'
+        working-directory: docker-app
+        run: |
+          npm ci --ignore-scripts
+          npx --no-install playwright install chromium --only-shell
+          FIBER_EVIDENCE="$RUNNER_TEMP/visual-fixture" node tests/fiber-installed-duplex-fixture.mjs
+      - uses: actions/upload-artifact@v4
+        if: always() && env.FIBER_ACTION == 'prepare'
+        with:
+          name: duplex-owned-fixture-result
+          path: ${{ runner.temp }}/visual-fixture
+          retention-days: 14
+  protected-vm:
+    needs: reviewed-ci-and-fixture
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact installer and source into a private temporary checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          checkout=$(mktemp -d "$RUNNER_TEMP/fiber-visual.XXXXXX")
+          git init -q "$checkout"
+          git -C "$checkout" fetch -q --depth=1 https://github.com/emsebi/EMS_IPAM.git "$GITHUB_SHA"
+          git -C "$checkout" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$checkout" rev-parse HEAD)" = "$GITHUB_SHA"
+          git -C "$checkout" fetch -q --depth=1 https://github.com/emsebi/EMS_IPAM.git "$FIBER_SOURCE_SHA"
+          test "$(git -C "$checkout" rev-parse FETCH_HEAD)" = "$FIBER_SOURCE_SHA"
+          rm -rf "$checkout/modules/fiber-planner"
+          git -C "$checkout" archive "$FIBER_SOURCE_SHA" modules/fiber-planner docker-app/tests/helpers/fiber-visual-patch-browser.mjs | tar -x -C "$checkout"
+          echo "FIBER_CHECKOUT=$checkout" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$checkout/.playwright" >> "$GITHUB_ENV"
+          evidence=$(mktemp -d "$RUNNER_TEMP/fiber-visual-evidence.XXXXXX")
+          echo "FIBER_EVIDENCE=$evidence" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare disposable browser tooling before protected activation
+        run: |
+          cd "$FIBER_CHECKOUT/docker-app"
+          npm ci --ignore-scripts
+          python3 "$FIBER_CHECKOUT/scripts/fiber-browser-deps.py" "$FIBER_CHECKOUT/.browser-libs"
+          export LD_LIBRARY_PATH="$FIBER_CHECKOUT/.browser-libs/usr/lib/x86_64-linux-gnu:$FIBER_CHECKOUT/.browser-libs/lib/x86_64-linux-gnu"
+          export FONTCONFIG_FILE="$FIBER_CHECKOUT/.browser-libs/fonts.conf"
+          npx --no-install playwright install chromium --only-shell
+          node --input-type=module -e "import {chromium} from 'playwright'; const b=await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']}); await b.close();"
+      - name: Exact-source restored rehearsal or journaled module-only apply
+        run: |
+          export LD_LIBRARY_PATH="$FIBER_CHECKOUT/.browser-libs/usr/lib/x86_64-linux-gnu:$FIBER_CHECKOUT/.browser-libs/lib/x86_64-linux-gnu"
+          export FONTCONFIG_FILE="$FIBER_CHECKOUT/.browser-libs/fonts.conf"
+          python3 "$FIBER_CHECKOUT/scripts/fiber-duplex-activation.py" "$FIBER_ACTION" --preparation "$FIBER_PREPARATION" --report "$FIBER_EVIDENCE/report.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fiber-duplex-protected-result
+          path: |
+            ${{ env.FIBER_EVIDENCE }}/report.json
+            ${{ env.FIBER_EVIDENCE }}/rehearsal/browser-result.json
+            ${{ env.FIBER_EVIDENCE }}/rehearsal/fiber-visual-*.png
+            ${{ env.FIBER_EVIDENCE }}/rollback/browser-result.json
+            ${{ env.FIBER_EVIDENCE }}/installed/browser-result.json
+            ${{ env.FIBER_EVIDENCE }}/installed/fiber-visual-*.png
+          retention-days: 30
