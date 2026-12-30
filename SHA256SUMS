@@ -393,5 +393,5 @@ ed0373c16a2c1285a6b6ca62459f580604e1d7948fab2a9a6546766e859b6add  docker-app/tes
 a844531c7a1ad4c643f1b374289cccedb73485bd73826fc9bb77e93ae7382203  docker-app/tests/fiber-installed-duplex-fixture.mjs
 36c86a1c0d5ad7cfd7d6a2ebc560438a6a22c19ed140ae726e9499bf930ff3d4  .github/workflows/fiber-duplex-socket-proof.yml
 7d4b82fe10af72aca429ba2accc39bd3a87e8cb539767c2b0e0c525c71d49906  scripts/fiber-duplex-socket-proof.py
-905d82509b14b593f949166f11e0136d6f0ff1709c134a571d54551d448e37b0  docker-app/tests/fiber-installed-duplex-sockets-browser.mjs
+3115e429522a0ccaac5d026f1bf8d131705e79304aab063b4223e156f8183620  docker-app/tests/fiber-installed-duplex-sockets-browser.mjs
 a3bd58e5989cfba442075ddf67edc9c5266ee654c200605cb16318faa5e78f01  docker-app/tests/fiber-installed-duplex-sockets-fixture.mjs

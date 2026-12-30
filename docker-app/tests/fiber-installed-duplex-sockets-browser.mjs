@@ -123,7 +123,13 @@ try{
  assert.ok(patches.every(l=>l.a.panelId===panel03.id&&l.b.panelId===panel02.id&&l.a.panelFace==='front'&&l.b.panelFace==='front'&&l.patchCord.connectorA==='SC/UPC'&&l.patchCord.connectorB==='SC/UPC'));
  assert.equal((await api('GET',optical(rack)+'/adapters')).adapters.length,0);
  // An explicit fixture continuity edge is the only way through a panel.
- const continuity=async port=>{await api('PUT',optical(rack)+'/adapters/'+panel02.id,{port,connected:true,revision:0,panelRevision:panel02.revision});state.adapters.push({panelId:panel02.id,port});};
+ const continuity=async port=>{
+  const reviewed=(await api('GET',optical(rack))).panels.find(p=>p.id===panel02.id);
+  assert.ok(reviewed&&Number.isSafeInteger(reviewed.revision));
+  assert.ok(!(await api('GET',optical(rack)+'/adapters')).adapters.some(a=>a.panelId===panel02.id&&a.port===port));
+  await api('PUT',optical(rack)+'/adapters/'+panel02.id,{port,connected:true,revision:0,panelRevision:reviewed.revision});
+  state.adapters.push({panelId:panel02.id,port});
+ };
  await continuity(5);await d.locator('[data-visual-refresh]').click();
  stage='unknown-lane-stops-at-physical-front-socket';
  await socket(5).click();await d.locator('[data-visual-run-trace]').click();await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(0);await expect(d.locator('[data-visual-hop=adapter]')).toHaveCount(0);await expect(d.locator('[data-visual-hop=panel]').last()).toContainText('P02 / 6');await expect(d.locator('[data-visual-trace-reason=panel]')).toContainText('پیوستگی بعدی پنل ثبت نشده');
