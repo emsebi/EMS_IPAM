@@ -2,9 +2,10 @@
 """Resume the proven 0.18 release after a pre-mutation refusal.
 
 Never edit a prior backup or relax the installer guards. If only persisted rows
-have changed, capture a new backup and repeat the required isolated rehearsal
-once, immediately followed by the unchanged journaled apply. Everything else
-fails closed with redacted, named checks rather than configuration or row data.
+or the runtime epoch of an otherwise identical protected container changed,
+capture a new backup and repeat the required isolated rehearsal once, immediately
+followed by the unchanged journaled apply. A different protected ID or image
+always blocks. Report only named comparisons, never configuration or row data.
 """
 import importlib.util
 import json
@@ -30,16 +31,33 @@ from app_only_transition import protected_snapshot
 OLD_PREPARATION = '52660973456'
 GUARDS = frozenset(('app_configuration', 'protected_identity', 'module_sources',
                     'stored_rows_and_ledger', 'schema', 'backup', 'candidate_source',
-                    'additions_absent', 'ledger_and_tables_unchanged', 'baseline_healthy'))
+                    'additions_absent', 'ledger_and_tables_unchanged', 'baseline_healthy',
+                    'protected_runtime_compatible'))
+
+
+def runtime_comparison(previous, current):
+    if set(previous) != set(current) or not previous:
+        return {}, False
+    comparisons = {name: {
+        'id_same': before['id'] == current[name]['id'],
+        'image_same': before['image'] == current[name]['image'],
+        'running': before['running'] is True and current[name]['running'] is True,
+        'started_at_same': before['started_at'] == current[name]['started_at'],
+        'restart_count_same': before['restarts'] == current[name]['restarts'],
+    } for name,before in previous.items()}
+    compatible = all(v['id_same'] and v['image_same'] and v['running'] for v in comparisons.values())
+    return comparisons, compatible
 
 
 def decide(guards):
-    """Only an exact False for stored rows can request a fresh rehearsal."""
+    """Refresh exact proofs; never permit a failed structural/identity guard."""
     if set(guards) != GUARDS:
         return 'blocked'
     if all(v is True for v in guards.values()):
         return 'reuse'
-    if guards['stored_rows_and_ledger'] is False and all(v is True for k,v in guards.items() if k != 'stored_rows_and_ledger'):
+    refreshable = ('stored_rows_and_ledger', 'protected_identity')
+    if (all(v is True for k,v in guards.items() if k not in refreshable)
+            and all(guards[k] is True or guards[k] is False for k in refreshable)):
         return 'refresh'
     return 'blocked'
 
@@ -76,8 +94,13 @@ def main():
         old = release.DuplexActivation(OLD_PREPARATION).load()
         with TransitionJournal(base.ROOT/'journal') as journal:
             journal.require_idle()
-            protected_snapshot(old)
+            current_protected = protected_snapshot(old)
             guards = inspect_ready(old)
+            comparison, compatible = runtime_comparison(old.state['protected'],current_protected)
+            guards['protected_runtime_compatible'] = compatible
+            # A concurrent change during diagnostic reads cannot be refreshed.
+            base.require(protected_snapshot(old) == current_protected, 'Protected runtime changed during preflight')
+        report['protected_runtime_comparison'] = comparison
         report['preconditions'] = guards
         decision = decide(guards)
         report['decision'] = decision
@@ -93,8 +116,9 @@ def main():
             rehearsal = selected.prepare()
             base.private_json(out/'fresh-rehearsal.json',rehearsal)
             base.require(rehearsal['status']=='rehearsed' and rehearsal['live_mutation'] is False, 'Missing fresh rehearsal')
-            for key in ('config','protected','tree','schema','portable_schema','modules'):
+            for key in ('config','tree','schema','portable_schema','modules'):
                 base.require(selected.state[key] == old.state[key], 'Baseline identity or schema changed during fresh rehearsal')
+            base.require(selected.state['protected'] == current_protected, 'Protected identity changed during fresh rehearsal')
             base.require(selected.state['data']['ledger'] == old.state['data']['ledger'] and
                          set(selected.state['data']['tables']) == set(old.state['data']['tables']), 'Baseline ledger or tables changed')
         report['preparation'] = selected.directory.name
