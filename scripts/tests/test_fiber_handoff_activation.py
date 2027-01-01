@@ -13,10 +13,10 @@ class HandoffActivationTest(unittest.TestCase):
   for d in ['backend','public','migrations']:(self.old/d).mkdir(parents=True)
   for f in m.CHANGED-{'module.json'}-m.ADDED:(self.old/f).write_text('old '+f)
   (self.old/'migrations/016.sql').write_text('frozen migration')
-  (self.old/'module.json').write_text(json.dumps({'id':'fiber-planner','version':'0.24.0-lab.1','permissions':['view','edit']}))
+  (self.old/'module.json').write_text(json.dumps({'id':'fiber-planner','version':'0.24.0-lab.1','permissions':['view','edit'],'description':m.OLD_DESCRIPTION}))
   shutil.copytree(self.old,self.new)
   for f in m.CHANGED-{'module.json'}:(self.new/f).write_text('new '+f)
-  (self.new/'module.json').write_text((self.new/'module.json').read_text().replace('0.24.0-lab.1','0.25.0-lab.1'))
+  (self.new/'module.json').write_text((self.new/'module.json').read_text().replace('0.24.0-lab.1','0.25.0-lab.1').replace(m.OLD_DESCRIPTION,m.NEW_DESCRIPTION))
  def bound(self):return patch.multiple(m,PREVIOUS=m.base.module_tree(self.old),CANDIDATE=m.base.module_tree(self.new))
  def test_exact_allowed_changes(self):
   with self.bound():self.assertEqual(m.review(self.old,self.new),sorted(m.CHANGED))

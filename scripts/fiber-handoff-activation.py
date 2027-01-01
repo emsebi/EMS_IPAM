@@ -18,6 +18,8 @@ base.ADDED_TABLES=frozenset(('fiber_planner_handoffs','fiber_planner_handoff_soc
 base.ADDED_MIGRATIONS={'017-company-handoffs':'62c1e0c05e67d8c0f91a750ccbe5366bcaf70572171b3f3a6db59ebfe4ccff07'}
 base.ADDED_FUNCTIONS=frozenset((b'fiber_planner_handoff_local_claim()',b'fiber_planner_handoff_boundary_claim()'))
 LOCAL_TRIGGER=b'fiber_planner_panel_sockets fiber_handoff_local_claim'
+OLD_DESCRIPTION='Scoped cables, shared points, ordered routes, geographic and indoor maps, saved map geometry and explicit entry/exit map links. Explicit whole-route cable-end splices, numbered panels and optical trace; mid-span connections remain under development.'
+NEW_DESCRIPTION='Scoped cables, shared points, ordered routes, geographic and indoor maps, saved map geometry and explicit entry/exit map links. Explicit whole-route cable-end splices, numbered panels and optical trace; explicit two-company handoff sockets with separate approvals. Mid-span connections remain under development.'
 
 def split_local_trigger(raw):
     existing,added=[],[]
@@ -39,6 +41,7 @@ def review(previous,candidate):
     changed={p for p in after if before.get(p)!=after[p]}
     base.require(changed==CHANGED,'Unreviewed module or existing migration changed')
     old,new=(json.loads((d/'module.json').read_text()) for d in (previous,candidate))
+    base.require(old.pop('description')==OLD_DESCRIPTION and new.pop('description')==NEW_DESCRIPTION,'Unexpected module description change')
     base.require(old.pop('version')=='0.24.0-lab.1' and new.pop('version')=='0.25.0-lab.1' and old==new,'Manifest permissions/version mismatch')
     return sorted(changed)
 
