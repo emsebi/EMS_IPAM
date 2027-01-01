@@ -87,3 +87,25 @@
 .fp-connection-editor{margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--soft)}.fp-connection-inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.fp-connection-inputs label{display:flex;flex-direction:column;gap:6px;min-width:0}.fp-connection-inputs input,.fp-connection-editor textarea{box-sizing:border-box;width:100%;min-width:0}.fp-connection-editor textarea{resize:vertical;min-height:90px;font-family:inherit}.fp-connection-editor [role=status]{overflow-wrap:anywhere}.fp-visual-table table{table-layout:fixed}.fp-visual-table td{overflow-wrap:anywhere;vertical-align:top}.fp-visual-table th:first-child{width:13%}.fp-visual-table th:nth-child(4){width:13%}.fp-visual-table th:last-child{width:16%}.fp-visual-table td button{max-width:100%;white-space:normal;margin-block:3px}.fp-visual-dialog [data-connection-search]{width:min(420px,100%);box-sizing:border-box}
 @media(max-width:650px){.fp-connection-inputs{grid-template-columns:1fr}.fp-visual-table table{min-width:680px}.fp-connection-editor{padding:8px}}
 .fp-visual-board[data-mode=patch-cord]{display:flex;flex-direction:column;gap:100px}.fp-visual-board[data-mode=patch-cord]>.fp-visual-assets{width:100%;padding:12px;border:6px solid var(--line);border-radius:8px;box-sizing:border-box}.fp-connection-inputs select{box-sizing:border-box;width:100%;min-width:0}
+/* Keep the physical labels above the wire overlay; a stacked duplex socket
+   exits on its own side instead of obscuring the neighbouring socket. */
+.fp-visual-board[data-mode=termination],.fp-visual-board[data-mode=patch-cord]{gap:48px}
+.fp-visual-assets{z-index:auto}
+.fp-visual-board h4,.fp-visual-board p,.fp-visual-board label,.fp-visual-board button,.fp-visual-cross{position:relative;z-index:3}
+.fp-visual-board h4,.fp-visual-board p{background:var(--card);width:fit-content;max-width:100%}
+.fp-visual-board label{background:var(--card)}
+.fp-visual-cross button{position:absolute}
+.fp-visual-adapter[data-socket-stack="2"]{padding-inline:13px}
+.fp-visual-wires{opacity:1}
+.fp-visual-wires[data-wire-focus=true] [data-wire-focused=false]{opacity:.14}
+.fp-wire-legend{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.86em;color:var(--ink);margin:8px 0}
+.fp-wire-sample{display:inline-block;width:25px;border-top:3px solid var(--blue)}
+.fp-wire-dashed{border-top-style:dashed}
+[data-visual-hop=cable][data-visual-core-color]{border-inline-start:6px solid var(--trace-color);padding:5px 8px;margin-block:5px;background:var(--soft);box-shadow:inset 0 0 0 1px var(--line);border-radius:4px;overflow-wrap:anywhere}
+/* Selectors stay above the drawing, not underneath crossing wires. On the lower
+   bank the physical contacts face the upper bank; cable identity remains below. */
+.fp-visual-selectors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;margin:12px 0}
+.fp-visual-selectors label{display:flex;flex-direction:column;gap:4px;min-width:0}
+.fp-visual-selectors select{width:100%;min-width:0;box-sizing:border-box}
+.fp-visual-board[data-mode=termination] .fp-visual-cable,.fp-visual-board[data-mode=patch-cord]>[data-visual-cables] .fp-visual-panel{display:flex;flex-direction:column}
+.fp-visual-board[data-mode=termination] .fp-visual-cores,.fp-visual-board[data-mode=patch-cord]>[data-visual-cables] .fp-visual-sockets{order:-1}

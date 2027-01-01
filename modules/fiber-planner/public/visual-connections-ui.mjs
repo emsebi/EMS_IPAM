@@ -7,21 +7,47 @@ import {patchConnectors} from './patch-cord.mjs';
 const palette=['#1677e8','#ef8518','#239f53','#874c2a','#77838f','#ffffff','#e43838','#161616','#f2d53c','#9256cc','#ee8faf','#4fd6d6'];
 const names=['آبی','نارنجی','سبز','قهوه‌ای','خاکستری','سفید','قرمز','مشکی','زرد','بنفش','صورتی','فیروزه‌ای'];
 
+// Wire anchors represent the actual edge of the selected socket/core, not
+// its label. In a stacked duplex adapter the socket behind its neighbour
+// escapes along the adapter's side, so both strands have independent tracks.
+export function wireGeometry(a,b,mode){
+ const center=r=>({x:(r.left+r.right)/2,y:(r.top+r.bottom)/2});
+ const anchor=(r,side)=>{
+  const c=center(r),vertical=side==='top'||side==='bottom';
+  const obstructed=vertical&&r.stack===2&&((side==='bottom'&&r.lane===0)||(side==='top'&&r.lane===1));
+  if(obstructed){
+   const x=side==='bottom'?r.left:r.right,guideX=x+(side==='bottom'?-8:8);
+   return {point:{x,y:c.y},bend:{x:guideX,y:c.y},guide:{x:guideX,y:side==='bottom'?r.adapter.bottom+5:r.adapter.top-5}};
+  }
+  const point=vertical?{x:c.x,y:r[side]}:{x:r[side],y:c.y};
+  return {point,guide:point};
+ };
+ const horizontal=mode==='splice';
+ const towards=horizontal?(center(a).x<=center(b).x?['right','left']:['left','right']):(center(a).y<=center(b).y?['bottom','top']:['top','bottom']);
+ const first=anchor(a,towards[0]),last=anchor(b,towards[1]),f=first.guide,l=last.guide;
+ const mid=horizontal?(f.x+l.x)/2:(f.y+l.y)/2;
+ const xy=p=>p.x+' '+p.y;
+ const start='M '+xy(first.point)+(first.bend?' L '+xy(first.bend)+' L '+xy(f):'');
+ const curve=horizontal?' C '+mid+' '+f.y+' '+mid+' '+l.y+' '+xy(l):' C '+f.x+' '+mid+' '+l.x+' '+mid+' '+xy(l);
+ const finish=last.bend?' L '+xy(last.bend)+' L '+xy(last.point):'';
+ return {d:start+curve+finish,start:first.point,end:last.point,startGuide:f,endGuide:l};
+}
+
 // The drawing and table project the same immutable endpoints. Only one explicit
 // Save writes the queue; changing a selection never erases earlier draft pairs.
 export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdit,owns,mount}){
  const dialog=E('dialog',{class:'fp-dialog fp-visual-dialog','data-visual-point':pointId}),status=E('p',{role:'status','data-visual-status':''});
- const board=E('div',{class:'fp-visual-board'}),cables=E('div',{class:'fp-visual-assets','data-visual-cables':''}),panels=E('div',{class:'fp-visual-assets','data-visual-panels':''});
+ const selectors=E('div',{class:'fp-visual-selectors'}),board=E('div',{class:'fp-visual-board'}),cables=E('div',{class:'fp-visual-assets','data-visual-cables':''}),panels=E('div',{class:'fp-visual-assets','data-visual-panels':''});
  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.classList.add('fp-visual-wires');svg.setAttribute('aria-hidden','true');board.append(panels,cables,svg);
  const trace=E('section',{'data-visual-trace':'','aria-live':'polite'}),rows=E('tbody',{'data-visual-rows':''}),count=E('strong',{'data-visual-count':'','aria-live':'polite'});
  const base='/api/fiber-planner/optical/'+encodeURIComponent(pointId);
- let data=null,catalog=null,editing=null,editingSaved=null,mode='termination',face='rear',chosenCore=null,chosenPeer=null,chosenPort=null,chosenLink=null,traceOrigin=null,busy=false,ticket=0,traceTicket=0,drafts=[],uncertain=false;
+ let data=null,catalog=null,editing=null,editingSaved=null,mode='termination',face='rear',chosenCore=null,chosenPeer=null,chosenPort=null,chosenLink=null,traceOrigin=null,busy=false,ticket=0,traceTicket=0,drafts=[],uncertain=false,focusWires=true;
  const selections={a:'',b:''},tubes={a:1,b:1};
  const patchFaces={a:'front',b:'front'},patchPanels={a:'',b:''},patchFields={};
  const active=()=>dialog.isConnected&&dialog.open&&owns(),isEditable=()=>canEdit&&data?.canEdit;
  const key=e=>endpointKeys(e)[0],endKey=e=>e.cableId+':'+e.endSide;
  const faceName=v=>L(v==='front'?'Front':v==='rear'?'Rear':'Unknown face',v==='front'?'جلو':v==='rear'?'پشت':'سمت نامشخص');
- const colorName=c=>L(c,names[colors.indexOf(c)]);
+ const colorName=c=>colors.includes(c)?L(c,names[colors.indexOf(c)]):L('Unknown color','رنگ نامشخص');
  const endFor=e=>data?.ends.find(x=>x.cableId===e.cableId&&x.endSide===e.endSide);
  const entryFor=e=>e.panelId&&!['front','rear'].includes(e.panelFace)?null:catalog?.byKey.get(key(e));
  const label=e=>entryFor(e)?.value||(e.panelId?(data.panels.find(p=>p.id===e.panelId)?.code||e.panelId)+' / '+e.port+' · '+faceName(e.panelFace):(endFor(e)?.code||e.cableId)+' / '+L('Core ','کور ')+e.core);
@@ -30,7 +56,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  const statusNames=e=>occupied(e)?(occupied(e).stale?L('Needs review','نیازمند بازبینی'):L('Connected','متصل')):pending(e)?L('Draft','آماده ذخیره'):L('Free','آزاد');
  const cassettes=cassetteView({E,btn,L,request,base,active,selectLink:l=>choose(l.a),refresh:()=>load(),setBusy:value=>setBusy(value)});
  const reset=()=>{cassettes.invalidate();trace.replaceChildren();traceTicket++;};
- const clearSelection=()=>{chosenCore=chosenPeer=chosenPort=chosenLink=traceOrigin=null;reset();};
+ const clearSelection=()=>{chosenCore=chosenPeer=chosenPort=chosenLink=traceOrigin=null;focusWires=true;reset();};
  const target=()=>mode==='splice'?chosenPeer:chosenPort;
  const faceSelect=E('select',{'data-visual-face':'','aria-label':L('Panel face','سمت پنل')},...['rear','front'].map(value=>E('option',{value,text:faceName(value)})));faceSelect.value=face;
  const modeSelect=E('select',{'data-visual-mode':'','aria-label':L('Connection type','نوع اتصال')},E('option',{value:'termination',text:L('Core ↔ panel socket','کور ↔ سوکت پنل')}),E('option',{value:'splice',text:L('Splice: core ↔ core','فیوژن: کور ↔ کور')}),E('option',{value:'patch-cord',text:L('Patch cord · A ↔ B','پچ‌کورد · A ↔ B')}));
@@ -44,6 +70,8 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  }
  patchFields.mapping=E('select',{'data-visual-patch-field':'mapping','aria-label':L('Strand mapping','نگاشت رشته‌ها')},E('option',{value:'',text:L('Simplex · one strand','Simplex · یک رشته')}),E('option',{value:'crossed',text:'Duplex · A→B / B→A'}),E('option',{value:'straight',text:'Duplex · A→A / B→B'}));
  patchFields.mapping.onchange=()=>{updateActions();};patchInputs.prepend(E('label',{},L('Strand mapping','نگاشت رشته‌ها'),patchFields.mapping));
+ const allWires=btn(L('Show all lines','نمایش همه خطوط'),()=>{focusWires=false;draw();},{'data-visual-all-wires':'',disabled:true});
+ const wireLegend=E('p',{class:'fp-wire-legend'},E('span',{class:'fp-wire-sample'}),L(' Saved',' ثبت‌شده'),E('span',{class:'fp-wire-sample fp-wire-dashed'}),L(' Draft',' پیش‌نویس'),L(' · Select a connected endpoint to highlight its line. Each splice uses both recorded core colors.',' · برای برجسته کردن یک خط، سر متصل را انتخاب کنید. رنگ دو سمت فیوژن بر اساس رنگ ثبت‌شده کورهاست.'));
  const close=btn(L('Close','بستن'),()=>{if(!busy&&canClose())dialog.close();},{'data-visual-close':''});
  const reload=btn(L('Refresh and review drafts','تازه‌سازی و بررسی پیش‌نویس‌ها'),()=>{if(!busy)load('',true);},{'data-visual-refresh':''});
  const save=btn(L('Save all connections','ذخیره همه اتصال‌ها'),async()=>{
@@ -65,8 +93,9 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   const origin=traceOrigin,query=origin.panelId?{panelId:origin.panelId,port:origin.port,face:origin.panelFace}:{cableId:origin.cableId,endSide:origin.endSide,core:origin.core};
   try{const r=await request(base+'/trace?'+new URLSearchParams(query));if(!active()||n!==traceTicket)return;
    trace.append(...r.directions.map((d,i)=>E('section',{},E('h4',{text:L('Direction ','جهت ')+(i+1)}),
-    E('ol',{},...d.hops.map(h=>E('li',{'data-visual-hop':h.kind,text:h.kind==='cable'?h.code+' / '+h.core+' · '+h.steps.map(s=>s.code).join(' → '):h.kind==='panel'?h.code+' / '+h.port+' · '+faceName(h.face):h.kind==='adapter'?L('Recorded internal adapter','آداپتور داخلی ثبت‌شده')+' / '+h.port:h.kind==='patch-cord'?L('Patch cord ','پچ‌کورد ')+h.code+(h.duplex?' · Duplex '+h.duplex.code+' · '+h.fromLane+' → '+h.toLane:'')+' · '+h.name+' · '+h.fromConnector+' → '+h.toConnector+(h.lengthM===null?'': ' · '+h.lengthM+' m'):L('Recorded splice','فیوژن ثبت‌شده')+(h.cassette?' · '+h.cassette.code+' / '+h.cassette.position:'')}))),
+    E('ol',{},...d.hops.map(h=>E('li',{'data-visual-hop':h.kind,text:h.kind==='cable'?h.code+' · '+(h.tube==null?'':L('Tube ','تیوب ')+h.tube+' '+colorName(h.tubeColor)+' · ')+L('Core ','کور ')+h.core+' · '+colorName(h.coreColor)+' · '+h.steps.map(s=>s.code).join(' → '):h.kind==='panel'?h.code+' / '+h.port+' · '+faceName(h.face):h.kind==='adapter'?L('Recorded internal adapter','آداپتور داخلی ثبت‌شده')+' / '+h.port:h.kind==='patch-cord'?L('Patch cord ','پچ‌کورد ')+h.code+(h.duplex?' · Duplex '+h.duplex.code+' · '+h.fromLane+' → '+h.toLane:'')+' · '+h.name+' · '+h.fromConnector+' → '+h.toConnector+(h.lengthM===null?'': ' · '+h.lengthM+' m'):L('Recorded splice','فیوژن ثبت‌شده')+(h.cassette?' · '+h.cassette.code+' / '+h.cassette.position:'')}))),
     E('p',{'data-visual-trace-reason':d.reason,text:L('Trace stops: ','توقف ردیابی: ')+L(d.reason,{'panel':'پیوستگی بعدی پنل ثبت نشده','unconnected':'اتصال ثبت نشده','adapter-disconnected':'آداپتور قطع است','face-unknown':'سمت نامشخص','route-changed':'مسیر تغییر کرده','route-unavailable':'مسیر نامشخص','loop':'حلقه','limit':'محدودیت'}[d.reason]||d.reason)}))));
+   for(const [i,d] of r.directions.entries()){const items=trace.children[i].querySelectorAll('[data-visual-hop]');for(const [j,h] of d.hops.entries())if(h.kind==='cable'&&colors.includes(h.coreColor)){items[j].dataset.visualCoreColor=h.coreColor;items[j].style.setProperty('--trace-color',palette[colors.indexOf(h.coreColor)]);}}
   }catch(e){if(active()&&n===traceTicket)status.textContent=e.message;}
  },{disabled:true,'data-visual-run-trace':''});
  const remove=btn(L('Disconnect selected connection','قطع اتصال انتخاب‌شده'),async()=>{
@@ -109,7 +138,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  const table=E('div',{class:'fp-visual-table'},E('table',{},E('caption',{text:L('Connections · saved records and unsaved drafts','اتصال‌ها · ثبت‌شده‌ها و پیش‌نویس‌های ذخیره‌نشده')}),E('thead',{},E('tr',{},...['Point / operation','Source','Destination','Status','Action'].map((en,i)=>E('th',{scope:'col',text:L(en,['نقطه / عمل','مبدأ','مقصد','وضعیت','عملیات'][i])})))),rows));
  textA.oninput=()=>{suggestions();updateActions();};textB.oninput=textA.oninput;paste.oninput=()=>updateActions();search.oninput=()=>renderTable();
  dialog.append(E('header',{class:'fp-toolbar'},E('h3',{text:L('Inside: ','نمای داخلی: ')+(pointLabel||L('Selected point','نقطه انتخاب‌شده'))}),close),instructions,
-  E('div',{class:'fp-toolbar'},E('label',{},L('Connection type: ','نوع اتصال: '),modeSelect),E('label',{},L('Panel face: ','سمت پنل: '),faceSelect),reload),status,patchDetails,board,
+  E('div',{class:'fp-toolbar'},E('label',{},L('Connection type: ','نوع اتصال: '),modeSelect),E('label',{},L('Panel face: ','سمت پنل: '),faceSelect),reload,allWires),status,patchDetails,selectors,wireLegend,board,
   E('details',{class:'fp-visual-range'},E('summary',{text:L('Connect a numbered range','اتصال یک بازه شماره‌دار')}),E('div',{class:'fp-toolbar'},E('label',{},L('Source from','مبدأ از'),rangeFirst),E('label',{},L('to','تا'),rangeLast),E('label',{},L('Destination starts at','مقصد از'),rangeTarget),rangeAdd)),
   editor,E('div',{class:'fp-toolbar'},search,shown),table,E('div',{class:'fp-visual-savebar'},count,undo,save),E('div',{class:'fp-toolbar'},traceButton,remove),cassettes.root,trace,
   E('p',{class:'fp-muted',text:L('Recorded cable ends only. A passing route is not a cut or splice. Switch interfaces and mid-span cuts are not edited here.','فقط سر کابل‌های ثبت‌شده؛ عبور مسیر، برش یا فیوژن نیست. برش میانی و اینترفیس سوئیچ در این نما ویرایش نمی‌شوند.')}));
@@ -187,7 +216,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  }
  function choose(e,role='a'){
   if(busy||!active())return;
-  traceOrigin=e;
+  traceOrigin=e;focusWires=true;
   if(mode==='patch-cord'){
    reset();const link=occupied(e);chosenLink=link||null;
    if(link&&!editing){status.textContent=(link.patchCord?L('Patch cord ','پچ‌کورد ')+link.patchCord.code+' · ':'')+label(e)+' · '+statusNames(e);}
@@ -215,7 +244,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   const source=data.ends.find(e=>endKey(e)===selections.a),options=data.ends.filter(e=>role==='a'||e.cableId!==source?.cableId);
   if(!options.some(e=>endKey(e)===selections[role]))selections[role]=options[0]?endKey(options[0]):'';
   const select=E('select',{'data-visual-cable-select':role,'aria-label':L(role==='a'?'Cable A · source':'Cable B · destination',role==='a'?'کابل A · مبدأ':'کابل B · مقصد')},...options.map(e=>E('option',{value:endKey(e),text:e.code+' · '+e.name+' · '+L(e.endSide,e.endSide==='start'?'ابتدا':'انتها')})));select.value=selections[role];select.onchange=()=>selectEnd(role,select.value);
-  into.append(E('label',{},L(role==='a'?'Cable A · source':'Cable B · destination',role==='a'?'کابل A · مبدأ':'کابل B · مقصد'),select));
+  selectors.append(E('label',{},L(role==='a'?'Cable A · source':'Cable B · destination',role==='a'?'کابل A · مبدأ':'کابل B · مقصد'),select));
   const end=options.find(e=>endKey(e)===selections[role]);if(!end){into.append(E('p',{'data-visual-missing-cable':'',text:L('No second cable end at this point. Add another physical cable and a route starting or ending here. A passing cable is not an end.','سر کابل دوم در این نقطه وجود ندارد. یک کابل فیزیکی دیگر ثبت و مسیر آن را در همین نقطه شروع یا تمام کنید؛ کابل عبوری سرِ قابل فیوژن نیست.')}),btn(L('Open cable routes','بازکردن مسیرهای کابل'),()=>{if(canClose()){dialog.close();document.querySelector('[data-fp-tab=routes]')?.click();}},{'data-visual-open-routes':''}));return;}
   const selected=role==='b'?chosenPeer:chosenCore,layout=buildLayout({cableId:end.cableId,...end.profile});
   if(selected&&selected.cableId===end.cableId)tubes[role]=layout.find(t=>t.cores.some(c=>c.number===selected.core))?.number||tubes[role];
@@ -223,7 +252,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   if(direct)tubes[role]=null;else if(!layout.some(t=>t.number===tubes[role]))tubes[role]=1;
   const section=E('section',{class:'fp-visual-cable'}),cross=E('div',{class:'fp-visual-cross','aria-label':L('Cable cross section','مقطع کابل')});
   if(!direct)for(const [i,t] of layout.entries()){const angle=2*Math.PI*i/layout.length-Math.PI/2,ring=layout.length===1?0:38;const b=btn(String(t.number),()=>{if(!busy){tubes[role]=t.number;clearSelection();render();}},{'data-visual-tube':t.number,'data-visual-tube-role':role,'aria-pressed':String(t.number===tubes[role]),'aria-label':L('Tube ','تیوب ')+t.number+' · '+colorName(t.color)+(t.marker?' · '+t.marker:''),style:'--tube-color:'+palette[colors.indexOf(t.color)]+';left:'+(50+ring*Math.cos(angle))+'%;top:'+(50+ring*Math.sin(angle))+'%'});for(const [j,c] of t.cores.entries()){const r=t.cores.length===1?0:37,a=2*Math.PI*j/t.cores.length;b.append(E('i',{'aria-hidden':'true',style:'background:'+palette[colors.indexOf(c.color)]+';left:'+(50+r*Math.cos(a))+'%;top:'+(50+r*Math.sin(a))+'%'}));}cross.append(b);}
-  const t=layout.find(t=>t.number===tubes[role]);section.append(E('h4',{text:end.code+' · '+end.profile.total+' '+L('cores','کور')}),direct?null:cross,E('p',{text:direct?L('Direct numbered cores · no tube','کورهای مستقیم شماره‌دار · بدون تیوب'):L('Tube ','تیوب ')+t.number+' · '+colorName(t.color)+(t.marker?' · '+t.marker:'')+' · '+t.cores[0].number+'–'+t.cores.at(-1).number}));
+  const t=layout.find(t=>t.number===tubes[role]);section.append(E('h4',{text:end.code+' · '+end.profile.total+' '+L('cores','کور')}));if(!direct)section.append(cross);section.append(E('p',{text:direct?L('Direct numbered cores · no tube','کورهای مستقیم شماره‌دار · بدون تیوب'):L('Tube ','تیوب ')+t.number+' · '+colorName(t.color)+(t.marker?' · '+t.marker:'')+' · '+t.cores[0].number+'–'+t.cores.at(-1).number}));
   const cores=E('div',{class:'fp-visual-cores',...(direct?{'data-direct-core-bank':role}:{})});
   for(const c of t.cores){const e={cableId:end.cableId,endSide:end.endSide,core:c.number},k=key(e);cores.append(btn(String(c.number),()=>choose(e,role),{'data-visual-core':c.number,'data-visual-cable':end.cableId,'data-visual-end':end.endSide,'data-visual-role':role,'data-visual-key':role+':'+k,'data-connected':String(!!occupied(e)),'data-draft':String(pending(e)),'aria-pressed':String(!!selected&&key(selected)===k),'aria-label':label(e)+' · '+colorName(c.color)+(c.marker?' · '+c.marker:'')+' · '+statusNames(e),style:'--core-color:'+palette[colors.indexOf(c.color)]}));}
   section.append(cores);into.append(section);
@@ -250,9 +279,9 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  }
  function panelCards(into,role,panelFace,selectedPanel=null){
   for(const p of data.panels.filter(p=>!selectedPanel||p.id===selectedPanel)){const card=E('section',{class:'fp-visual-panel','data-visual-panel':p.id},E('h4',{text:p.code+' · '+p.name+' · '+faceName(panelFace)})),sockets=E('div',{class:'fp-visual-sockets'});
-   for(let i=1;i<=p.adapters;i++){const pair=E('div',{class:'fp-visual-adapter'},E('small',{text:L('Adapter ','آداپتور ')+i}));for(let j=0;j<(p.duplex?2:1);j++){
+   for(let i=1;i<=p.adapters;i++){const pair=E('div',{class:'fp-visual-adapter','data-socket-stack':p.duplex?'2':'1'},E('small',{text:L('Adapter ','آداپتور ')+i}));for(let j=0;j<(p.duplex?2:1);j++){
     const port=(i-1)*(p.duplex?2:1)+j+1,e={panelId:p.id,port,panelFace},selected=mode==='patch-cord'?traceOrigin:chosenPort;
-    pair.append(btn(String(port),()=>choose(e,role),{'data-visual-port':port,'data-visual-panel-role':role,'data-visual-key':role+':'+key(e),'data-connected':String(!!occupied(e)),'data-draft':String(pending(e)),'aria-pressed':String(!!selected&&key(selected)===key(e)),'aria-label':(mode==='patch-cord'?role.toUpperCase()+' · ':'')+label(e)+' · '+statusNames(e)}));
+    pair.append(btn(String(port),()=>choose(e,role),{'data-visual-port':port,'data-socket-lane':j,'data-visual-panel-role':role,'data-visual-key':role+':'+key(e),'data-connected':String(!!occupied(e)),'data-draft':String(pending(e)),'aria-pressed':String(!!selected&&key(selected)===key(e)),'aria-label':(mode==='patch-cord'?role.toUpperCase()+' · ':'')+label(e)+' · '+statusNames(e)}));
    }sockets.append(pair);}
    sockets.addEventListener('scroll',draw);card.append(sockets);into.append(card);
   }
@@ -263,12 +292,12 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   panelSelect.onchange=()=>{patchPanels[role]=panelSelect.value;reset();render();};
   const select=E('select',{'data-visual-patch-face':role,'aria-label':L('Face at end ','سمت پنل سر ')+role.toUpperCase()},...['front','rear'].map(value=>E('option',{value,text:faceName(value)})));select.value=patchFaces[role];
   select.onchange=()=>{patchFaces[role]=select.value;reset();render();};
-  into.append(E('h4',{text:L('Patch cord end ','سر پچ‌کورد ')+(role==='a'?'1':'2')}),E('label',{},L('Panel','پنل'),panelSelect),E('label',{},L('Panel face','سمت پنل'),select));panelCards(into,role,patchFaces[role],patchPanels[role]);
+  selectors.append(E('section',{},E('h4',{text:L('Patch cord end ','سر پچ‌کورد ')+(role==='a'?'1':'2')}),E('label',{},L('Panel','پنل'),panelSelect),E('label',{},L('Panel face','سمت پنل'),select)));into.append(E('h4',{text:L('Patch cord end ','سر پچ‌کورد ')+(role==='a'?'1':'2')}));panelCards(into,role,patchFaces[role],patchPanels[role]);
  }
  function render(){
   if(!active()||!data)return;board.dataset.mode=mode;
   instructions.textContent=L('Select cable A and cable B (or a panel socket). Each pair stays in the table and drawing. Save all once; no TX/RX is inferred.','کابل A و کابل B (یا سوکت پنل) را انتخاب کنید. هر جفت در جدول و تصویر باقی می‌ماند؛ همه را یک‌بار ذخیره کنید. TX/RX فرض نمی‌شود.');
-  cables.replaceChildren();panels.replaceChildren();
+  selectors.replaceChildren();cables.replaceChildren();panels.replaceChildren();
   if(mode==='patch-cord'){
    instructions.textContent=L('Enter the cord details, click socket A and socket B (or type their identifiers), then add the pair to the table. Save all once. A/B are physical ends; no tube or polarity is invented.','مشخصات پچ‌کورد را وارد کنید؛ سوکت A و B را کلیک کنید یا شناسه‌شان را بنویسید، سپس جفت را به جدول اضافه کنید. همه را یک‌بار ذخیره کنید. A/B سر فیزیکی‌اند؛ تیوب و قطبیت فرض نمی‌شود.');
    patchBank(panels,'a');patchBank(cables,'b');
@@ -282,17 +311,39 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  }
  function draw(){
   if(!active()||!data)return;svg.replaceChildren();const rect=board.getBoundingClientRect();svg.setAttribute('viewBox',`0 0 ${rect.width} ${rect.height}`);
+  const ns=svg.namespaceURI,make=(tag,attrs)=>{const el=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);return el;};
+  const defs=make('defs',{});svg.append(defs);
+  const local=r=>({left:r.left-rect.left,right:r.right-rect.left,top:r.top-rect.top,bottom:r.bottom-rect.top});
   const buttons=new Map([...board.querySelectorAll('[data-visual-key]')].map(el=>[el.dataset.visualKey,el]));
+  const geometry=el=>{const r=el.getBoundingClientRect(),adapter=el.closest('[data-socket-stack]'),bank=el.closest('.fp-visual-sockets');
+   // Do not draw a line from a hidden socket when a long panel is scrolled.
+   if(bank){const clip=bank.getBoundingClientRect();if(r.left<clip.left-1||r.right>clip.right+1)return null;}
+   return {...local(r),stack:Number(adapter?.dataset.socketStack||1),lane:Number(el.dataset.socketLane||0),adapter:adapter?local(adapter.getBoundingClientRect()):null};
+  };
+  let n=0,hasFocus=false;
   const wire=(a,b,pending=false,link=null)=>{
-   let ea=buttons.get('a:'+key(a)),eb=buttons.get('b:'+key(b));if(mode==='splice'&&(!ea||!eb)){ea=buttons.get('a:'+key(b));eb=buttons.get('b:'+key(a));}if(!ea||!eb||!ea.getClientRects().length||!eb.getClientRects().length)return;
-   const ar=ea.getBoundingClientRect(),br=eb.getBoundingClientRect(),x1=ar.x+ar.width/2-rect.x,y1=ar.y+ar.height/2-rect.y,x2=br.x+br.width/2-rect.x,y2=br.y+br.height/2-rect.y;
-   const line=document.createElementNS(svg.namespaceURI,'path');line.setAttribute('d',mode==='splice'?`M ${x1} ${y1} C ${(x1+x2)/2} ${y1}, ${(x1+x2)/2} ${y2}, ${x2} ${y2}`:`M ${x1} ${y1} C ${x1} ${(y1+y2)/2}, ${x2} ${(y1+y2)/2}, ${x2} ${y2}`);line.setAttribute('fill','none');line.setAttribute('stroke',getComputedStyle(ea).getPropertyValue('--core-color').trim()||'var(--blue)');line.setAttribute('stroke-width',link?.id===chosenLink?.id?'5':'3');if(pending)line.setAttribute('stroke-dasharray','7 5');line.setAttribute('data-visual-wire',pending?'preview':'saved');svg.append(line);
+   let ea=buttons.get('a:'+key(a)),eb=buttons.get('b:'+key(b));if(mode!=='termination'&&(!ea||!eb)){ea=buttons.get('a:'+key(b));eb=buttons.get('b:'+key(a));}if(!ea||!eb||!ea.getClientRects().length||!eb.getClientRects().length)return;
+   const ar=geometry(ea),br=geometry(eb);if(!ar||!br)return;
+   const g=wireGeometry(ar,br,mode),color=el=>getComputedStyle(el).getPropertyValue('--core-color').trim();
+   const ca=color(ea),cb=color(eb),focused=!!link&&link.id===chosenLink?.id&&focusWires;hasFocus||=focused;
+   let stroke=ca||cb||'var(--blue)';
+   if(ca&&cb&&ca!==cb){
+    const id='fp-wire-gradient-'+pointId+'-'+(++n),gradient=make('linearGradient',{id,gradientUnits:'userSpaceOnUse',x1:g.start.x,y1:g.start.y,x2:g.end.x,y2:g.end.y});
+    for(const [offset,c] of [['0%',ca],['50%',ca],['50%',cb],['100%',cb]])gradient.append(make('stop',{offset,'stop-color':c}));defs.append(gradient);stroke='url(#'+id+')';
+   }
+   const dash=pending?{'stroke-dasharray':'7 5'}:{},width=focused?5:3,common={d:g.d,fill:'none','stroke-linejoin':'round','stroke-linecap':'round',...dash};
+   const group=make('g',{'data-wire-group':'','data-wire-focused':String(focused)});
+   // A narrow contrast outline keeps white/black fibres legible in both themes.
+   group.append(make('path',{...common,stroke:'var(--ink)','stroke-opacity':'.35','stroke-width':width+2}));
+   group.append(make('path',{...common,stroke,'stroke-width':width,'data-visual-wire':pending?'preview':'saved','data-wire-a':ea.dataset.visualKey,'data-wire-b':eb.dataset.visualKey,'data-wire-start':g.start.x+','+g.start.y,'data-wire-end':g.end.x+','+g.end.y}));
+   svg.append(group);
   };
   for(const l of data.links){if(mode==='patch-cord'){if(l.kind==='patch-cord')wire(l.a,l.b,false,l);}else if(mode==='splice'){if(l.kind==='splice')wire(l.a,l.b,false,l);}else{const a=l.a.cableId?l.a:l.b,b=l.a.panelId?l.a:l.b;if(a.cableId&&b.panelId&&(b.panelFace??l.panelFace)===face)wire(a,{...b,panelFace:face},false,l);}}
   for(const d of drafts)if(!d.error&&((mode==='patch-cord'&&d.payload.patchCord)||(mode==='splice'&&d.b.cableId)||(mode==='termination'&&d.a.cableId&&d.b.panelFace===face)))for(const r of draftLanes(d))wire(r.a,r.b,true);
+  svg.dataset.wireFocus=String(hasFocus);allWires.disabled=!hasFocus;
  }
  async function load(message='',reviewUncertain=false){
-  const n=++ticket;data=null;catalog=null;clearSelection();cassettes.update(null,null,false,mode==='splice');cables.replaceChildren();panels.replaceChildren();svg.replaceChildren();updateActions();status.textContent=L('Loading saved connections…','در حال دریافت اتصال‌های ثبت‌شده…');
+  const n=++ticket;data=null;catalog=null;allWires.disabled=true;clearSelection();cassettes.update(null,null,false,mode==='splice');selectors.replaceChildren();cables.replaceChildren();panels.replaceChildren();svg.replaceChildren();updateActions();status.textContent=L('Loading saved connections…','در حال دریافت اتصال‌های ثبت‌شده…');
   try{const [result,locations]=await Promise.all([request(base),request(base+'/cassettes')]);if(!active()||n!==ticket)return;data={...result,...locations};catalog=connectionCatalog(data);
    if(reviewUncertain)uncertain=false;
    // A saved response can be lost. Reconcile only exact endpoint pairs; never
