@@ -59,7 +59,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  const pending=e=>drafts.some(d=>draftLanes(d).some(r=>[r.a,r.b].some(x=>endpointKeys(x).some(k=>endpointKeys(e).includes(k)))));
  const statusNames=e=>boundaryAt(e)?L('Handoff ','مرز اتصال ')+boundaryAt(e).code:occupied(e)?(occupied(e).stale?L('Needs review','نیازمند بازبینی'):L('Connected','متصل')):pending(e)?L('Draft','آماده ذخیره'):L('Free','آزاد');
  const cassettes=cassetteView({E,btn,L,request,base,active,selectLink:l=>choose(l.a),refresh:()=>load(),setBusy:value=>setBusy(value)});
- const reset=()=>{cassettes.invalidate();trace.replaceChildren();traceTicket++;};
+ const reset=()=>{cassettes.invalidate();delete dialog.dataset.handoffSensitive;trace.replaceChildren();traceTicket++;};
  const clearSelection=()=>{chosenCore=chosenPeer=chosenPort=chosenLink=traceOrigin=null;focusWires=true;reset();};
  const target=()=>mode==='splice'?chosenPeer:chosenPort;
  const faceSelect=E('select',{'data-visual-face':'','aria-label':L('Panel face','سمت پنل')},...['rear','front'].map(value=>E('option',{value,text:faceName(value)})));faceSelect.value=face;
@@ -95,14 +95,15 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  const traceButton=btn(L('Trace both directions','ردیابی دو جهت'),async()=>{
   if(!active()||busy||!traceOrigin)return;dialog.dataset.handoffSensitive='true';const n=++traceTicket;trace.replaceChildren();
   const origin=traceOrigin,query=origin.panelId?{panelId:origin.panelId,port:origin.port,face:origin.panelFace}:{cableId:origin.cableId,endSide:origin.endSide,core:origin.core};
-  try{const r=await request(base+'/trace?'+new URLSearchParams(query));if(!active()||n!==traceTicket)return;
+  try{const r=await request(base+'/trace?'+new URLSearchParams(query));if(!active()||n!==traceTicket)return;if(!r.containsHandoff)delete dialog.dataset.handoffSensitive;
+   const sensitiveRequest=(...args)=>{dialog.dataset.handoffSensitive='true';return request(...args);};
    trace.append(...r.directions.map((d,i)=>E('section',{},E('h4',{text:L('Direction ','جهت ')+(i+1)}),
     E('ol',{},...d.hops.map(h=>E('li',{'data-visual-hop':h.kind,text:h.kind==='cable'?h.code+' / '+h.core+' · '+L('Core color: ','رنگ کور: ')+colorName(h.coreColor)+(h.tube==null?'':' · '+L('Tube ','تیوب ')+h.tube+' '+colorName(h.tubeColor))+' · '+h.steps.map(s=>s.code).join(' → '):h.kind==='panel'?h.code+' / '+h.port+' · '+faceName(h.face):h.kind==='adapter'?L('Recorded internal adapter','آداپتور داخلی ثبت‌شده')+' / '+h.port:h.kind==='handoff'?L('Boundary ','مرز اتصال ')+h.code+' · '+(h.continued?L('Authorized continuation','ادامه مجاز'):L('Continuation in another company','ادامه در شرکت دیگر')):h.kind==='patch-cord'?L('Patch cord ','پچ‌کورد ')+h.code+(h.duplex?' · Duplex '+h.duplex.code+' · '+h.fromLane+' → '+h.toLane:'')+' · '+h.name+' · '+h.fromConnector+' → '+h.toConnector+(h.lengthM===null?'': ' · '+h.lengthM+' m'):L('Recorded splice','فیوژن ثبت‌شده')+(h.cassette?' · '+h.cassette.code+' / '+h.cassette.position:'')}))),
     E('p',{'data-visual-trace-reason':d.reason,text:L('Trace stops: ','توقف ردیابی: ')+L(d.reason,{'panel':'پیوستگی بعدی پنل ثبت نشده','handoff-boundary':'ادامه در شرکت دیگر؛ مجوز ردیابی وجود ندارد','unconnected':'اتصال ثبت نشده','adapter-disconnected':'آداپتور قطع است','face-unknown':'سمت نامشخص','route-changed':'مسیر تغییر کرده','route-unavailable':'مسیر نامشخص','loop':'حلقه','limit':'محدودیت'}[d.reason]||d.reason)}))));
    for(const [i,d] of r.directions.entries()){const items=trace.children[i].querySelectorAll('[data-visual-hop]');for(const [j,h] of d.hops.entries())if(h.kind==='cable'&&colors.includes(h.coreColor)){items[j].dataset.visualCoreColor=h.coreColor;items[j].style.setProperty('--trace-color',palette[colors.indexOf(h.coreColor)]);}}
-   for(const [i,d] of r.directions.entries())if(d.hops.some(h=>['cable','patch-cord'].includes(h.kind)))trace.children[i].append(distanceLocator({E,btn,L,request,path:base+'/trace',params:query,index:i,owns:()=>active()&&n===traceTicket}));
-   if(r.directions.some(d=>d.hops.some(h=>h.kind==='cable')))trace.append(btn(L('Show trace on maps','نمایش مسیر روی نقشه‌ها'),()=>openTraceMaps({E,btn,L,request,pointId,query,owns:()=>active()&&n===traceTicket,mount:dialog}),{'data-open-trace-maps':''}));
-  }catch(e){if(active()&&n===traceTicket)status.textContent=e.message;}
+   for(const [i,d] of r.directions.entries())if(d.hops.some(h=>['cable','patch-cord'].includes(h.kind)))trace.children[i].append(distanceLocator({E,btn,L,request:sensitiveRequest,path:base+'/trace',params:query,index:i,owns:()=>active()&&n===traceTicket}));
+   if(r.directions.some(d=>d.hops.some(h=>h.kind==='cable')))trace.append(btn(L('Show trace on maps','نمایش مسیر روی نقشه‌ها'),()=>openTraceMaps({E,btn,L,request:sensitiveRequest,pointId,query,owns:()=>active()&&n===traceTicket,mount:dialog}),{'data-open-trace-maps':''}));
+  }catch(e){if(active()&&n===traceTicket){delete dialog.dataset.handoffSensitive;status.textContent=e.message;}}
  },{disabled:true,'data-visual-run-trace':''});
  const remove=btn(L('Disconnect selected connection','قطع اتصال انتخاب‌شده'),async()=>{
   if(!active()||busy||!isEditable()||!chosenLink||drafts.length||hasText())return;
