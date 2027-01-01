@@ -1,0 +1,143 @@
+name: Fiber map trace protected module activation
+on:
+  push:
+    branches: [ops/fiber-map-trace-activation-20270101]
+    paths:
+      - '.github/workflows/fiber-map-trace-activation.yml'
+      - 'scripts/fiber-map-trace-activation.py'
+      - 'scripts/fiber-installed-activation.py'
+      - 'scripts/tests/test_fiber_map_trace_activation.py'
+      - 'docker-app/tests/fiber-installed-map-trace-browser.mjs'
+      - 'docker-app/tests/fiber-installed-map-trace-fixture.mjs'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ems-ipam-lab-deploy
+  cancel-in-progress: false
+env:
+  FIBER_SOURCE_SHA: 9a952d48a4ddcd4751320033366cc3983d8abf31
+  FIBER_ACTION: prepare
+  FIBER_PREPARATION: "${{ github.run_id }}"
+jobs:
+  reviewed-ci-and-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require completed successful CI for this exact source
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request,time
+          for run_id,name in {53129882494:'EMS-IPAM CI',53129882583:'EMS-IPAM Fiber Planner Acceptance'}.items():
+              request=urllib.request.Request('https://api.github.com/repos/emsebi/EMS_IPAM/actions/runs/'+str(run_id),headers={'Authorization':'Bearer '+os.environ['GH_READ_TOKEN'],'Accept':'application/vnd.github+json'})
+              deadline=time.monotonic()+300
+              while True:
+                  with urllib.request.urlopen(request,timeout=30) as response: run=json.load(response)
+                  assert run['head_sha']==os.environ['FIBER_SOURCE_SHA']
+                  if run['status']=='completed': break
+                  assert time.monotonic()<deadline, 'Exact source CI not complete'
+                  time.sleep(15)
+              assert run['head_sha']==os.environ['FIBER_SOURCE_SHA'] and run['name']==name and run['event']=='pull_request'
+              assert run['status']=='completed' and run['conclusion']=='success'
+              assert run['head_repository']['full_name']=='emsebi/EMS_IPAM'
+              print('PASS exact-source CI',run_id,run['head_sha'])
+          assert os.environ['FIBER_ACTION']=='prepare'
+          PY
+      - name: Fetch exact baseline and candidate for guard and cleanup tests
+        if: env.FIBER_ACTION == 'prepare'
+        run: |
+          set -euo pipefail
+          git fetch -q --depth=1 origin 9b3e22aa684df94744dbca0487557cdd4b3d9867 "$FIBER_SOURCE_SHA"
+          mkdir .previous
+          git archive 9b3e22aa684df94744dbca0487557cdd4b3d9867 modules/fiber-planner | tar -x -C .previous
+          rm -rf modules/fiber-planner
+          git archive "$FIBER_SOURCE_SHA" modules/fiber-planner | tar -x
+          FIBER_VISUAL_PREVIOUS_DIR="$PWD/.previous/modules/fiber-planner" FIBER_VISUAL_CANDIDATE_DIR="$PWD/modules/fiber-planner" python3 -m unittest discover -s scripts/tests -p test_fiber_map_trace_activation.py
+          python3 -m unittest discover -s scripts/tests -p test_fiber_installed_activation.py
+      - name: Test actual acceptance and cleanup only in a disposable local database
+        if: env.FIBER_ACTION == 'prepare'
+        working-directory: docker-app
+        run: |
+          npm ci --ignore-scripts
+          npx --no-install playwright install chromium --only-shell
+          FIBER_EVIDENCE="$RUNNER_TEMP/visual-fixture" node tests/fiber-installed-map-trace-fixture.mjs
+      - uses: actions/upload-artifact@v4
+        if: always() && env.FIBER_ACTION == 'prepare'
+        with:
+          name: map-trace-owned-fixture-result
+          path: ${{ runner.temp }}/visual-fixture
+          retention-days: 14
+  protected-vm:
+    needs: reviewed-ci-and-fixture
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact installer and source into a private temporary checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          checkout=$(mktemp -d "$RUNNER_TEMP/fiber-visual.XXXXXX")
+          git init -q "$checkout"
+          git -C "$checkout" fetch -q --depth=1 https://github.com/emsebi/EMS_IPAM.git "$GITHUB_SHA"
+          git -C "$checkout" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$checkout" rev-parse HEAD)" = "$GITHUB_SHA"
+          git -C "$checkout" fetch -q --depth=1 https://github.com/emsebi/EMS_IPAM.git "$FIBER_SOURCE_SHA"
+          test "$(git -C "$checkout" rev-parse FETCH_HEAD)" = "$FIBER_SOURCE_SHA"
+          rm -rf "$checkout/modules/fiber-planner"
+          git -C "$checkout" archive "$FIBER_SOURCE_SHA" modules/fiber-planner | tar -x -C "$checkout"
+          echo "FIBER_CHECKOUT=$checkout" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$checkout/.playwright" >> "$GITHUB_ENV"
+          evidence=$(mktemp -d "$RUNNER_TEMP/fiber-visual-evidence.XXXXXX")
+          echo "FIBER_EVIDENCE=$evidence" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare disposable browser tooling before protected activation
+        run: |
+          cd "$FIBER_CHECKOUT/docker-app"
+          npm ci --ignore-scripts
+          python3 "$FIBER_CHECKOUT/scripts/fiber-browser-deps.py" "$FIBER_CHECKOUT/.browser-libs"
+          export LD_LIBRARY_PATH="$FIBER_CHECKOUT/.browser-libs/usr/lib/x86_64-linux-gnu:$FIBER_CHECKOUT/.browser-libs/lib/x86_64-linux-gnu"
+          export FONTCONFIG_FILE="$FIBER_CHECKOUT/.browser-libs/fonts.conf"
+          npx --no-install playwright install chromium --only-shell
+          node --input-type=module -e "import {chromium} from 'playwright'; const b=await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']}); await b.close();"
+      - name: Exact-source restored rehearsal (no live mutation)
+        run: |
+          export LD_LIBRARY_PATH="$FIBER_CHECKOUT/.browser-libs/usr/lib/x86_64-linux-gnu:$FIBER_CHECKOUT/.browser-libs/lib/x86_64-linux-gnu"
+          export FONTCONFIG_FILE="$FIBER_CHECKOUT/.browser-libs/fonts.conf"
+          python3 "$FIBER_CHECKOUT/scripts/fiber-map-trace-activation.py" "$FIBER_ACTION" --preparation "$FIBER_PREPARATION" --report "$FIBER_EVIDENCE/rehearsal-report.json"
+      - name: Require rehearsal proof then exact module-only journaled apply
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          r=json.loads((Path(os.environ['FIBER_EVIDENCE'])/'rehearsal-report.json').read_text())
+          assert r['status']=='rehearsed' and r['live_mutation'] is False
+          assert r['source']==os.environ['FIBER_SOURCE_SHA'] and r['preparation']==os.environ['FIBER_PREPARATION']
+          assert r['ui_only_upgrade'] is False and r['backend_module_upgrade'] is True and r['additive_migration_upgrade'] is False
+          assert 'original-Fiber-version-rollback-verified' in r['checks']
+          assert 'restored-VM-map-trace-and-gap-owned-cleanup-before-rollback' in r['checks']
+          assert 'owned-restored-clone-and-network-cleanup-verified' in r['checks']
+          PY
+          export LD_LIBRARY_PATH="$FIBER_CHECKOUT/.browser-libs/usr/lib/x86_64-linux-gnu:$FIBER_CHECKOUT/.browser-libs/lib/x86_64-linux-gnu"
+          export FONTCONFIG_FILE="$FIBER_CHECKOUT/.browser-libs/fonts.conf"
+          python3 "$FIBER_CHECKOUT/scripts/fiber-map-trace-activation.py" apply --preparation "$FIBER_PREPARATION" --report "$FIBER_EVIDENCE/report.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fiber-map-trace-protected-result
+          path: |
+            ${{ env.FIBER_EVIDENCE }}/report.json
+            ${{ env.FIBER_EVIDENCE }}/rehearsal-report.json
+            ${{ env.FIBER_EVIDENCE }}/rehearsal/browser-result.json
+            ${{ env.FIBER_EVIDENCE }}/rehearsal/fiber-installed-map-trace-*.png
+            ${{ env.FIBER_EVIDENCE }}/installed/browser-result.json
+            ${{ env.FIBER_EVIDENCE }}/installed/fiber-installed-map-trace-*.png
+          retention-days: 30
