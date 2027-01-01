@@ -240,9 +240,18 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
 
     const walk=opticalWalker({ends:all,panels,links,adapters:await readAdapters(db,cid),current:e=>current(e,all),cableHop:async(end,core)=>{
      const t=buildLayout({cableId:end.cableId,...end.profile}).find(t=>t.cores.some(c=>c.number===core)),c=t?.cores.find(c=>c.number===core);
-     const steps=(await db.query('SELECT s.point_id::text AS "pointId",p.code,p.name FROM fiber_planner_route_steps s JOIN fiber_planner_points p ON p.id=s.point_id WHERE s.route_id=$1 ORDER BY s.position',[end.routeId])).rows;if(end.endSide==='end')steps.reverse();
-     return {kind:'cable',cableId:end.cableId,code:end.code,name:end.name,routeId:end.routeId,core,tube:t?.number,tubeColor:t?.color,coreColor:c?.color,steps};
+     const steps=(await db.query('SELECT s.id::text AS "stepId",s.point_id::text AS "pointId",p.code,p.name FROM fiber_planner_route_steps s JOIN fiber_planner_points p ON p.id=s.point_id WHERE s.route_id=$1 ORDER BY s.position',[end.routeId])).rows;if(end.endSide==='end')steps.reverse();
+     return {kind:'cable',cableId:end.cableId,code:end.code,name:end.name,routeId:end.routeId,routeRevision:end.routeRevision,core,tube:t?.number,tubeColor:t?.color,coreColor:c?.color,steps};
     }});
+    // Only maps belonging to this authorized optical company can be offered.
+    // Shared placement is navigation, never an optical connection.
+    const traceMaps=async(payload)=>{
+     const ids=[...new Set([pointId,...payload.directions.flatMap(d=>d.hops.filter(h=>h.kind==='cable').flatMap(h=>h.steps.map(s=>s.pointId)))])];
+     const maps=(await db.query(`SELECT DISTINCT m.id::text AS id,m.code,m.name
+      FROM fiber_planner_maps m JOIN fiber_planner_placements p ON p.map_id=m.id AND p.company_id=m.company_id
+      WHERE m.company_id=$1 AND p.point_id=ANY($2::uuid[]) ORDER BY m.code,id LIMIT 251`,[cid,ids])).rows;
+     return {...payload,companyId:cid,mapChoices:maps.slice(0,250),mapsTruncated:maps.length>250};
+    };
     if(panelStart){
      const matches=(e,l)=>e.panelId===panel.id&&e.port===n&&(!q.has('face')||socketFaces(e.panelFace??l.panelFace).includes(q.get('face')));
      const candidates=links.filter(l=>[l.a,l.b].some(e=>matches(e,l)));
@@ -251,9 +260,9 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
      if(link?.kind==='patch-cord'&&!q.has('face')&&[link.a,link.b].every(e=>e.panelId===panel.id&&e.port===n))throw fail('Both faces have connections. Choose front or rear to trace.',409);
      const origin=panelHop(panel,n,direction==='internal'?q.get('face'):local?.panelFace||link?.panelFace||q.get('face')||'unknown');
      const path=await walk({panelId:panel.id,port:n,face:origin.face},direction,[origin]);
-     return {companyId:cid,payload:{origin,direction,directions:[path]}};
+     return {companyId:cid,payload:await traceMaps({origin,direction,directions:[path]})};
     }
-    return {companyId:cid,payload:{directions:[await walk({...start,core:n},'cable'),await walk({...start,core:n},'external')]}};
+    return {companyId:cid,payload:await traceMaps({directions:[await walk({...start,core:n},'cable'),await walk({...start,core:n},'external')]})};
    }
    throw fail('Optical operation not found',404);
   });

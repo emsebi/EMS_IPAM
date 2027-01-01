@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {defaultView,validView,cameraForView,viewForCamera,viewPreference} from '../../modules/fiber-planner/public/map-view.mjs';
+import {defaultView,validView,cameraForView,viewForCamera,viewPreference,projectOpticalTrace} from '../../modules/fiber-planner/public/map-view.mjs';
 const image={width:800,height:500};
 test('image center and relative zoom survive desktop, narrow and fullscreen resizing',()=>{
  const view={x:.37,y:.68,zoom:2.5};
@@ -26,4 +26,25 @@ test('malformed, unbounded and unavailable browser storage fall back without sto
  for(const value of ['invalid','null',JSON.stringify({version:2,...defaultView()}),JSON.stringify({version:1,x:1e30,y:0,zoom:1})]){raw=value;assert.deepEqual(pref.read(),defaultView());}
  assert.equal(pref.write(defaultView()),false);assert.equal(errors,5);
  const denied=viewPreference({storage:{getItem(){throw new Error('SecurityError');}},userId:'u',companyId:'c',mapId:'m',image,onError:()=>errors++});assert.deepEqual(denied.read(),defaultView());assert.equal(errors,6);
+});
+
+test('optical map trace follows adjacent step IDs and reverses saved geometry; no shortcut or cross-scope projection',()=>{
+ const points=['A','B','C','D'].map((pointId,i)=>({pointId,code:pointId,x:.1+i*.2,y:.4}));
+ const steps=points.map(p=>({pointId:p.pointId,stepId:'step-'+p.pointId}));
+ const trace={companyId:'one',mapChoices:[{id:'map'},{id:'map2'}],directions:[{hops:[{kind:'cable',routeId:'r',routeRevision:3,cableId:'c',code:'C',core:4,coreColor:'brown',steps:[...steps].reverse()}]}]};
+ const map={id:'map',companyId:'one',revision:2,placements:points};
+ const bend1={x:.49,y:.22},bend2={x:.61,y:.3};
+ const g={mapId:'map',companyId:'one',mapRevision:2,routeId:'r',routeRevision:3,stale:false,segments:[{fromStepId:'step-C',toStepId:'step-D',bends:[bend1,bend2]}]};
+ let r=projectOpticalTrace(trace,map,new Map([['r',g]]));
+ assert.equal(r.segments.length,3);assert.equal(r.schematic,2);assert.equal(r.segments[0].color,'brown');
+ assert.deepEqual(r.segments[0].points,[points[3],bend2,bend1,points[2]]);
+ assert.equal(r.segments[0].schematic,false);
+ r=projectOpticalTrace(trace,{...map,placements:[points[0],points[2]]},new Map([['r',g]]));
+ assert.equal(r.segments.length,0);assert.equal(r.missing,3);
+ r=projectOpticalTrace(trace,map,new Map([['r',{...g,routeRevision:2}]]));
+ assert.equal(r.stale,3);assert.equal(r.segments.length,0);
+ r=projectOpticalTrace(trace,map,new Map([['r',{...g,stale:true}]]));
+ assert.equal(r.stale,3);assert.equal(r.segments.length,0);
+ r=projectOpticalTrace(trace,{...map,companyId:'two'},new Map([['r',g]]));
+ assert.equal(r.segments.length,0);assert.equal(r.markers.length,0);
 });

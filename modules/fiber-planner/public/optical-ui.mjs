@@ -1,4 +1,5 @@
 import {openVisualConnections} from './visual-connections-ui.mjs';
+import {openTraceMaps} from './map-view.mjs';
 import {buildLayout,colors} from './engine.mjs';
 import {previewOpticalConnection} from './optical-review.mjs';
 import {socketFaces,panelSocketView} from './panel-sockets.mjs';
@@ -69,6 +70,7 @@ export function opticalUi({E,btn,L,request,pointId,pointLabel,owns,canEdit}){
       E('h5',{text:r.origin?(r.direction==='internal'?L('Through internal adapter','از طریق آداپتور داخلی'):L('Along external attachment','از طریق اتصال خارجی')):L('Direction ','جهت ')+(i+1)}),
       ...d.hops.map(h=>E('p',{'data-trace-kind':h.kind,text:h.kind==='cable'?h.code+' · '+(h.tube==null?'':L('Tube ','تیوب ')+h.tube+' '+colorName(h.tubeColor)+' · ') +L('Core ','کور ')+h.core+' '+colorName(h.coreColor)+' · '+h.steps.map(s=>s.code).join(' → '):h.kind==='panel'?panelLabel(h):h.kind==='adapter'?L('Internal adapter ','آداپتور داخلی ')+h.code+' · '+L('Port ','پورت ')+h.port+' · '+faceName(h.fromFace)+' → '+faceName(h.toFace):h.kind==='patch-cord'?L('Patch cord ','پچ‌کورد ')+h.code+' · '+h.name+' · '+h.fiberType+' · '+h.fromConnector+' → '+h.toConnector+' · '+(h.lengthM===null?L('Length not recorded','طول ثبت نشده'):h.lengthM+' m'):L('Splice ','فیوژن ')+h.fromCore+' → '+h.toCore})),
       E('p',{'data-trace-reason':d.reason,text:L('End: ','پایان: ')+L({'panel':'Panel; next continuity not recorded','adapter-disconnected':'Internal continuity recorded disconnected','face-unknown':'Attachment face unknown'}[d.reason]||d.reason,{'panel':'پچ پنل؛ پیوستگی بعدی ثبت نشده','adapter-disconnected':'پیوستگی داخلی قطع ثبت شده','face-unknown':'سمت اتصال نامشخص','unconnected':'بدون اتصال','route-changed':'مسیر تغییر کرده','route-unavailable':'مسیر نامشخص','panel-unavailable':'پچ پنل نامشخص','loop':'حلقه','limit':'محدودیت'}[d.reason]||d.reason)}))));
+     if(r.directions.some(d=>d.hops.some(h=>h.kind==='cable')))traceOut.append(btn(L('Show trace on maps','نمایش مسیر روی نقشه‌ها'),()=>openTraceMaps({E,btn,L,request,pointId,query:params,owns:()=>active()&&ticket===t,mount:root}),{'data-open-trace-maps':''}));
     }catch(e){if(active()&&ticket===t)msg(e.message);}
    }
    if(data.panels.length){

@@ -4,6 +4,7 @@ import {endpointKeys} from './panel-sockets.mjs';
 import {connectionCatalog,resolveConnectionEnd,parseConnectionRows,queueConnectionDrafts,draftLanes,draftCount} from './connection-entry.mjs';
 import {replacementReference,replacementIds,savedEditLinks} from './connection-replacement.mjs';
 import {patchConnectors} from './patch-cord.mjs';
+import {openTraceMaps} from './map-view.mjs';
 const palette=['#1677e8','#ef8518','#239f53','#874c2a','#77838f','#ffffff','#e43838','#161616','#f2d53c','#9256cc','#ee8faf','#4fd6d6'];
 const names=['آبی','نارنجی','سبز','قهوه‌ای','خاکستری','سفید','قرمز','مشکی','زرد','بنفش','صورتی','فیروزه‌ای'];
 
@@ -96,6 +97,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
     E('ol',{},...d.hops.map(h=>E('li',{'data-visual-hop':h.kind,text:h.kind==='cable'?h.code+' / '+h.core+' · '+L('Core color: ','رنگ کور: ')+colorName(h.coreColor)+(h.tube==null?'':' · '+L('Tube ','تیوب ')+h.tube+' '+colorName(h.tubeColor))+' · '+h.steps.map(s=>s.code).join(' → '):h.kind==='panel'?h.code+' / '+h.port+' · '+faceName(h.face):h.kind==='adapter'?L('Recorded internal adapter','آداپتور داخلی ثبت‌شده')+' / '+h.port:h.kind==='patch-cord'?L('Patch cord ','پچ‌کورد ')+h.code+(h.duplex?' · Duplex '+h.duplex.code+' · '+h.fromLane+' → '+h.toLane:'')+' · '+h.name+' · '+h.fromConnector+' → '+h.toConnector+(h.lengthM===null?'': ' · '+h.lengthM+' m'):L('Recorded splice','فیوژن ثبت‌شده')+(h.cassette?' · '+h.cassette.code+' / '+h.cassette.position:'')}))),
     E('p',{'data-visual-trace-reason':d.reason,text:L('Trace stops: ','توقف ردیابی: ')+L(d.reason,{'panel':'پیوستگی بعدی پنل ثبت نشده','unconnected':'اتصال ثبت نشده','adapter-disconnected':'آداپتور قطع است','face-unknown':'سمت نامشخص','route-changed':'مسیر تغییر کرده','route-unavailable':'مسیر نامشخص','loop':'حلقه','limit':'محدودیت'}[d.reason]||d.reason)}))));
    for(const [i,d] of r.directions.entries()){const items=trace.children[i].querySelectorAll('[data-visual-hop]');for(const [j,h] of d.hops.entries())if(h.kind==='cable'&&colors.includes(h.coreColor)){items[j].dataset.visualCoreColor=h.coreColor;items[j].style.setProperty('--trace-color',palette[colors.indexOf(h.coreColor)]);}}
+   if(r.directions.some(d=>d.hops.some(h=>h.kind==='cable')))trace.append(btn(L('Show trace on maps','نمایش مسیر روی نقشه‌ها'),()=>openTraceMaps({E,btn,L,request,pointId,query,owns:()=>active()&&n===traceTicket,mount:dialog}),{'data-open-trace-maps':''}));
   }catch(e){if(active()&&n===traceTicket)status.textContent=e.message;}
  },{disabled:true,'data-visual-run-trace':''});
  const remove=btn(L('Disconnect selected connection','قطع اتصال انتخاب‌شده'),async()=>{

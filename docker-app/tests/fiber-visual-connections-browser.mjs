@@ -60,6 +60,36 @@ try{
  assert.ok(gradients.some(c=>c[0]==='#1677e8'&&c[3]==='#ef8518'));
  await core('a',1).click();await expect(d.locator('[data-wire-focused=true]')).toHaveCount(1);await expect(d.locator('[data-visual-all-wires]')).toBeEnabled();
  await d.locator('[data-visual-run-trace]').click();await expect(d.locator('[data-visual-hop=cable][data-visual-core-color=blue]')).toHaveCount(1);await expect(d.locator('[data-visual-hop=cable][data-visual-core-color=orange]')).toHaveCount(1);
+ // A shared physical ODC appears on multiple saved image maps; projection
+ // uses the same optical trace IDs and never skips an unplaced route visit.
+ const createTraceMap=async(code,selected)=>{
+  let m=(await api('POST',prefix+'/maps?companyId=test-co',{code,name:code,background:dataUrl(fixturePng(800,500))},201)).item;
+  return (await api('PUT',prefix+'/maps/'+m.id+'/placements',{revision:m.revision,placements:selected.map((p,i)=>({pointId:p.id,x:.2+i*.55,y:.4}))})).item;
+ };
+ const indoor=await createTraceMap('TRACE-INDOOR',[odc,points[3]]),gapMap=await createTraceMap('TRACE-GAP',[points[0],odc]);
+ const routeB=(await api('GET',prefix+'/routes/'+routes[1].id)).item;
+ const geomPath=prefix+'/maps/'+indoor.id+'/routes/'+routeB.id+'/geometry';
+ await api('PUT',geomPath,{revision:0,routeRevision:routeB.revision,mapRevision:indoor.revision,segments:[{fromStepId:routeB.steps[0].id,toStepId:routeB.steps[1].id,bends:[{x:.43,y:.72}]}]});
+ await d.locator('[data-open-trace-maps]').click();const traceMap=page.locator('[data-optical-trace-maps]'),mapChoice=traceMap.locator('[data-trace-map-choice]');
+ await expect(mapChoice).toBeEnabled();await mapChoice.selectOption(map.id);await expect(mapChoice).toHaveValue(map.id);
+ await expect(traceMap.locator('[data-trace-map-segment][data-trace-core-color=blue]')).toHaveCount(2);
+ await expect(traceMap.locator('[data-trace-map-segment][data-trace-core-color=orange]')).toHaveCount(1);
+ await mapChoice.selectOption(indoor.id);await expect(mapChoice).toHaveValue(indoor.id);
+ await expect(traceMap.locator('[data-trace-map-segment][data-trace-core-color=orange]')).toHaveCount(1);
+ await expect(traceMap.locator('[data-trace-map-segment][data-trace-core-color=blue]')).toHaveCount(0);
+ await expect(traceMap.locator('[data-trace-map-segment]')).toHaveAttribute('points','160,200 344,360 600,200');
+ await expect(traceMap.locator('[data-trace-map-segment]')).not.toHaveAttribute('stroke-dasharray',/.+/);
+ await page.screenshot({path:'../docs/test-results/fiber-trace-maps-fa.png'});
+ await mapChoice.selectOption(gapMap.id);await expect(mapChoice).toHaveValue(gapMap.id);
+ await expect(traceMap.locator('[data-trace-map-segment]')).toHaveCount(0);
+ await expect(traceMap.locator('[data-trace-map-status]')).toContainText('میانبر ترسیم نمی‌شود');
+ await mapChoice.selectOption(indoor.id);await expect(traceMap.locator('[data-trace-map-segment]')).toHaveCount(1);
+ // Access/HTTP failure on fresh read must clear the old map, not keep a cached overlay.
+ const denyMap=r=>r.fulfill({status:404,contentType:'application/json',body:JSON.stringify({error:'Map not found'})});
+ await page.route('**'+prefix+'/maps/'+indoor.id,denyMap);await traceMap.locator('[data-trace-map-refresh]').click();
+ await expect(traceMap.locator('[data-trace-map-status]')).toContainText('در دسترس نیست');await expect(traceMap.locator('[data-trace-map-segment]')).toHaveCount(0);await expect(mapChoice.locator('option')).toHaveCount(0);
+ await page.unroute('**'+prefix+'/maps/'+indoor.id,denyMap);
+ await traceMap.locator('[data-trace-map-close]').click();await expect(traceMap).toHaveCount(0);
  await d.locator('[data-visual-all-wires]').click();await expect(d.locator('.fp-visual-wires')).toHaveAttribute('data-wire-focus','false');
  // Inspect the exact same saved splice from either independently selected cable.
  for(const c of cables){await d.locator('[data-visual-cable-select=a]').selectOption({value:(await api('GET',path(odc))).ends.find(e=>e.cableId===c.id).cableId+':'+(c.id===cables[0].id?'end':'start')});await core('a',1).click();await d.locator('[data-visual-run-trace]').click();await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(2);}
@@ -194,5 +224,5 @@ try{
  await page.screenshot({path:'../docs/test-results/fiber-visual-direct-drop-fa.png'});await d.locator('[data-direct-core-bank=a] [data-visual-core="3"]').click();page.once('dialog',x=>x.accept());await d.locator('[data-visual-disconnect]').click();await expect(d.locator('[data-visual-row=saved]').filter({hasText:'DROP-4'})).toHaveCount(3);
  assert.notEqual((await traceDrop(0,3)).directions[0].hops.at(-1).panelId,dropPanels[1].id);assert.equal((await traceDrop(0,4)).directions[0].hops.at(-1).panelId,dropPanels[1].id);
  await queueDrop(1,3);await saveDrop(1,1);assert.equal((await traceDrop(0,3)).directions[0].hops.at(-1).panelId,dropPanels[1].id);await d.locator('[data-visual-close]').click();
- assert.deepEqual(errors,[]);await writeFile('../docs/test-results/fiber-visual-browser-result.json',JSON.stringify({status:'passed',directDropFourIndependentLanes:true,separatedDuplexWireAnchors:true,spliceTwoProfileColors:true,selectedWireHighlight:true,coloredTrace:true,...patchResult.checks,ordinaryPersianCableAndRouteCreation:true,independentCables:true,atomicFourAndTwelvePairs:true,textAndGraphicQueue:true,duplicateCableNames:true,draftEditing:true,savedEditing:true,savedEditCancelUndo:true,savedEditMixedAtomicSave:true,savedEditCassettePersistence:true,savedEditConcurrentConflict:true,savedEditFrontRearReopen:true,tsvAtomicValidation:true,textPanelFrontRear:true,search:true,persistence:true,conflictNoPartialWrite:true,frontRear:true,scopeViewer:true,gapPreservesGeometry:true,errors},null,2));await browser.close();browser=null;
+ assert.deepEqual(errors,[]);await writeFile('../docs/test-results/fiber-visual-browser-result.json',JSON.stringify({status:'passed',directDropFourIndependentLanes:true,separatedDuplexWireAnchors:true,spliceTwoProfileColors:true,selectedWireHighlight:true,coloredTrace:true,crossImageMapTrace:true,traceMapGapAndAccessRefresh:true,...patchResult.checks,ordinaryPersianCableAndRouteCreation:true,independentCables:true,atomicFourAndTwelvePairs:true,textAndGraphicQueue:true,duplicateCableNames:true,draftEditing:true,savedEditing:true,savedEditCancelUndo:true,savedEditMixedAtomicSave:true,savedEditCassettePersistence:true,savedEditConcurrentConflict:true,savedEditFrontRearReopen:true,tsvAtomicValidation:true,textPanelFrontRear:true,search:true,persistence:true,conflictNoPartialWrite:true,frontRear:true,scopeViewer:true,gapPreservesGeometry:true,errors},null,2));await browser.close();browser=null;
 }catch(e){if(page)await page.screenshot({path:'../docs/test-results/fiber-visual-failure.png',fullPage:true}).catch(()=>{});throw e;}finally{if(browser)await browser.close();runner.kill('SIGTERM');}
