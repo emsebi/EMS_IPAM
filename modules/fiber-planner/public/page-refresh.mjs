@@ -1,11 +1,11 @@
 // Keep the owned view on a shell/SSE refresh, but never retain revoked access.
 // The server still authorizes every read/write and checks record revisions.
 export function createPageRefresh({state,page,request,E,btn,L,reopen}){
- let current=null,blocked=null,events=null,ownsEvents=false,generation=0;
+ let current=null,pending=null,blocked=null,events=null,ownsEvents=false,generation=0;
  const owned=view=>view?.root.isConnected&&state.view==='module'&&state.currentModuleId==='fiber-planner';
  function discard(view,message){
   if(current!==view||!owned(view))return;
-  generation++;current=null;
+  generation++;current=null;pending=null;
   blocked=E('section',{class:'fp-shell',id:'fpAccessChanged'},E('h2',{text:L('Fiber Planner','طراحی فیبر')}),
    E('p',{role:'alert',text:message}),btn(L('Reload Fiber','بازخوانی فیبر'),()=>{blocked=null;return reopen();},{id:'fpAccessReload'}));
   // Disconnect the old owner, including modal dialogs and pending UI responses.
@@ -33,7 +33,7 @@ export function createPageRefresh({state,page,request,E,btn,L,reopen}){
    discard(view,[401,403].includes(error.status)?changed:L('Access could not be verified. The previous view and unsaved form were closed. Reload to retry.','بررسی دسترسی ممکن نشد. نمای قبلی و فرم ذخیره‌نشده بسته شدند؛ برای تلاش دوباره بازخوانی کنید.'));
   }
  }
- const onChange=()=>{void revalidate();};
+ const onChange=()=>{if(owned(pending)){pending.dirty=true;return;}void revalidate();};
  function stopListening(){
   events?.removeEventListener('change',onChange);if(ownsEvents)events?.close();events=null;ownsEvents=false;
  }
@@ -47,16 +47,28 @@ export function createPageRefresh({state,page,request,E,btn,L,reopen}){
   // calling this module's openPage after removing it from its module catalog.
   events?.addEventListener('change',onChange);
  }
- new MutationObserver(()=>{if(!owned(current)&&!blocked?.isConnected)stopListening();}).observe(page,{childList:true});
- function mount({root,company,scope,canEdit}){
+ new MutationObserver(()=>{if(!owned(current)&&!owned(pending)&&!blocked?.isConnected)stopListening();}).observe(page,{childList:true});
+ // A subsection takes ownership synchronously, before its first access read.
+ // Shell refreshes arriving while that read is pending must not reopen the
+ // default geographic view and discard navigation to the new subsection.
+ function begin(root){
   if(!root.isConnected)return;
-  generation++;blocked=null;current={root,company,scope,canEdit,userId:state.bootstrap?.user?.id,route:JSON.stringify(state.currentModuleRouteParts||[])};listen();
+  generation++;current=null;blocked=null;
+  pending={root,route:JSON.stringify(state.currentModuleRouteParts||[]),userId:state.bootstrap?.user?.id,dirty:false};
+  listen();
+ }
+ function mount({root,company,scope,canEdit}){
+  if(!root.isConnected||pending?.root!==root)return;
+  const initial=pending;pending=null;
+  generation++;blocked=null;current={root,company,scope,canEdit,userId:initial.userId,route:initial.route};listen();
+  if(initial.dirty||initial.userId!==state.bootstrap?.user?.id)void revalidate();
  }
  async function open({fromRoute=false,routeParts=[]}={}){
   listen();
   if(fromRoute&&blocked?.isConnected)return;
+  if(fromRoute&&owned(pending)&&pending.route===JSON.stringify(routeParts)){pending.dirty=true;return;}
   if(fromRoute&&owned(current)&&current.route===JSON.stringify(routeParts)){await revalidate();return;}
-  generation++;current=null;blocked=null;await reopen();
+  generation++;current=null;pending=null;blocked=null;await reopen();
  }
- return {mount,open};
+ return {begin,mount,open};
 }

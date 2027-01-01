@@ -258,7 +258,7 @@ export function createMapsUi({state,page,request,E,btn,L,pageRefresh,openCables,
  async function open(scope='',selectedMapId='',anchorId='',history=[]){
   trail=history;selected=anchorId;
   cleanup();const ticket=++sequence;companyId=scope;dirty=false;geometryPending=false;current=null;state.view='module';state.currentModuleId='fiber-planner';
-  root=E('section',{class:'fp-shell','data-map-view':'image'});page.replaceChildren(root);const owner=root;
+  root=E('section',{class:'fp-shell','data-map-view':'image'});page.replaceChildren(root);pageRefresh.begin(root);const owner=root;
   company=E('select',{id:'fpMapsCompany','aria-label':L('Company','شرکت')});search=E('input',{id:'fpMapsSearch',type:'search',maxLength:120,placeholder:L('Map code or name','کد یا نام نقشه')});newMap=btn(L('New image map','نقشهٔ تصویری جدید'),()=>mapEditor(),{id:'fpNewMap',disabled:true});
   list=E('nav',{class:'fp-list','aria-label':L('Maps','نقشه‌ها')});detail=E('section',{id:'fpMapDetails',class:'fp-detail'});status=E('p',{id:'fpMapsStatus',class:'fp-muted',role:'status'});
   root.append(E('h2',{text:L('Fiber Planner · Maps','طراحی فیبر · نقشه‌ها')}),E('nav',{class:'fp-toolbar'},btn(L('Geographic map','نقشه جغرافیایی'),()=>leave(()=>openGeo(companyId))),btn(L('Maps','نقشه‌ها'),()=>{}, {'aria-current':'page',disabled:true}),btn(L('Fibers','فیبرها'),()=>leave(()=>openCables(companyId))),...['points','routes'].map(k=>btn(L(k==='points'?'Points':'Routes',k==='points'?'نقاط':'مسیرها'),()=>leave(()=>openPlant(k,companyId)),{'data-fp-tab':k}))),

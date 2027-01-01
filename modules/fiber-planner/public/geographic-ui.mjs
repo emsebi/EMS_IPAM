@@ -100,7 +100,7 @@ export function createGeographicUi({state,page,request,E,btn,L,pageRefresh,openC
   }catch(e){if(active()&&owner===root)notify(e.message);}finally{busy=false;renderDraft();}
  }
  async function open(scope=''){
-  seq++;state.view='module';state.currentModuleId='fiber-planner';root=E('section',{class:'fp-shell'});page.replaceChildren(root);companyId=scope;mode='view';selected='';draft=[];data={points:[],lines:[]};ready=false;canEdit=false;busy=false;cableItems=[];onlyCable='';
+  seq++;state.view='module';state.currentModuleId='fiber-planner';root=E('section',{class:'fp-shell'});page.replaceChildren(root);pageRefresh.begin(root);companyId=scope;mode='view';selected='';draft=[];data={points:[],lines:[]};ready=false;canEdit=false;busy=false;cableItems=[];onlyCable='';
   const owner=root;
   company=E('select',{'aria-label':L('Company','شرکت'),id:'fpGeoCompany'});status=E('p',{role:'status',class:'fp-muted'});side=E('aside',{class:'fp-geo-tools',dir:state.language==='fa'?'rtl':'ltr'});pointInfo=E('section',{class:'fp-core-info'});routeInfo=E('section',{class:'fp-core-info'});
   frame=E('iframe',{src:api+'/frame',title:L('Geographic infrastructure map','نقشه جغرافیایی زیرساخت'),class:'fp-geo-frame'});

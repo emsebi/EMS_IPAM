@@ -42,6 +42,20 @@ try{
  // A failed check is fail-closed and explicitly explains the discarded draft.
  await cables();await page.locator('#fpCopy').click();await page.locator('#fpCopyCode').fill('NOT-SAVED');await page.route('**/api/fiber-planner/companies',r=>r.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Synthetic access service failure'})}));await api('POST','/api/companies',{name:'Access check failure'},201);
  await page.locator('#fpAccessChanged').waitFor();assert.match(await page.locator('#fpAccessChanged').innerText(),/could not be verified/);assert.equal(await page.locator('#page dialog').count(),0);assert.equal((await api('GET',prefix+'/cables?companyId=test-co&q=NOT-SAVED')).items.length,0);await page.unroute('**/api/fiber-planner/companies');await page.locator('#fpAccessReload').click();await page.locator('#fpGeoCompany option[value="test-co"]').waitFor({state:'attached'});checks.push('Unavailable authorization check removes old content and draft; explicit reload recovers without a write');
+ // A real shell event while a replacement subsection's initial access read
+ // is held must not reopen the geographic default and lose the Fibers click.
+ {
+  let release,signal,held=false;const pending=new Promise(r=>{signal=r;});
+  await page.route('**/api/fiber-planner/companies',async r=>{if(held)return r.continue();held=true;const response=await r.fetch();release=()=>r.fulfill({response});signal();});
+  await page.locator('[data-fp-tab=fibers]').click();await pending;
+  const boot=page.waitForResponse(r=>r.url()===base+'/api/bootstrap'&&r.status()===200);
+  const added=await api('POST','/api/companies',{name:'Refresh during pending subsection'},201);await (await boot).finished();
+  await release();await page.locator('#fpCompany option[value="'+added.id+'"]').waitFor({state:'attached'});
+  await page.locator('#fpCompany').selectOption('test-co');await page.locator('[data-cable-id="'+source.id+'"]').click();await page.locator('#fpCoreInfo').waitFor();
+  assert.equal(await page.locator('#fpGeoCompany').count(),0);
+  await page.unroute('**/api/fiber-planner/companies');
+  checks.push('SSE during initial subsection access read preserves navigation and revalidates the new scope');
+ }
  // A late denied access response cannot clear a new Fiber view or another module.
  for(const leaveModule of [false,true]){
   await cables();let release,signal;const pending=new Promise(r=>{signal=r;});let held=false;

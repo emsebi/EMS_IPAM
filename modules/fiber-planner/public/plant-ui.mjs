@@ -146,7 +146,7 @@ export function createPlantUi({state,page,request,E,btn,L,pageRefresh,openCables
  }
  async function open(nextKind='points',scope=companyId){
   const ticket=++sequence;kind=nextKind;companyId=scope;state.view='module';state.currentModuleId='fiber-planner';
-  root=E('section',{class:'fp-shell','data-plant-view':kind});page.replaceChildren(root);const owner=root;
+  root=E('section',{class:'fp-shell','data-plant-view':kind});page.replaceChildren(root);pageRefresh.begin(root);const owner=root;
   list=E('nav',{class:'fp-list','aria-label':name(kind)});detail=E('section',{id:'fpPlantDetails',class:'fp-detail'});status=E('p',{id:'fpPlantStatus',role:'status',class:'fp-muted'});
   const company=E('select',{id:'fpPlantCompany','aria-label':L('Company','شرکت')});search=E('input',{id:'fpPlantSearch',type:'search',maxLength:120,placeholder:L('Code or name','کد یا نام')});
   type=E('select',{id:'fpPlantFilter','aria-label':L('Point type','نوع نقطه')},E('option',{value:'',text:L('All types','همهٔ نوع‌ها')}),...pointKinds.map(v=>E('option',{value:v,text:pointName(v)})));

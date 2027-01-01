@@ -207,7 +207,7 @@ export function createUi({state,page,request}){
  }
  async function openPage(){
   const ticket=++sequence;state.view='module';state.currentModuleId='fiber-planner';
-  root=E('section',{class:'fp-shell'});page.replaceChildren(root);
+  root=E('section',{class:'fp-shell'});page.replaceChildren(root);pageRefresh.begin(root);
   status=E('p',{id:'fpStatus',role:'status',class:'fp-muted'});company=E('select',{id:'fpCompany','aria-label':L('Company','شرکت')});
   search=E('input',{id:'fpSearch',type:'search',maxLength:120,placeholder:L('Code or name','کد یا نام')});
   list=E('nav',{class:'fp-list','aria-label':L('Cables','کابل‌ها')});detail=E('section',{id:'fpDetails',class:'fp-detail'});
