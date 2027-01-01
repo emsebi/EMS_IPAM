@@ -5,6 +5,7 @@ import {buildLayout} from '../public/engine.mjs';
 import {panelFaces,socketFaces,endpointKeys} from '../public/panel-sockets.mjs';
 import {previewPatchCord,reviewPatchMapping} from '../public/patch-cord.mjs';
 import {reviewSavedReplacements,replacementIds} from '../public/connection-replacement.mjs';
+import {traceMeasurements} from './distances.mjs';
 import {opticalWalker,panelHop} from './optical-trace.mjs';
 
 // A route is eligible only when it is the one complete physical route for that cable.
@@ -241,7 +242,7 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
     const walk=opticalWalker({ends:all,panels,links,adapters:await readAdapters(db,cid),current:e=>current(e,all),cableHop:async(end,core)=>{
      const t=buildLayout({cableId:end.cableId,...end.profile}).find(t=>t.cores.some(c=>c.number===core)),c=t?.cores.find(c=>c.number===core);
      const steps=(await db.query('SELECT s.id::text AS "stepId",s.point_id::text AS "pointId",p.code,p.name FROM fiber_planner_route_steps s JOIN fiber_planner_points p ON p.id=s.point_id WHERE s.route_id=$1 ORDER BY s.position',[end.routeId])).rows;if(end.endSide==='end')steps.reverse();
-     return {kind:'cable',cableId:end.cableId,code:end.code,name:end.name,routeId:end.routeId,routeRevision:end.routeRevision,core,tube:t?.number,tubeColor:t?.color,coreColor:c?.color,steps};
+     return {kind:'cable',cableId:end.cableId,code:end.code,name:end.name,routeId:end.routeId,routeRevision:end.routeRevision,core,tube:t?.number,tubeColor:t?.color,coreColor:c?.color,steps,measurements:await traceMeasurements(db,cid,end,steps)};
     }});
     // Only maps belonging to this authorized optical company can be offered.
     // Shared placement is navigation, never an optical connection.

@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {metadata,cableProfile,isNetworkCable} from '../public/cable.mjs';
 import {createOpticalHandler} from './optical.mjs';
+import {createDistanceHandler} from './distances.mjs';
 import {createPlantHandler} from './plant.mjs';
 import {createGeoHandler} from './geographic.mjs';
 import {createMapLinkHandler} from './map-links.mjs';
@@ -23,6 +24,7 @@ export function createModule({pool,json,readBody,requireAdmin,requireModuleAcces
  const geometry=createGeometryHandler({pool,json,readBody,audit},{scope,fail});
  const mapLinks=createMapLinkHandler({pool,json,readBody,audit},{scope,fail});
  const maps=createMapHandler({pool,json,readBody,audit},{scope,fail});
+ const distances=createDistanceHandler({pool,json,readBody,audit},{scope,fail});
  const plant=createPlantHandler({pool,json,readBody,audit},{scope,fail});
  return {match:(_req,url)=>url.pathname.startsWith(PREFIX),async handle(req,res,url,user){
   await requireModuleAccess(user,'fiber-planner');
@@ -31,6 +33,7 @@ export function createModule({pool,json,readBody,requireAdmin,requireModuleAcces
   if(path.startsWith(PREFIX+'optical/'))return optical(req,res,url,user,args);
   if(path===PREFIX+'geographic'||path===PREFIX+'geographic/frame')return geographic(req,res,url,user,args);
   if(/^\/api\/fiber-planner\/cables\/[^/]+\/(copy|delete-preview)$/.test(path)||(method==='DELETE'&&/^\/api\/fiber-planner\/cables\/[^/]+$/.test(path)))return lifecycle(req,res,url,user,args);
+  if(/^\/api\/fiber-planner\/routes\/[^/]+\/distances\/[^/]+$/.test(path))return distances(req,res,url,user,args);
   if(/^\/api\/fiber-planner\/routes\/[^/]+\/cable-sections$/.test(path))return sections(req,res,url,user,args);
   if(/^\/api\/fiber-planner\/maps\/[^/]+\/routes\/[^/]+\/geometry$/.test(path))return geometry(req,res,url,user,args);
   if(/^\/api\/fiber-planner\/maps\/[^/]+\/links(\/|$)/.test(path))return mapLinks(req,res,url,user,args);

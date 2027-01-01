@@ -1,3 +1,4 @@
+import {editDistances} from './distance-ui.mjs';
 import {opticalUi} from './optical-ui.mjs';
 import {pointKinds,pointStatuses,pointInput,routeInput} from './plant.mjs';
 import {createSectionUi} from './sections-ui.mjs';
@@ -44,7 +45,7 @@ export function createPlantUi({state,page,request,E,btn,L,pageRefresh,openCables
     const rows=E('ol',{id:'fpSavedSteps',class:'fp-route-steps'});
     for(const s of item.steps)rows.append(E('li',{'data-step-id':s.id,'data-point-id':s.pointId},btn(s.code+' · '+s.name,async()=>{if(await open('points',scope))await select(s.pointId);}),E('span',{text:pointName(s.kind)})));
     detail.append(E('h4',{text:L('Ordered shared points','نقاط مشترک به‌ترتیب')}),rows,E('h4',{text:L('Cables documented on the whole route','کابل‌های ثبت‌شده روی کل مسیر')}));
-    for(const cable of item.cables)detail.append(E('p',{'data-route-cable':cable.id},E('span',{class:'fp-route-color',style:'background:'+cable.routeColor}),cable.code+' · '+cable.name));
+    for(const cable of item.cables)detail.append(E('div',{'data-route-cable':cable.id,class:'fp-toolbar'},E('span',{class:'fp-route-color',style:'background:'+cable.routeColor}),cable.code+' · '+cable.name, ['SM','MM'].includes(cable.fiberType)?btn(L('Measured lengths','طول‌های ثبت‌شده'),()=>editDistances({E,btn,L,request,route:item,cable,canEdit,mount:detail,owns:()=>ticket===sequence&&owner===root&&active()&&scope===companyId}),{'data-route-distance':cable.id}):null));
     if(!item.cables.length)detail.append(E('p',{text:L('No cables assigned.','کابلی به مسیر نسبت داده نشده است.')}));
     detail.append(E('p',{class:'fp-muted',text:L('Route order and cable references do not create splices, span continuity or a live path.','ترتیب مسیر و ارجاع کابل، اتصال مفصل، پیوستگی کور یا مسیر زنده ایجاد نمی‌کند.')}));
    }
@@ -126,7 +127,7 @@ export function createPlantUi({state,page,request,E,btn,L,pageRefresh,openCables
      cableMessage.textContent=data.hasMore?L('First 200 matches; refine search.','۲۰۰ نتیجهٔ اول؛ جست‌وجو را دقیق‌تر کنید.'):data.items.length?L('Assign existing cables to the whole route; no optical connection is created.','کابل موجود را به کل مسیر نسبت دهید؛ اتصال نوری ساخته نمی‌شود.'):L('No matching cables. Create cables in Fibers.','کابلی نیست؛ در بخش فیبرها آن را بسازید.');
     }catch(e){if(ticket===cableTicket&&dialog.isConnected)cableMessage.textContent=e.message;}
    }
-   form.append(E('h4',{text:L('Cables on this route','کابل‌های این مسیر')}),picked,E('div',{class:'fp-toolbar'},cableSearch,btn(L('Find cables','جست‌وجوی کابل‌ها'),loadCables,{id:'fpFindCables'})),cableMessage,cableResults);renderCables();
+   form.append(E('h4',{text:L('Cables on this route','کابل‌های این مسیر')}),E('p',{class:'fp-muted',text:L('Changing route assignments requires reviewing earlier measured lengths; old values are not automatically used.','تغییر تخصیص کابل نیازمند بازبینی طول‌های قبلی است؛ مقادیر قبلی خودکار استفاده نمی‌شوند.')}),picked,E('div',{class:'fp-toolbar'},cableSearch,btn(L('Find cables','جست‌وجوی کابل‌ها'),loadCables,{id:'fpFindCables'})),cableMessage,cableResults);renderCables();
    // Start only local API reads; requests are owned by this dialog and company.
    loadPoints();loadCables();
   }

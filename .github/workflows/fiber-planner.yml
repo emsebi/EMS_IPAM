@@ -88,6 +88,8 @@ jobs:
         run: node tests/fiber-geometry-browser.mjs
       - name: Partial cable sections UI acceptance
         run: node tests/fiber-sections-browser.mjs
+      - name: Recorded span and OTDR approximate location UI acceptance
+        run: node tests/fiber-distance-browser.mjs
       - name: Independent cable copy and guarded deletion UI acceptance
         run: node tests/fiber-cable-lifecycle-browser.mjs
       - uses: actions/upload-artifact@v4
@@ -95,6 +97,8 @@ jobs:
         with:
           name: fiber-cable-results
           path: |
+            docs/test-results/fiber-distance-*.png
+            docs/test-results/fiber-distance-browser-result.json
             docs/test-results/fiber-cables-*.png
             docs/test-results/fiber-cables-browser-result.json
             docs/test-results/fiber-routes-*.png
