@@ -67,3 +67,26 @@ Targeted validation is `cd docker-app && node --test --test-concurrency=1 tests/
 Validation: `cd docker-app && node --test tests/fiber-cables.test.mjs tests/fiber-planner.test.mjs`. The dedicated Fiber workflow repeats persistence/authorization/conflicts on a disposable PostgreSQL 16 service and runs real Chromium against the isolated embedded PostgreSQL server. It does not access the VM or equipment. Exact candidate CI and browser artifacts are recorded in #102/#101/#89, separately from VM/user acceptance. Local Chromium has no usable binary in this environment.
 
 No deployment of this candidate. Runner `ems-ipam-lab` access and HTTP 200 on the existing app at `10.1.1.5:8888` are confirmed by read-only run [48662459554](https://github.com/emsebi/EMS_IPAM/actions/runs/48662459554). The observed image tag is not proof of a uniform deployed source SHA. Activation in that same app still requires a guarded module rollout, installed startup compatibility with frozen modules, backup/identity, rollback and health evidence. No old preview/lab-deploy/updater or new real RADIUS test. The [37-row design matrix](https://github.com/emsebi/EMS_IPAM/issues/101#issuecomment-7608326413) links all three references and records remaining controls and tests; current screenshots come from CI, not the VM. Next: image maps/placements using these canonical points and route geometry, optical connections/trace, module Edit/Space scope, then protected VM installation and practical acceptance. FP01–FP11 remain partial/open; this is internal development, not the completed Fiber Planner.
+
+### Direct-core drop profiles (0.19 lab candidate)
+
+Select **Direct cores (no tube)** explicitly in the cable editor; 2, 4 and 8-core
+profiles allow the installer to select the actual color per numbered core.
+Selecting a small tubed preset still creates a true tube profile. The API stores
+`construction: "direct"`, an empty `tubes` array, `total` and an explicit
+`coreColors` array (up to 12 individually distinguishable cores in this slice).
+No tube identifier or color is assigned. The same cable ID and absolute core
+number drive graphical, text, paste and trace records. Color order is not polarity.
+
+Acceptance: Persian form creation of a four-core drop with a non-default color
+order, route between ODC and building, simplex panel at one end and duplex panel
+at the other, four independently numbered rear terminations at each location
+with one atomic Save per location, reopen, independent traces in both directions,
+remove a single termination and prove only that path stops, then restore it
+explicitly. Existing tubed and patch-cord profiles retain their representation.
+
+Deployment note: no SQL migration is required. 0.18 does not understand direct
+profiles. An installer must verify rollback on a restored clone and must not
+silently downgrade or transform a real direct-core record created after activation.
+A later rollback must preserve the newer records and use a compatible recovery
+build; do not remove or invent tubes to make an older build accept them.

@@ -23,6 +23,7 @@ export function createUi({state,page,request}){
  const colorName=c=>L(c,FA[colors.indexOf(c)]);
  const swatch=c=>E('span',{class:'fp-swatch',style:'background:'+HEX[colors.indexOf(c)],'aria-hidden':'true'});
  const marked=x=>[colorName(x.color),x.marker].filter(Boolean).join(' · ');
+ const summary=p=>p.total+' '+L('cores','کور')+' · '+(p.construction==='direct'?L('No tube','بدون تیوب'):p.tubes.length+' '+L('tubes','تیوب'));
  let companies=[],companyId='',canEdit=false,items=[],selected=null,sequence=0,root,list,detail,status,search,company;
  const active=()=>state.currentModuleId==='fiber-planner'&&root?.isConnected;
  const msg=value=>{if(active())status.textContent=value;};
@@ -52,6 +53,16 @@ export function createUi({state,page,request}){
   }).catch(e=>{if(target.isConnected)target.append(E('p',{text:e.message}));});
   if(network){detail.append(E('p',{text:item.fiberType}),E('p',{class:'fp-notes',text:item.notes||L('No notes','بدون یادداشت')}));return;}
   const layout=buildLayout({cableId:item.id,...item.profile});
+  if(item.profile.construction==='direct'){
+   const cores=layout[0].cores,info=E('section',{id:'fpCoreInfo',class:'fp-core-info','aria-live':'polite'}),bank=E('div',{class:'fp-cores','data-direct-cores':''});
+   const find=E('input',{id:'fpCoreNumber',type:'number',min:1,max:cores.length,value:coreNumber});
+   const choose=core=>{if(!core)return;find.value=core.number;info.dataset.coreId=core.id;info.replaceChildren(E('strong',{text:L('Core ','کور ')+core.number}),E('p',{},swatch(core.color),marked(core)));for(const b of bank.children)b.setAttribute('aria-pressed',String(b.dataset.coreId===core.id));};
+   for(const core of cores){const b=btn(core.number+' · '+marked(core),()=>choose(core),{'data-core':core.number,'data-core-id':core.id,class:'fp-core','aria-pressed':'false'});b.prepend(swatch(core.color));bank.append(b);}
+   const goto=()=>choose(cores.find(c=>c.number===Number(find.value)));
+   find.addEventListener('change',goto);
+   detail.append(E('h4',{text:summary(item.profile)}),E('div',{class:'fp-toolbar'},E('label',{for:'fpCoreNumber',text:L('Find core','یافتن کور')}),find,btn(L('Show','نمایش'),goto)),info,bank,E('p',{class:'fp-notes',text:item.notes||L('No notes','بدون یادداشت')}));
+   choose(cores.find(c=>c.number===coreNumber)||cores[0]);return;
+  }
   const find=E('input',{id:'fpCoreNumber',type:'number',min:1,max:item.profile.total,value:coreNumber});
   const info=E('section',{id:'fpCoreInfo',class:'fp-core-info','aria-live':'polite'}),tree=E('div',{class:'fp-tubes'});
   const tubeRows=E('tbody'),overview=E('div',{class:'fp-tube-overview'},E('table',{id:'fpTubeOverview'},
@@ -87,7 +98,7 @@ export function createUi({state,page,request}){
   list.replaceChildren();for(const item of items){
    list.append(btn('',()=>{inspect(item);renderList();},{class:'fp-cable','data-cable-id':item.id,'aria-pressed':String(selected?.id===item.id)}));
    list.lastChild.append(E('span',{class:'fp-route-color',style:'background:'+item.routeColor,'aria-hidden':'true'}),E('strong',{text:item.code}),E('span',{text:item.name}),
-     E('small',{text:isNetworkCable(item.fiberType)?L('Network cable','کابل شبکه')+' · '+item.fiberType:item.fiberType+' · '+item.profile.total+' '+L('cores','کور')+' · '+item.profile.tubes.length+' '+L('tubes','تیوب')}));
+     E('small',{text:isNetworkCable(item.fiberType)?L('Network cable','کابل شبکه')+' · '+item.fiberType:item.fiberType+' · '+summary(item.profile)}));
   }
   if(!items.length)list.append(E('p',{text:L('No matching cables in this company.','کابلی با این مشخصات در این شرکت نیست.')}));
  }
@@ -111,14 +122,20 @@ export function createUi({state,page,request}){
   fields.fiberType=E('select',{id:'fpField-fiberType'},...(network?NETWORK_TYPES:['SM','MM']).map(t=>E('option',{value:t,text:t})));fields.fiberType.value=item?.fiberType||(network?'Cat6':'SM');
   form.append(E('label',{class:'field'},E('span',{text:network?L('Network cable category','نوع کابل شبکه'):L('Fiber type','نوع فیبر')}),fields.fiberType),field('routeColor',L('Route drawing color (not core color)','رنگ ترسیم مسیر (جدا از رنگ کور)'),'color',item?.routeColor||'#3157d5'));
   const save=E('button',{type:'submit',class:'btn primary',text:L('Save','ذخیره')});
-  let markersBox,markerFields={tube:[],core:[]},reviewed='',preview,confirmation,saving=false;
+  let markersBox,markerFields={tube:[],core:[]},reviewed='',preview,confirmation,saving=false,directFields=[];
   const saveState=()=>{save.disabled=saving||(!network&&!item&&(!reviewed||!confirmation?.checked));};
-  const profileInput=()=>({tubes:parseTubes(fields.tubes.value),...Object.fromEntries(['tube','core'].map(kind=>[kind+'Markers',markerFields[kind].map(m=>({default:m.default.value,black:m.black.value}))]))});
+  const profileInput=()=>fields.construction?.value==='direct'?{construction:'direct',total:Number(fields.directTotal.value),coreColors:directFields.map(f=>f.value)}:({tubes:parseTubes(fields.tubes.value),...Object.fromEntries(['tube','core'].map(kind=>[kind+'Markers',markerFields[kind].map(m=>({default:m.default.value,black:m.black.value}))]))});
   const invalidateReview=()=>{reviewed='';if(preview)preview.replaceChildren();if(confirmation){confirmation.checked=false;confirmation.disabled=true;}saveState();};
   if(!item&&!network){
    const preset=E('select',{id:'fpPreset'},E('option',{value:'',text:L('Choose an explicit profile','انتخاب پروفایل صریح')}),
     ...[[[2],'2F · 1×2'],[[4],'4F · 1×4'],[[6],'6F · 1×6'],[[8],'8F · 1×8'],[[12],'12F · 1×12'],[[12,12],'24F · 2×12'],[Array(3).fill(12),'36F · 3×12'],[Array(4).fill(12),'48F · 4×12'],[Array(6).fill(12),'72F · 6×12'],[Array(8).fill(12),'96F · 8×12'],[Array(4).fill(24),'96F · 4×24'],[Array(12).fill(12),'144F · 12×12'],[Array(6).fill(24),'144F · 6×24'],[Array(12).fill(24),'288F · 12×24']].map(([t,label])=>E('option',{value:t.join(','),text:label})));
-   form.append(E('label',{class:'field'},E('span',{text:L('Profile shortcut','الگوی پروفایل')}),preset),field('tubes',L('Cores per tube, in order (comma-separated)','تعداد کور هر تیوب به‌ترتیب، جداشده با کاما')));
+   fields.construction=E('select',{id:'fpField-construction'},E('option',{value:'tubed',text:L('With tubes','دارای تیوب')}),E('option',{value:'direct',text:L('Direct cores (no tube)','کور مستقیم (بدون تیوب)')}));
+   form.append(E('label',{class:'field'},E('span',{text:L('Physical construction','ساختار فیزیکی کابل')}),fields.construction));
+   const tubedBox=E('div',{},E('label',{class:'field'},E('span',{text:L('Profile shortcut','الگوی پروفایل')}),preset),field('tubes',L('Cores per tube, in order (comma-separated)','تعداد کور هر تیوب به‌ترتیب، جداشده با کاما')));
+   fields.directTotal=E('select',{id:'fpField-directTotal'},...[2,4,8].map(n=>E('option',{value:String(n),text:String(n)})));fields.directTotal.value='4';
+   const directBox=E('div',{},E('label',{class:'field'},E('span',{text:L('Numbered cores','تعداد کور شماره‌دار')}),fields.directTotal),E('p',{text:L('Select the actual manufacturer color for each numbered core.','رنگ واقعی هر کور را طبق مشخصات سازنده انتخاب کنید.')})),directColorsBox=E('div',{class:'fp-cores'});directBox.append(directColorsBox);
+   directBox.hidden=true;form.append(tubedBox,directBox);
+   const drawDirect=()=>{invalidateReview();const old=directFields;directFields=[];directColorsBox.replaceChildren();for(let i=0;i<Number(fields.directTotal.value);i++){const select=E('select',{'data-direct-color':i+1},...colors.map(c=>E('option',{value:c,text:colorName(c)})));select.value=old[i]?.value||colors[i];select.addEventListener('change',invalidateReview);directFields.push(select);directColorsBox.append(E('label',{class:'field'},E('span',{text:L('Core ','کور ')+(i+1)}),select));}};
    fields.tubes.required=true;fields.tubes.maxLength=50000;
    markersBox=E('div',{class:'fp-markers'});form.append(markersBox);
    preview=E('section',{id:'fpProfilePreview',class:'fp-profile-preview','aria-label':L('Profile preview','پیش‌نمایش پروفایل')});
@@ -128,6 +145,10 @@ export function createUi({state,page,request}){
     invalidateReview();
     try{
      const profile=cableProfile(profileInput()),layout=buildLayout({cableId:'preview',...profile});
+     if(profile.construction==='direct'){
+      preview.append(E('strong',{id:'fpPreviewSummary',text:summary(profile)}),E('div',{class:'fp-cores'},...layout[0].cores.map(c=>E('span',{class:'fp-core','data-preview-direct-core':c.number},swatch(c.color),c.number+' · '+marked(c)))));
+      reviewed=JSON.stringify(profile);confirmation.disabled=false;error.textContent='';return;
+     }
      const number=E('input',{id:'fpPreviewCoreNumber',type:'number',min:1,max:profile.total,value:1});
      const coreInfo=E('p',{id:'fpPreviewCoreInfo','aria-live':'polite'});
      const showCore=()=>{
@@ -161,6 +182,8 @@ export function createUi({state,page,request}){
      error.textContent='';
     }catch(e){error.textContent=e.message;}
    };
+   fields.construction.addEventListener('change',()=>{const direct=fields.construction.value==='direct';tubedBox.hidden=direct;directBox.hidden=!direct;fields.tubes.disabled=direct;markersBox.hidden=direct;if(direct){markerFields={tube:[],core:[]};markersBox.replaceChildren();drawDirect();}else markers();});
+   fields.directTotal.addEventListener('change',drawDirect);
    fields.tubes.addEventListener('input',()=>{preset.value='';invalidateReview();});fields.tubes.addEventListener('change',markers);preset.addEventListener('change',()=>{fields.tubes.value=preset.value;markers();});
   }else if(!network)form.append(E('p',{class:'fp-muted',text:L('Company and tube/core profile cannot be changed.','شرکت و پروفایل تیوب/کور قابل تغییر نیستند.')}));
   form.append(field('notes',L('Notes','یادداشت'),'textarea',item?.notes||''));fields.notes.maxLength=4000;

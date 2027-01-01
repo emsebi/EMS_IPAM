@@ -8,7 +8,22 @@ export function colorAt(index, markers = []) {
   return {color, marker: group ? markers[group-1][color === "black" ? "black" : "default"] : null};
 }
 
-export function buildLayout({cableId, total, tubes, tubeMarkers = [], coreMarkers = []}) {
+// Direct/buffered fibers are numbered and colored individually; the single
+// returned collection is a rendering group, NOT a physical tube.
+export function directColors(total, coreColors) {
+  if (!Number.isSafeInteger(total) || total < 1 || total > 12 ||
+      !Array.isArray(coreColors) || coreColors.length !== total ||
+      coreColors.some(c=>!colors.includes(c)) || new Set(coreColors).size !== total)
+    throw new Error("invalid explicit direct-core colors");
+  return [...coreColors];
+}
+export function buildLayout({cableId, total, tubes, tubeMarkers = [], coreMarkers = [], construction, coreColors}) {
+  if (construction === 'direct') {
+    if (typeof cableId !== 'string' || !cableId.trim() || !Array.isArray(tubes) || tubes.length || !Array.isArray(tubeMarkers) || tubeMarkers.length || !Array.isArray(coreMarkers) || coreMarkers.length)
+      throw new Error("direct cable cannot contain tubes or repeated-group markers");
+    return [{number:null,color:null,marker:null,cores:directColors(total,coreColors).map((color,i)=>({id:JSON.stringify([cableId,i+1]),number:i+1,local:i+1,color,marker:null}))}];
+  }
+  if (construction !== undefined && construction !== 'tubed' || coreColors !== undefined) throw new Error("invalid cable construction");
   if (typeof cableId !== "string" || !cableId.trim() || !Number.isSafeInteger(total) || total < 1 || total > 10000 || !Array.isArray(tubes) || !tubes.length || tubes.some(n => !Number.isSafeInteger(n) || n < 1) || tubes.reduce((a,b)=>a+b,0)!==total) throw new Error("invalid explicit cable layout");
   let global = 0;
   return tubes.map((count, i)=>({

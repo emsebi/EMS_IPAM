@@ -16,7 +16,7 @@ export function connectionCatalog(data) {
  for (const end of data.ends) {
   for (const tube of buildLayout({cableId:end.cableId,...end.profile})) for (const core of tube.cores) {
    const endpoint = {cableId:end.cableId,endSide:end.endSide,core:core.number};
-   const label = `${end.name} [${end.code}] · f${end.profile.total}-t${tube.number}:${marked(tube.color,tube.marker)}-c${core.local}:${marked(core.color,core.marker)}-${core.number} · ${end.endSide}`;
+   const label = `${end.name} [${end.code}] · f${end.profile.total}${tube.number===null?'':`-t${tube.number}:${marked(tube.color,tube.marker)}`}-c${core.local}:${marked(core.color,core.marker)}-${core.number} · ${end.endSide}`;
    entries.push({endpoint,label,short:`${end.code}/${end.endSide}/${core.number}`,spec:{cableId:end.cableId,endSide:end.endSide,routeId:end.routeId,routeRevision:end.routeRevision,stepId:end.stepId,first:core.number,last:core.number}});
   }
  }
