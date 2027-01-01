@@ -34,11 +34,18 @@ export function reviewSavedReplacements(links, mappings) {
   if(mapping.replace===undefined)continue;
   try{
    const r=mapping.replace;
-   if(!valid(r,['id','expected','peer'])||(r.peer!==undefined&&!valid(r.peer,['id','expected'])))throw new Error('saved-invalid');
+   if(!valid(r,['id','expected','peer','changeKind'])||(r.peer!==undefined&&!valid(r.peer,['id','expected'])))throw new Error('saved-invalid');
    const link=links.find(l=>l.id===r.id);
    if(!link||connectionVersion(link)!==r.expected)throw new Error('saved-changed');
    const kind=mapping.patchCord!==undefined?'patch-cord':mapping.b?.panelId?'termination':'splice';
-   if(!['splice','termination','patch-cord'].includes(link.kind)||link.kind!==kind)throw new Error('saved-kind');
+   if(!['splice','termination','patch-cord'].includes(link.kind))throw new Error('saved-kind');
+   // A type conversion is never inferred from a changed destination or TSV.
+   // It must be separately requested, and cannot convert physical patch cords.
+   const converting=link.kind!==kind,explicit=r.changeKind===true;
+   if(converting!==explicit||(r.changeKind!==undefined&&!explicit)||
+      (converting&&(!['splice','termination'].includes(link.kind)||!['splice','termination'].includes(kind)||link.stale||
+       (kind==='termination'&&!['front','rear'].includes(mapping.b?.panelFace))||
+       (link.kind==='termination'&&!['front','rear'].includes(link.panelFace)))))throw new Error('saved-kind');
    if(!mapping.a||!mapping.b||mapping.a.first!==mapping.a.last||mapping.b.first!==mapping.b.last)throw new Error('saved-range');
    const pair=savedEditLinks(links,link);
    if(!pair.length)throw new Error('saved-duplex');

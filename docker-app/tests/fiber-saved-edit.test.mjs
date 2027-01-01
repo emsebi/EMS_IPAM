@@ -92,6 +92,25 @@ test('Saved connection edits commit atomically with new pairs and preserve old r
    const links=(await read()).links;assert.equal(links.filter(l=>[66,67].includes(l.a.core)).length,1);assert.equal(links.filter(l=>l.a.core===61).length,1);
    assert.equal((await call('GET',base+'/cassettes')).positions[0].linkId,(await find(61)).id);
   });
+  await t.test('Explicit conversion splice → termination → splice is atomic, releases only the old slot/socket, and does not infer a new cassette',async()=>{
+   const old=await find(61),oldPeer=old.b.core,oldSlot=(await call('GET',base+'/cassettes')).positions.find(p=>p.linkId===old.id);
+   assert.ok(oldSlot);const before=await snapshot(),convert=m=>({...edit(old,m),replace:{id:old.id,expected:connectionVersion(old),changeKind:true}});
+   await assert.rejects(batch([convert(termination(61,1))]),{status:409});
+   await assert.rejects(batch([convert(termination(61,24,'unknown'))]),{status:400});assert.deepEqual(await snapshot(),before);
+   failInsert=true;await assert.rejects(batch([convert(termination(61,24))]),{status:409});
+   assert.deepEqual(await snapshot(),before);
+   const result=await batch([convert(termination(61,24))]);assert.equal(result.atomic,true);assert.equal(result.count,1);
+   const term=await find(61);assert.equal(term.kind,'termination');assert.equal(term.b.port,24);assert.equal(term.panelFace,'rear');
+   const after=await snapshot();assert.ok(!after.links.some(l=>l.id===old.id));assert.ok(!after.locations.positions.some(p=>p.linkId===old.id||p.linkId===term.id));assert.deepEqual(after.locations.cassettes,before.locations.cassettes);
+   assert.deepEqual(after.links.filter(l=>l.id!==term.id),before.links.filter(l=>l.id!==old.id));
+   await assert.rejects(batch([convert(termination(61,23))]),{status:409});
+   const reverse={...edit(term,pair(61,oldPeer)),replace:{id:term.id,expected:connectionVersion(term),changeKind:true}};
+   await batch([reverse]);const splice=await find(61);assert.equal(splice.kind,'splice');assert.equal(splice.b.core,oldPeer);
+   assert.ok(!(await call('GET',base+'/cassettes')).positions.some(p=>p.linkId===splice.id));
+   const trace=await call('GET',base+'/trace?'+new URLSearchParams({cableId:b.cableId,endSide:b.endSide,core:oldPeer}));
+   assert.equal(trace.directions.flatMap(d=>d.hops).filter(h=>h.kind==='cable').length,2);
+   assert.ok(audits.some(x=>x[1]==='fiber-planner.optical.batch.edit'&&x[4].changes.some(c=>c.kindChanged&&c.before.id===old.id)));
+  });
   for(const r of routes)assert.deepEqual((await call('GET','/routes/'+r.id)).item,r);for(const c of cables)assert.deepEqual((await call('GET','/cables/'+c.id)).item,c);
  }finally{await raw.end();}
 });

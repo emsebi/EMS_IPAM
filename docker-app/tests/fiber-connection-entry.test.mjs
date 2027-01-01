@@ -157,3 +157,17 @@ test('Prepared saved TSV permits an atomic swap but never adopts unknown IDs, mi
  assert.equal(savedBulkEligible(catalog,{...data.links[0],kind:'patch-cord'}),false);
  assert.equal(savedBulkEligible(catalog,{...saved('unknown',a(4),{panelId:'p1',port:1},'termination'),panelFace:'unknown'}),false);
 });
+
+test('Explicit type conversion retains the reviewed saved identity and cannot be inferred or reused',()=>{
+ const data=snapshot(),catalog=connectionCatalog(data);
+ const l=saved('splice-convert',{cableId:'id-a',endSide:'end',core:1},{cableId:'id-b',endSide:'start',core:1},'splice');
+ data.links=[l];
+ const target=pair(catalog,'ANBAR/end/1','PP-24/rear/2'),ref=replacementReference(data.links,l);
+ assert.throws(()=>queueConnectionDrafts(data,[],[{...target,replace:ref}]),/saved-kind/);
+ const reviewed={...target,replace:{...ref,changeKind:true}},draft=queueConnectionDrafts(data,[],[reviewed])[0];
+ assert.deepEqual(draft.before,l);assert.deepEqual(draft.payload.replace,reviewed.replace);
+ assert.equal(draft.b.panelFace,'rear');assert.equal(draft.b.port,2);
+ for(const bad of [{...reviewed,b:{...target.b,panelFace:'unknown'}},{...reviewed,replace:{...ref,changeKind:'true'}},{...pair(catalog,'ANBAR/end/1','EDARI/start/2'),replace:reviewed.replace}])
+  assert.throws(()=>queueConnectionDrafts(data,[],[bad]),/saved-kind/);
+ l.stale=true;assert.throws(()=>queueConnectionDrafts(data,[],[reviewed]),/saved-kind/);
+});

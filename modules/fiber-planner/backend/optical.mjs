@@ -192,12 +192,14 @@ export function createOpticalHandler({pool,json,readBody,audit,broadcast},{scope
       if(replace){
        const oldId=replacementIds(replace)[i];
        if(!patchCord){
-       // Keep the latest physical placement; editing endpoints never edits a
-       // cassette. A fresh link ID also makes stale delete/face requests safe.
-       await db.query('UPDATE fiber_planner_splice_positions SET link_id=$1 WHERE link_id=$2 AND company_id=$3',[id,oldId,cid]);
+       // Preserve placement only for a splice-to-splice edit. An explicitly
+       // reviewed conversion releases the old splice slot by cascading its
+       // deleted link; a new splice starts without an assigned cassette slot.
+       if(kind==='splice'&&replacements.get(oldId).kind==='splice')
+        await db.query('UPDATE fiber_planner_splice_positions SET link_id=$1 WHERE link_id=$2 AND company_id=$3',[id,oldId,cid]);
        await db.query('DELETE FROM fiber_planner_optical_links WHERE id=$1 AND company_id=$2 AND point_id=$3',[oldId,cid,pointId]);
        }
-       changes.push({before:replacements.get(oldId),after:{id,a:a[i],b:b[i],kind,...(patchCord?{patchCord, laneA:lanes[i].laneA,laneB:lanes[i].laneB}: {})}});
+       changes.push({before:replacements.get(oldId),kindChanged:replacements.get(oldId).kind!==kind,after:{id,a:a[i],b:b[i],kind,...(patchCord?{patchCord, laneA:lanes[i].laneA,laneB:lanes[i].laneB}: {})}});
       }
      }
     }
