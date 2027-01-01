@@ -1,7 +1,7 @@
 import {buildLayout} from './engine.mjs';
 import {endpointKeys} from './panel-sockets.mjs';
 import {previewOpticalConnection} from './optical-review.mjs';
-import {reviewSavedReplacements,replacementIds} from './connection-replacement.mjs';
+import {reviewSavedReplacements,replacementIds,replacementReference} from './connection-replacement.mjs';
 import {reviewPatchMapping} from './patch-cord.mjs';
 
 const endpointKey = e => endpointKeys(e)[0];
@@ -56,6 +56,47 @@ export function parseConnectionRows(catalog, text) {
   }catch(e){e.line=index+1;throw e;}
  }
  if(!payloads.length)throw new Error('two-columns');
+ return payloads;
+}
+
+// A bulk edit is prepared from explicit saved rows. The first TSV column
+// holds the immutable link ID; the captured version is NOT rebuilt on refresh.
+// This deliberately excludes patch cords (their distinct physical metadata
+// requires the cord editor) and unknown/missing endpoints.
+export function savedBulkEligible(catalog,link) {
+ if(!catalog||!link||link.stale||!['splice','termination'].includes(link.kind))return false;
+ return [link.a,link.b].every(e=>{const face=e.panelFace??link.panelFace;return (!e.panelId||['front','rear'].includes(face))&&catalog.byKey.has(endpointKey({...e,panelFace:face}));});
+}
+export function prepareSavedConnectionRows(catalog,links,ids) {
+ const references=new Map(),lines=[];
+ if(!Array.isArray(ids)||!ids.length||ids.length>288)throw new Error('saved-selection');
+ for(const id of ids){
+  const link=links.find(l=>l.id===id);
+  if(!savedBulkEligible(catalog,link)||references.has(id))throw new Error('saved-selection');
+  const cell=e=>{
+   const entry=catalog.byKey.get(endpointKey({...e,panelFace:e.panelFace??link.panelFace}));
+   return catalog.aliases.get(entry.short)?.length===1&&!/[\t\r\n]/.test(entry.short)?entry.short:entry.id;
+  };
+  references.set(id,replacementReference(links,link));
+  lines.push([id,cell(link.a),cell(link.b)].join('\t'));
+ }
+ return {references,text:lines.join('\n')};
+}
+export function parseSavedConnectionRows(catalog,references,text) {
+ const payloads=[],seen=new Set();
+ if(!references?.size)throw new Error('saved-selection');
+ for(const [index,line] of String(text).split(/\r?\n/).entries()){
+  if(!line.trim())continue;
+  try{
+   const cells=line.split('\t');if(cells.length!==3||cells.some(c=>!c.trim()))throw new Error('three-columns');
+   const id=cells[0].trim(),ref=references.get(id);
+   if(!ref)throw new Error('saved-selection');
+   if(seen.has(id))throw new Error('saved-duplicate');
+   seen.add(id);
+   payloads.push({replace:structuredClone(ref),a:resolveConnectionEnd(catalog,cells[1],true),b:resolveConnectionEnd(catalog,cells[2])});
+  }catch(e){e.line=index+1;throw e;}
+ }
+ if(seen.size!==references.size)throw new Error('saved-selection');
  return payloads;
 }
 

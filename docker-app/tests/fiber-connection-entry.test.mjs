@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {connectionCatalog,resolveConnectionEnd,parseConnectionRows,queueConnectionDrafts,draftCount} from '../../modules/fiber-planner/public/connection-entry.mjs';
+import {connectionCatalog,resolveConnectionEnd,parseConnectionRows,queueConnectionDrafts,draftCount,savedBulkEligible,prepareSavedConnectionRows,parseSavedConnectionRows} from '../../modules/fiber-planner/public/connection-entry.mjs';
 import {connectionVersion,reviewSavedReplacements,replacementReference} from '../../modules/fiber-planner/public/connection-replacement.mjs';
 
 const end=(id,code,side)=>({cableId:id,code,name:'Duplicate name',endSide:side,routeId:'route-'+id,routeRevision:3,stepId:'step-'+id,profile:{total:144,tubes:Array(12).fill(12)}});
@@ -134,4 +134,26 @@ test('Saved duplex replacement requires both exact lanes, preserves original and
  data.links[1].patchCord.lengthM=3;assert.throws(()=>queueConnectionDrafts(data,[],[payload]),/saved-changed/);data.links=structuredClone(before.links);
  data.links.push({a:{panelId:'p2',panelFace:'rear',port:4},b:{cableId:'id-b',endSide:'start',core:4}});assert.throws(()=>queueConnectionDrafts(data,[],[payload]),/occupied/);
  data.links=before.links.slice(0,1);data.links[0].patchCord.duplex.connectedLanes=1;assert.throws(()=>replacementReference(data.links,data.links[0]),/saved-duplex/);
+});
+
+test('Prepared saved TSV permits an atomic swap but never adopts unknown IDs, missing rows, stale versions or mixed kind',()=>{
+ const data=snapshot(),catalog=connectionCatalog(data);
+ const a=n=>({cableId:'id-a',endSide:'end',core:n}),b=n=>({cableId:'id-b',endSide:'start',core:n});
+ data.links=[saved('one',a(1),b(1)),saved('two',a(2),b(2)),saved('three',a(3),b(3))];
+ const initial=structuredClone(data);
+ const ready=prepareSavedConnectionRows(catalog,data.links,['one','two']);
+ assert.equal(ready.text,'one\tANBAR/end/1\tEDARI/start/1\ntwo\tANBAR/end/2\tEDARI/start/2');
+ const swap='one\tANBAR/end/1\tEDARI/start/2\ntwo\tANBAR/end/2\tEDARI/start/1';
+ const rows=parseSavedConnectionRows(catalog,ready.references,swap);
+ const staged=queueConnectionDrafts(data,[],rows);
+ assert.deepEqual(staged.map(d=>[d.a.core,d.b.core]),[[1,2],[2,1]]);
+ assert.deepEqual(data,initial);
+ for(const invalid of [swap.replace('two','three'),swap.replace('two','one'),swap.split('\n')[0],swap+'\textra'])assert.throws(()=>parseSavedConnectionRows(catalog,ready.references,invalid),/saved-selection|saved-duplicate|three-columns/);
+ assert.throws(()=>queueConnectionDrafts(data,[],parseSavedConnectionRows(catalog,ready.references,swap.replace('EDARI/start/2','EDARI/start/3'))),/occupied/);
+ assert.throws(()=>queueConnectionDrafts(data,[],parseSavedConnectionRows(catalog,ready.references,swap.replace('EDARI/start/2','PP-24/rear/1'))),/saved-kind/);
+ data.links[1].groupId='updated';assert.throws(()=>queueConnectionDrafts(data,[],parseSavedConnectionRows(catalog,ready.references,swap)),/saved-changed/);
+ assert.equal(ready.references.get('two').expected,connectionVersion(initial.links[1]));
+ assert.equal(savedBulkEligible(catalog,{...data.links[0],stale:true}),false);
+ assert.equal(savedBulkEligible(catalog,{...data.links[0],kind:'patch-cord'}),false);
+ assert.equal(savedBulkEligible(catalog,{...saved('unknown',a(4),{panelId:'p1',port:1},'termination'),panelFace:'unknown'}),false);
 });
