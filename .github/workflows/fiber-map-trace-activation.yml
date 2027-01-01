@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/fiber-map-trace-activation.yml'
       - 'scripts/fiber-map-trace-activation.py'
+      - 'scripts/fiber-browser-package-transfer.py'
       - 'scripts/fiber-installed-activation.py'
       - 'scripts/tests/test_fiber_map_trace_activation.py'
       - 'docker-app/tests/fiber-installed-map-trace-browser.mjs'
@@ -73,6 +74,14 @@ jobs:
           name: map-trace-owned-fixture-result
           path: ${{ runner.temp }}/visual-fixture
           retention-days: 14
+      - name: Fetch signed-index browser packages on disposable hosted runner
+        run: python3 scripts/fiber-browser-package-transfer.py "$RUNNER_TEMP/browser-debs" --fetch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-browser-debs
+          path: ${{ runner.temp }}/browser-debs/archives/*.deb
+          if-no-files-found: error
+          retention-days: 1
   protected-vm:
     needs: reviewed-ci-and-fixture
     runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
@@ -98,11 +107,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-browser-debs
+          path: ${{ env.FIBER_CHECKOUT }}/.browser-debs
       - name: Prepare disposable browser tooling before protected activation
         run: |
           cd "$FIBER_CHECKOUT/docker-app"
           npm ci --ignore-scripts
-          python3 "$FIBER_CHECKOUT/scripts/fiber-browser-deps.py" "$FIBER_CHECKOUT/.browser-libs"
+          python3 "$FIBER_CHECKOUT/scripts/fiber-browser-package-transfer.py" "$FIBER_CHECKOUT/.browser-libs" "$FIBER_CHECKOUT/.browser-debs"
           export LD_LIBRARY_PATH="$FIBER_CHECKOUT/.browser-libs/usr/lib/x86_64-linux-gnu:$FIBER_CHECKOUT/.browser-libs/lib/x86_64-linux-gnu"
           export FONTCONFIG_FILE="$FIBER_CHECKOUT/.browser-libs/fonts.conf"
           npx --no-install playwright install chromium --only-shell
