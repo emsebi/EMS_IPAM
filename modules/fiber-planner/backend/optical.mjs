@@ -7,6 +7,7 @@ import {previewPatchCord,reviewPatchMapping} from '../public/patch-cord.mjs';
 import {reviewSavedReplacements,replacementIds} from '../public/connection-replacement.mjs';
 import {traceMeasurements} from './distances.mjs';
 import {opticalWalker,panelHop} from './optical-trace.mjs';
+import {allowedHandoffCompanies,companyHandoffs,localHandoffs,handoffGraph,handoffOperation} from './handoffs.mjs';
 
 // A route is eligible only when it is the one complete physical route for that cable.
 // Partial assignments or multiple routes require a future explicit span model.
@@ -30,7 +31,7 @@ const linkSql=`SELECT l.id::text,l.group_id::text AS "groupId",l.point_id::text 
 function endpointKey(e){return JSON.stringify([e.cableId,e.endSide]);}
 function sameEnd(a,b){return !!b&&a.routeId===b.routeId&&a.routeRevision===b.routeRevision&&a.stepId===b.stepId;}
 function pack(rows){const links=new Map();for(const r of rows){let l=links.get(r.id);if(!l){l={id:r.id,groupId:r.groupId,pointId:r.pointId,kind:r.kind,panelFace:r.panelFace,faceRevision:r.faceRevision};links.set(r.id,l);}l[r.side]={cableId:r.cableId,routeId:r.routeId,routeRevision:r.routeRevision,stepId:r.stepId,endSide:r.endSide,core:r.core,panelId:r.panelId,port:r.port};}return [...links.values()];}
-export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
+export function createOpticalHandler({pool,json,readBody,audit,broadcast},{scope,fail}){
  const int=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
  const text=(v,max)=>typeof v==='string'&&v.trim()&&v.trim().length<=max?v.trim():null;
  const checked=(b,allowed)=>{if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).some(k=>!allowed.includes(k)))throw fail('Invalid optical fields');};
@@ -62,7 +63,7 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
   const n=Math.abs(e.last-e.first)+1,dir=e.last>=e.first?1:-1;return Array.from({length:n},(_,i)=>({...result,[result.cableId?'core':'port']:e.first+i*dir}));
  }
  return async(req,res,url,user,args)=>{
-  const match=url.pathname.match(/^\/api\/fiber-planner\/optical\/([^/]+)(?:\/(panels|links|batches|connections|patch-cords|adapters|cassettes|cassette-positions|trace)(?:\/([^/]+))?)?$/);
+  const match=url.pathname.match(/^\/api\/fiber-planner\/optical\/([^/]+)(?:\/(panels|links|batches|connections|patch-cords|adapters|cassettes|cassette-positions|handoffs|trace)(?:\/([^/]+))?)?$/);
   if(!match||!uuid(match[1]))throw fail('Point not found',404);
   const [,pointId,action,groupId]=match,method=req.method,body=['POST','PUT'].includes(method)?await readBody(req):null;
   const result=await txn(async db=>{
@@ -70,10 +71,11 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
    const cid=p.companyId;
    // Serialize all optical writes in a company, then validate the exact route revision.
    if(method!=='GET')await db.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[cid]);
+   if(action==='handoffs')return handoffOperation(db,{method,body,url,id:groupId,pointId,cid,args,scope,fail,editable:user.role==='admin'});
    if(['cassettes','cassette-positions'].includes(action))return cassetteOperation(db,{method,action,id:groupId,body,url,companyId:cid,pointId,fail});
    const allRows=await readEnds(db,cid),all=new Map(allRows.map(e=>[endpointKey(e),e])),here=allRows.filter(e=>e.pointId===pointId);
    const panels=(await db.query(panelSql+(action==='trace'?'':' AND point_id=$2')+' ORDER BY code,id',action==='trace'?[cid]:[cid,pointId])).rows;
-   if(method==='GET'&&!action)return {companyId:cid,payload:{ends:here,panels,canEdit:user.role==='admin',links:(await readLinks(db,cid,pointId)).map(l=>({...l,stale:!current(l.a,all)||!current(l.b,all)}))}};
+   if(method==='GET'&&!action){const rows=await companyHandoffs(db,cid);if(rows.length>2000)throw fail('Too many handoff records',409);return {companyId:cid,payload:{companyId:cid,ends:here,panels,canEdit:user.role==='admin',handoffs:localHandoffs(rows,cid,pointId,await allowedHandoffCompanies(db,scope,args),user.role==='admin'),links:(await readLinks(db,cid,pointId)).map(l=>({...l,stale:!current(l.a,all)||!current(l.b,all)}))}};}
    if(method==='GET'&&action==='adapters'&&!groupId)return {companyId:cid,payload:{adapters:await readAdapters(db,cid,pointId)}};
    if(method==='PUT'&&action==='adapters'&&uuid(groupId)){
     checked(body,['port','connected','revision','panelRevision']);
@@ -107,6 +109,7 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
     }
     // Never delete attached ends, even when their route evidence is stale.
     // The FK also rejects a concurrent attachment committed after our snapshot.
+    if((await db.query('SELECT 1 FROM fiber_planner_handoff_socket_claims WHERE panel_id=$1 AND handoff_id IS NOT NULL LIMIT 1',[panel.id])).rows.length)throw fail('Panel has a recorded handoff. Unlink it before deleting the panel.',409);
     if((await db.query('SELECT 1 FROM fiber_planner_optical_ends WHERE panel_id=$1 LIMIT 1',[panel.id])).rows.length)throw fail('Panel has recorded connections. Review and disconnect them before deleting the panel.',409);
     if((await db.query('SELECT 1 FROM fiber_planner_adapter_continuity WHERE panel_id=$1 AND connected LIMIT 1',[panel.id])).rows.length)throw fail('Panel has recorded internal continuity. Review and disconnect it before deleting the panel.',409);
     // Only reviewed disconnected rows may be removed; the restrictive FK also
@@ -235,14 +238,22 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
     const start=panelStart?null:here.find(e=>e.cableId===q.get('cableId')&&e.endSide===q.get('endSide'));
     const n=Number(q.get(panelStart?'port':'core'));
     if(!int(n,1,panelStart?panel.adapters*(panel.duplex?2:1):start?.profile.total))throw fail('Choose a valid cable core or panel port');
-    const links=await readLinks(db,cid);
-    const placements=(await db.query(`SELECT s.link_id::text AS "linkId",s.position,c.id::text,c.code,c.name FROM fiber_planner_splice_positions s JOIN fiber_planner_cassettes c ON c.id=s.cassette_id AND c.company_id=s.company_id AND c.point_id=s.point_id WHERE s.company_id=$1`,[cid])).rows;
-    const byLink=new Map(placements.map(p=>[p.linkId,p]));for(const l of links){const p=byLink.get(l.id);if(p)l.cassette={id:p.id,code:p.code,name:p.name,position:p.position};}
-
-    const walk=opticalWalker({ends:all,panels,links,adapters:await readAdapters(db,cid),current:e=>current(e,all),cableHop:async(end,core)=>{
+    const graph=await handoffGraph(db,cid,await allowedHandoffCompanies(db,scope,args),fail);
+    const links=[],adapters=[],tracePanels=[...panels],endCompanies=new Map(allRows.map(e=>[e.cableId,cid]));
+    for(const company of graph.companies){
+     if(company!==cid){
+      for(const e of await readEnds(db,company)){all.set(endpointKey(e),e);endCompanies.set(e.cableId,company);}
+      tracePanels.push(...(await db.query(panelSql+' ORDER BY code,id',[company])).rows);
+     }
+     const companyLinks=await readLinks(db,company);
+     const placements=(await db.query(`SELECT s.link_id::text AS "linkId",s.position,c.id::text,c.code,c.name FROM fiber_planner_splice_positions s JOIN fiber_planner_cassettes c ON c.id=s.cassette_id AND c.company_id=s.company_id AND c.point_id=s.point_id WHERE s.company_id=$1`,[company])).rows;
+     const byLink=new Map(placements.map(p=>[p.linkId,p]));for(const l of companyLinks){const p=byLink.get(l.id);if(p)l.cassette={id:p.id,code:p.code,name:p.name,position:p.position};}
+     links.push(...companyLinks);adapters.push(...await readAdapters(db,company));
+    }
+    const walk=opticalWalker({ends:all,panels:tracePanels,links,adapters,current:e=>current(e,all),handoffAt:graph.find,cableHop:async(end,core)=>{
      const t=buildLayout({cableId:end.cableId,...end.profile}).find(t=>t.cores.some(c=>c.number===core)),c=t?.cores.find(c=>c.number===core);
      const steps=(await db.query('SELECT s.id::text AS "stepId",s.point_id::text AS "pointId",p.code,p.name FROM fiber_planner_route_steps s JOIN fiber_planner_points p ON p.id=s.point_id WHERE s.route_id=$1 ORDER BY s.position',[end.routeId])).rows;if(end.endSide==='end')steps.reverse();
-     return {kind:'cable',cableId:end.cableId,code:end.code,name:end.name,routeId:end.routeId,routeRevision:end.routeRevision,core,tube:t?.number,tubeColor:t?.color,coreColor:c?.color,steps,measurements:await traceMeasurements(db,cid,end,steps)};
+     return {kind:'cable',cableId:end.cableId,code:end.code,name:end.name,routeId:end.routeId,routeRevision:end.routeRevision,core,tube:t?.number,tubeColor:t?.color,coreColor:c?.color,steps,measurements:await traceMeasurements(db,endCompanies.get(end.cableId),end,steps)};
     }});
     // Only maps belonging to this authorized optical company can be offered.
     // Shared placement is navigation, never an optical connection.
@@ -256,7 +267,7 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
      const geoPositions=(await db.query(`SELECT p.id::text AS id,p.code,p.name,g.latitude,g.longitude
       FROM fiber_planner_geo_points g JOIN fiber_planner_points p ON p.id=g.point_id AND p.company_id=g.company_id
       WHERE g.company_id=$1 AND g.point_id=ANY($2::uuid[]) ORDER BY p.id`,[cid,ids])).rows;
-     return {...payload,companyId:cid,mapChoices:maps.slice(0,250),mapsTruncated:maps.length>250,geoPositions};
+     return {...payload,companyId:cid,containsHandoff:payload.directions.some(d=>d.hops.some(h=>h.kind==='handoff')),mapChoices:maps.slice(0,250),mapsTruncated:maps.length>250,geoPositions};
     };
     if(panelStart){
      const matches=(e,l)=>e.panelId===panel.id&&e.port===n&&(!q.has('face')||socketFaces(e.panelFace??l.panelFace).includes(q.get('face')));
@@ -272,7 +283,9 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
    }
    throw fail('Optical operation not found',404);
   });
-  if(result.operation)await audit(user,'fiber-planner.optical.'+result.operation,'fiber_planner_point',pointId,{companyId:result.companyId,...(result.auditDetails||{})});
+  if(result.operation)await audit(user,'fiber-planner.optical.'+result.operation,'fiber_planner_point',pointId,{companyId:result.companyId,...(result.operation?.startsWith('handoff.')?{detail:result.auditDetails||{}}:result.auditDetails||{})});
+  if(result.operation?.startsWith('handoff.'))broadcast?.({type:'fiber-handoff'});
+  res.setHeader?.('Cache-Control','no-store');
   return json(res,result.status||200,result.payload);
  };
 }

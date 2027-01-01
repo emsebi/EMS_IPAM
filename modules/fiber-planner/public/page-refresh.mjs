@@ -33,9 +33,18 @@ export function createPageRefresh({state,page,request,E,btn,L,reopen}){
    discard(view,[401,403].includes(error.status)?changed:L('Access could not be verified. The previous view and unsaved form were closed. Reload to retry.','بررسی دسترسی ممکن نشد. نمای قبلی و فرم ذخیره‌نشده بسته شدند؛ برای تلاش دوباره بازخوانی کنید.'));
   }
  }
- const onChange=()=>{if(owned(pending)){pending.dirty=true;return;}void revalidate();};
+ const sensitive=view=>owned(view)&&!!view.root.querySelector('[data-handoff-sensitive]');
+ const accessMessage=()=>L('Access changed. The previous trace was closed. Reload to continue with current permissions.','دسترسی تغییر کرده است. ردیابی قبلی بسته شد؛ با مجوز فعلی بازخوانی کنید.');
+ const onChange=event=>{
+  let type;try{type=JSON.parse(event.data).type;}catch{}
+  // Cross-company results (including requests in flight) cannot survive a
+  // user/company permission event or a neutral handoff change notification.
+  if(sensitive(current)&&['user','company','fiber-handoff'].includes(type)){discard(current,accessMessage());return;}
+  if(owned(pending)){pending.dirty=true;return;}void revalidate();
+ };
+ const onStreamError=()=>{if(sensitive(current))discard(current,L('Access could not be verified. Reload to continue.','بررسی دسترسی ممکن نشد؛ برای ادامه بازخوانی کنید.'));};
  function stopListening(){
-  events?.removeEventListener('change',onChange);if(ownsEvents)events?.close();events=null;ownsEvents=false;
+  events?.removeEventListener('change',onChange);events?.removeEventListener('error',onStreamError);if(ownsEvents)events?.close();events=null;ownsEvents=false;
  }
  function listen(){
   if(events&&(events===state.events||(!state.events&&ownsEvents)))return;
@@ -45,7 +54,7 @@ export function createPageRefresh({state,page,request,E,btn,L,reopen}){
   events=state.events||new EventSource('/api/events');ownsEvents=events!==state.events;
   // This also handles module revocation: the shell can reject navigation before
   // calling this module's openPage after removing it from its module catalog.
-  events?.addEventListener('change',onChange);
+  events?.addEventListener('change',onChange);events?.addEventListener('error',onStreamError);
  }
  new MutationObserver(()=>{if(!owned(current)&&!owned(pending)&&!blocked?.isConnected)stopListening();}).observe(page,{childList:true});
  // A subsection takes ownership synchronously, before its first access read.
@@ -72,3 +81,4 @@ export function createPageRefresh({state,page,request,E,btn,L,reopen}){
  }
  return {begin,mount,open};
 }
+

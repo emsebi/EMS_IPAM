@@ -48,6 +48,7 @@ export function locateDistance(direction,{origin='link',distanceM,launchM=null})
   known+=length;return null;
  };
  for(const h of direction.hops){
+  if(h.kind==='handoff')return result('unknown-length',{kind:'handoff',code:h.code});
   if(h.kind==='patch-cord'){
    const found=part(h.lengthM,{kind:'patch-cord',code:h.code});if(found)return found;
   }else if(h.kind==='cable'){
@@ -63,3 +64,4 @@ export function locateDistance(direction,{origin='link',distanceM,launchM=null})
  }
  return result('beyond-trace',{reason:direction.reason});
 }
+

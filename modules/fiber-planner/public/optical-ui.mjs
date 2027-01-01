@@ -1,3 +1,4 @@
+import {handoffUi} from './handoff-ui.mjs';
 import {distanceLocator} from './distance-ui.mjs';
 import {openVisualConnections} from './visual-connections-ui.mjs';
 import {openTraceMaps} from './map-view.mjs';
@@ -23,6 +24,7 @@ export function opticalUi({E,btn,L,request,pointId,pointLabel,owns,canEdit}){
   try{const [data,continuity]=await Promise.all([request(base),request(base+'/adapters')]);if(!active()||n!==ticket)return;data.adapters=continuity.adapters;body.replaceChildren();msg('');
    const label=e=>e.code+' · '+e.name+' · '+L(e.endSide,e.endSide==='start'?'ابتدا':'انتها');
    const endLabel=e=>{if(e.panelId){const p=data.panels.find(p=>p.id===e.panelId);return (p?.code||'Panel')+' / '+e.port+(e.panelFace?' · '+faceName(e.panelFace):'');}const x=data.ends.find(x=>x.cableId===e.cableId&&x.endSide===e.endSide);return (x?label(x):e.cableId)+' / '+e.core;};
+   body.append(handoffUi({E,btn,L,request,pointId,data,owns:active,onChange:load,canEdit:canEdit&&data.canEdit}));
    body.append(E('p',{class:'fp-muted',text:L('Only cable ends on one complete route are connectable here. Mid-span cuts and partial routes are not supported yet.','در این نسخه فقط ابتدا یا انتهای کابل دارای یک مسیر کامل قابل اتصال است؛ برش میانی و قطعات مسیر هنوز پشتیبانی نمی‌شوند.')}));
    const faceName=v=>L({front:'Front',rear:'Rear',unknown:'Face unknown'}[v]||'Face unknown',{front:'جلو',rear:'پشت',unknown:'سمت نامشخص'}[v]||'سمت نامشخص');
    if(data.links.length){
@@ -65,13 +67,14 @@ export function opticalUi({E,btn,L,request,pointId,pointLabel,owns,canEdit}){
    const panelLabel=h=>h.code+' · '+L('Adapter ','آداپتور ')+h.adapter+' · '+L('Port ','پورت ')+h.port+' · '+positionName(h.position)+' · '+faceName(h.face);
    async function runTrace(params,title,selected){
     if(busy||!active())return;
-    clearTrace();selected?.setAttribute('aria-pressed','true');const t=ticket;msg(L('Tracing recorded connections…','در حال ردیابی اتصال‌های ثبت‌شده…'));
+    root.dataset.handoffSensitive='true';clearTrace();selected?.setAttribute('aria-pressed','true');const t=ticket;msg(L('Tracing recorded connections…','در حال ردیابی اتصال‌های ثبت‌شده…'));
     try{const r=await request(base+'/trace?'+new URLSearchParams(params));if(!active()||ticket!==t)return;msg('');
      traceOut.replaceChildren(E('h5',{text:title}),...r.directions.map((d,i)=>E('div',{},
       E('h5',{text:r.origin?(r.direction==='internal'?L('Through internal adapter','از طریق آداپتور داخلی'):L('Along external attachment','از طریق اتصال خارجی')):L('Direction ','جهت ')+(i+1)}),
-      ...d.hops.map(h=>E('p',{'data-trace-kind':h.kind,text:h.kind==='cable'?h.code+' · '+(h.tube==null?'':L('Tube ','تیوب ')+h.tube+' '+colorName(h.tubeColor)+' · ') +L('Core ','کور ')+h.core+' '+colorName(h.coreColor)+' · '+h.steps.map(s=>s.code).join(' → '):h.kind==='panel'?panelLabel(h):h.kind==='adapter'?L('Internal adapter ','آداپتور داخلی ')+h.code+' · '+L('Port ','پورت ')+h.port+' · '+faceName(h.fromFace)+' → '+faceName(h.toFace):h.kind==='patch-cord'?L('Patch cord ','پچ‌کورد ')+h.code+' · '+h.name+' · '+h.fiberType+' · '+h.fromConnector+' → '+h.toConnector+' · '+(h.lengthM===null?L('Length not recorded','طول ثبت نشده'):h.lengthM+' m'):L('Splice ','فیوژن ')+h.fromCore+' → '+h.toCore})),
-      E('p',{'data-trace-reason':d.reason,text:L('End: ','پایان: ')+L({'panel':'Panel; next continuity not recorded','adapter-disconnected':'Internal continuity recorded disconnected','face-unknown':'Attachment face unknown'}[d.reason]||d.reason,{'panel':'پچ پنل؛ پیوستگی بعدی ثبت نشده','adapter-disconnected':'پیوستگی داخلی قطع ثبت شده','face-unknown':'سمت اتصال نامشخص','unconnected':'بدون اتصال','route-changed':'مسیر تغییر کرده','route-unavailable':'مسیر نامشخص','panel-unavailable':'پچ پنل نامشخص','loop':'حلقه','limit':'محدودیت'}[d.reason]||d.reason)}))));
+      ...d.hops.map(h=>E('p',{'data-trace-kind':h.kind,text:h.kind==='cable'?h.code+' · '+(h.tube==null?'':L('Tube ','تیوب ')+h.tube+' '+colorName(h.tubeColor)+' · ') +L('Core ','کور ')+h.core+' '+colorName(h.coreColor)+' · '+h.steps.map(s=>s.code).join(' → '):h.kind==='panel'?panelLabel(h):h.kind==='adapter'?L('Internal adapter ','آداپتور داخلی ')+h.code+' · '+L('Port ','پورت ')+h.port+' · '+faceName(h.fromFace)+' → '+faceName(h.toFace):h.kind==='handoff'?L('Boundary ','مرز اتصال ')+h.code+' · '+(h.continued?L('Authorized continuation','ادامه مجاز'):L('Continuation in another company','ادامه در شرکت دیگر')):h.kind==='patch-cord'?L('Patch cord ','پچ‌کورد ')+h.code+' · '+h.name+' · '+h.fiberType+' · '+h.fromConnector+' → '+h.toConnector+' · '+(h.lengthM===null?L('Length not recorded','طول ثبت نشده'):h.lengthM+' m'):L('Splice ','فیوژن ')+h.fromCore+' → '+h.toCore})),
+      E('p',{'data-trace-reason':d.reason,text:L('End: ','پایان: ')+L({'panel':'Panel; next continuity not recorded','adapter-disconnected':'Internal continuity recorded disconnected','face-unknown':'Attachment face unknown','handoff-boundary':'Continuation in another company — access not granted'}[d.reason]||d.reason,{'panel':'پچ پنل؛ پیوستگی بعدی ثبت نشده','adapter-disconnected':'پیوستگی داخلی قطع ثبت شده','face-unknown':'سمت اتصال نامشخص','handoff-boundary':'ادامه در شرکت دیگر؛ مجوز ردیابی وجود ندارد','unconnected':'بدون اتصال','route-changed':'مسیر تغییر کرده','route-unavailable':'مسیر نامشخص','panel-unavailable':'پچ پنل نامشخص','loop':'حلقه','limit':'محدودیت'}[d.reason]||d.reason)}))));
      for(const [i,d] of r.directions.entries())if(d.hops.some(h=>['cable','patch-cord'].includes(h.kind)))traceOut.children[i+1].append(distanceLocator({E,btn,L,request,path:base+'/trace',params,index:i,owns:()=>active()&&ticket===t}));
+     if(r.containsHandoff)traceOut.append(E('p',{text:L('Map projection is limited to the origin company.','نمایش نقشه محدود به شرکت مبدأ است.')}));
      if(r.directions.some(d=>d.hops.some(h=>h.kind==='cable')))traceOut.append(btn(L('Show trace on maps','نمایش مسیر روی نقشه‌ها'),()=>openTraceMaps({E,btn,L,request,pointId,query:params,owns:()=>active()&&ticket===t,mount:root}),{'data-open-trace-maps':''}));
     }catch(e){if(active()&&ticket===t)msg(e.message);}
    }
@@ -79,7 +82,8 @@ export function opticalUi({E,btn,L,request,pointId,pointLabel,owns,canEdit}){
     body.append(E('h5',{text:L('Patch panels','پچ پنل‌ها')}),E('p',{class:'fp-muted',text:L('Choose front or rear, then a port to trace its recorded attachment. An unknown face reserves both sockets until reviewed. Internal pass-through requires an explicitly recorded connection for that numbered position; trace uses documentation, not live verification.','جلو یا پشت و سپس پورت را برای ردیابی اتصال همان سمت انتخاب کنید. سمت نامشخص تا زمان بررسی هر دو سوکت را رزرو می‌کند. عبور داخلی نیازمند ثبت صریح پیوستگی همان شماره پورت است؛ ردیابی بر اساس مستندات است، نه تأیید زنده.')}));
     for(const p of data.panels){
      const d=E('details',{'data-optical-panel':p.id},E('summary',{text:p.code+' · '+p.name+' · '+p.adapters+' '+L('adapters','آداپتور')}));
-     const connections=new Map();for(const l of data.links)for(const e of [l.a,l.b])if(e.panelId===p.id)for(const face of socketFaces(e.panelFace??l.panelFace))connections.set(e.port+':'+face,l);
+     const handoffLinks=(data.handoffs||[]).filter(h=>h.panelId===p.id).map(h=>({id:h.id,kind:'handoff',a:{panelId:h.panelId,port:h.port,panelFace:h.face},b:{},panelFace:h.face}));
+     const connections=new Map();for(const l of [...data.links,...handoffLinks])for(const e of [l.a,l.b])if(e.panelId===p.id)for(const face of socketFaces(e.panelFace??l.panelFace))connections.set(e.port+':'+face,l);
      if(canEdit&&data.canEdit){
       const editor=E('div'),occupied=connections.size>0||data.adapters.some(a=>a.panelId===p.id&&a.connected);
       const removePanel=btn(L('Delete empty panel','حذف پنل خالی'),async()=>{
@@ -120,7 +124,7 @@ export function opticalUi({E,btn,L,request,pointId,pointLabel,owns,canEdit}){
      const stateNames={free:L('Free','آزاد'),connected:L('Connected','متصل'),unknown:faceName('unknown'),stale:L('Route changed','مسیر تغییر کرده')};
      const legend=E('div',{class:'fp-socket-legend','data-panel-socket-legend':p.id,'aria-label':L('Socket status counts','تعداد سوکت‌ها به تفکیک وضعیت')}),summary=E('p',{'data-panel-socket-summary':p.id,'aria-live':'polite'}),adapters=E('div',{class:'fp-cores'});
      const renderSockets=()=>{
-      const face=viewFace.value,view=panelSocketView(p,data.links,face,filter.value);adapters.replaceChildren();
+      const face=viewFace.value,view=panelSocketView(p,[...data.links,...handoffLinks],face,filter.value);adapters.replaceChildren();
       legend.replaceChildren(...Object.entries(view.counts).map(([state,count])=>E('span',{'data-socket-state':state,'data-socket-count':state},E('i',{class:'fp-socket-dot','aria-hidden':'true'}),E('span',{text:stateNames[state]+': '+count}))));
       summary.textContent=faceName(face)+' · '+L('Showing ','نمایش ')+view.sockets.length+L(' of ',' از ')+view.total+L(' sockets',' سوکت');
       const groups=new Map();

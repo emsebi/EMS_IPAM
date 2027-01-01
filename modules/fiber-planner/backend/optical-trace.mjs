@@ -7,7 +7,7 @@ export const panelHop=(p,port,face='unknown')=>({kind:'panel',face,panelId:p.id,
 
 // Every step follows an explicit external attachment, complete cable, or
 // recorded adapter edge. Co-location and neighbouring duplex positions never join.
-export function opticalWalker({ends,panels,links,adapters,current,cableHop}){
+export function opticalWalker({ends,panels,links,adapters,current,cableHop,handoffAt=()=>null}){
  const byCore=new Map(),bySocket=new Map(),byPanel=new Map(panels.map(p=>[p.id,p]));
  const continuity=new Map(adapters.map(a=>[JSON.stringify([a.panelId,a.port]),a]));
  for(const link of links)for(const e of [link.a,link.b]){
@@ -35,7 +35,17 @@ export function opticalWalker({ends,panels,links,adapters,current,cableHop}){
     hops.push({...panelHop(p,e.port,e.face),kind:'adapter',fromFace:e.face,toFace,revision:a.revision});
     e={panelId:e.panelId,port:e.port,face:toFace};hops.push(panelHop(p,e.port,toFace));edge='external';continue;
    }
-   const link=e.cableId?byCore.get(cableKey(e)):panelLink(e);if(!link)return stop('unconnected');
+   const link=e.cableId?byCore.get(cableKey(e)):panelLink(e);
+   if(!link){
+    const boundary=handoffAt(e);
+    if(!boundary)return stop('unconnected');
+    // Neutral boundary only: never attach peer metadata to the denied hop.
+    hops.push({kind:'handoff',code:boundary.code,continued:!!boundary.peer});
+    if(!boundary.peer)return stop('handoff-boundary');
+    const peer=boundary.peer,p=byPanel.get(peer.panelId);
+    if(!p)return stop('panel-unavailable');
+    e={panelId:peer.panelId,port:peer.port,face:peer.face};hops.push(panelHop(p,e.port,e.face));edge='internal';continue;
+   }
    if(!current(link.a)||!current(link.b))return stop('route-changed');
    const local=e.cableId?([link.a,link.b].find(x=>x.cableId&&cableKey(x)===cableKey(e))):([link.a,link.b].find(x=>x.panelId===e.panelId&&x.port===e.port&&(e.face==='unknown'||socketFaces(x.panelFace??link.panelFace).includes(e.face))));
    if(!local)return stop('unconnected');

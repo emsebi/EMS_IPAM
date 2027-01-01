@@ -16,8 +16,8 @@ const fields=`f.id::text,f.company_id AS "companyId",f.code,f.name,f.fiber_type 
 // A parent Company grant does not implicitly grant its child companies.
 const scope=`c.deleted_at IS NULL AND ($1::boolean OR EXISTS
  (SELECT 1 FROM user_company_access a WHERE a.company_id=c.id AND a.user_id=$2))`;
-export function createModule({pool,json,readBody,requireAdmin,requireModuleAccess,audit}){
- const optical=createOpticalHandler({pool,json,readBody,audit},{scope,fail});
+export function createModule({pool,json,readBody,requireAdmin,requireModuleAccess,audit,broadcast}){
+ const optical=createOpticalHandler({pool,json,readBody,audit,broadcast},{scope,fail});
  const geographic=createGeoHandler({pool,json,readBody,audit},{scope,fail});
  const lifecycle=createCableLifecycle({pool,json,readBody,audit},{scope,fields,fail});
  const sections=createSectionHandler({pool,json,readBody,audit},{scope,fail});
