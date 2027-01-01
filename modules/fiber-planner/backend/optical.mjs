@@ -4,7 +4,7 @@ import {uuid} from '../public/plant.mjs';
 import {buildLayout} from '../public/engine.mjs';
 import {panelFaces,socketFaces,endpointKeys} from '../public/panel-sockets.mjs';
 import {previewPatchCord,reviewPatchMapping} from '../public/patch-cord.mjs';
-import {reviewSavedReplacements} from '../public/connection-replacement.mjs';
+import {reviewSavedReplacements,replacementIds} from '../public/connection-replacement.mjs';
 import {opticalWalker,panelHop} from './optical-trace.mjs';
 
 // A route is eligible only when it is the one complete physical route for that cable.
@@ -135,9 +135,10 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
     const batch=action==='batches';checked(body,batch?['connections']:['a','b']);
     const mappings=batch?body.connections:[body];
     if(!Array.isArray(mappings)||!mappings.length||mappings.length>288)throw fail('Choose 1–288 connections');
-    for(const mapping of mappings){checked(mapping,batch?['a','b','replace','patchCord']:['a','b']);if(mapping.replace!==undefined&&!uuid(mapping.replace?.id))throw fail('Invalid saved connection reference');}
+    for(const mapping of mappings){checked(mapping,batch?['a','b','replace','patchCord']:['a','b']);if(mapping.replace!==undefined&&(!uuid(mapping.replace?.id)||(mapping.replace.peer!==undefined&&!uuid(mapping.replace.peer?.id))))throw fail('Invalid saved connection reference');}
     const saved=batch?await readLinks(db,cid,pointId):[];let replacements;
-    try{replacements=reviewSavedReplacements(saved,mappings);}catch(e){throw fail('Pair '+e.row+': '+e.message+'. Refresh and review the saved connection; nothing was saved.',['saved-changed','saved-duplicate'].includes(e.message)?409:400);}
+    try{replacements=reviewSavedReplacements(saved,mappings);}catch(e){throw fail('Pair '+e.row+': '+e.message+'. Refresh and review the saved connection; nothing was saved.',['saved-changed','saved-duplicate','saved-duplex'].includes(e.message)?409:400);}
+    const replacedDuplexIds=[...new Set([...replacements.values()].map(l=>l.patchCord?.duplex?.id).filter(Boolean))];
     const available=saved.filter(l=>!replacements.has(l.id)),prepared=[],used=new Set(available.flatMap(l=>[...endpointKeys(l.a,l.a.panelFace??l.panelFace),...endpointKeys(l.b,l.b.panelFace??l.panelFace)]));let count=0;
     // Validate the entire reviewed queue before inserting. Database uniqueness,
     // route/panel locks and the surrounding transaction also protect races.
@@ -147,7 +148,7 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
       if(patch){
        try{patchReview=reviewPatchMapping({panels,links:available},mapping);}
        catch(e){throw fail('Patch cord: '+e.message,['occupied','duplicate','revision'].includes(e.message)?409:e.message==='endpoint'?404:400);}
-       if((await db.query('SELECT 1 FROM fiber_planner_duplex_cords WHERE company_id=$1 AND code=$2',[cid,mapping.patchCord.code.trim()])).rows.length)throw fail('Duplicate patch cord code',409);
+       if((await db.query('SELECT 1 FROM fiber_planner_duplex_cords WHERE company_id=$1 AND code=$2 AND NOT(id=ANY($3::uuid[]))',[cid,mapping.patchCord.code.trim(),replacedDuplexIds])).rows.length)throw fail('Duplicate patch cord code',409);
       }
       const a=patch?patchReview.rows.map(r=>r.a):resolve(mapping.a,all,panels,pointId),b=patch?patchReview.rows.map(r=>r.b):resolve(mapping.b,all,panels,pointId);
       if((!patch&&!a[0].cableId)||a.length!==b.length)throw fail('Choose a cable and equal-size ranges');
@@ -168,7 +169,14 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
     }
     // Release only reviewed old endpoints inside this transaction. A later
     // insert/constraint failure restores ALL old links, ends and placements.
-    for(const id of replacements.keys())await db.query('DELETE FROM fiber_planner_optical_ends WHERE link_id=$1 AND company_id=$2',[id,cid]);
+    for(const [id,old] of replacements){
+     // Cord rows also claim unique company codes. Remove all reviewed old
+     // lanes together before creating new identities; rollback restores them.
+     if(old.kind==='patch-cord'){
+      const deleted=await db.query('DELETE FROM fiber_planner_optical_links WHERE id=$1 AND company_id=$2 AND point_id=$3',[id,cid,pointId]);
+      if(deleted.rowCount!==1)throw fail('Saved cord changed. Reload before editing.',409);
+     }else await db.query('DELETE FROM fiber_planner_optical_ends WHERE link_id=$1 AND company_id=$2',[id,cid]);
+    }
     const group=randomUUID(),changes=[];
     for(const {a,b,replace,patchCord,lanes} of prepared){const kind=patchCord?'patch-cord':b[0].panelId?'termination':'splice',duplexId=patchCord?.mapping?randomUUID():null;
      if(duplexId)await db.query('INSERT INTO fiber_planner_duplex_cords(id,company_id,point_id,code) VALUES($1,$2,$3,$4)',[duplexId,cid,pointId,patchCord.code.trim()]);
@@ -178,11 +186,14 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
       for(const [side,e] of [['a',a[i]],['b',b[i]]])await db.query('INSERT INTO fiber_planner_optical_ends(link_id,company_id,side,cable_id,route_id,step_id,route_revision,end_side,core,panel_id,port) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',[id,cid,side,e.cableId||null,e.routeId||null,e.stepId||null,e.routeRevision||null,e.endSide||null,e.core||null,e.panelId||null,e.port||null]);
       if(duplexId)await db.query('INSERT INTO fiber_planner_duplex_lanes(duplex_id,company_id,lane_a,lane_b,link_id) VALUES($1,$2,$3,$4,$5)',[duplexId,cid,lanes[i].laneA,lanes[i].laneB,id]);
       if(replace){
+       const oldId=replacementIds(replace)[i];
+       if(!patchCord){
        // Keep the latest physical placement; editing endpoints never edits a
        // cassette. A fresh link ID also makes stale delete/face requests safe.
-       await db.query('UPDATE fiber_planner_splice_positions SET link_id=$1 WHERE link_id=$2 AND company_id=$3',[id,replace.id,cid]);
-       await db.query('DELETE FROM fiber_planner_optical_links WHERE id=$1 AND company_id=$2 AND point_id=$3',[replace.id,cid,pointId]);
-       changes.push({before:replacements.get(replace.id),after:{id,a:a[i],b:b[i],kind}});
+       await db.query('UPDATE fiber_planner_splice_positions SET link_id=$1 WHERE link_id=$2 AND company_id=$3',[id,oldId,cid]);
+       await db.query('DELETE FROM fiber_planner_optical_links WHERE id=$1 AND company_id=$2 AND point_id=$3',[oldId,cid,pointId]);
+       }
+       changes.push({before:replacements.get(oldId),after:{id,a:a[i],b:b[i],kind,...(patchCord?{patchCord, laneA:lanes[i].laneA,laneB:lanes[i].laneB}: {})}});
       }
      }
     }

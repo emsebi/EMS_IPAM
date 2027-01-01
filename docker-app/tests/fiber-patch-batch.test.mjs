@@ -9,7 +9,7 @@ import {PGlite} from '@electric-sql/pglite';
 import pg from 'pg';
 import {migrateDatabase,migrateModuleSchemas} from '../server/migrations.mjs';
 import {createModule} from '../../modules/fiber-planner/backend/index.mjs';
-import {connectionVersion} from '../../modules/fiber-planner/public/connection-replacement.mjs';
+import {connectionVersion,replacementReference} from '../../modules/fiber-planner/public/connection-replacement.mjs';
 const moduleDir=fileURLToPath(new URL('../../modules/fiber-planner',import.meta.url));
 function embedded(){const db=new PGlite(),query=async(sql,params)=>{const r=params?.length?await db.query(sql,params):(await db.exec(sql)).at(-1);return{...r,rows:r?.rows||[],rowCount:r?.rowCount??r?.affectedRows??r?.rows?.length??0};};return{query,connect:async()=>({query,release(){}}),end:()=>db.close()};}
 
@@ -63,6 +63,20 @@ test('Visual patch A/B batch persists atomically with cable edits and protects s
     assert.deepEqual(h.map(h=>h.kind),['panel','patch-cord','panel']);assert.equal(h[2].panelId,to.panelId);assert.equal(h[2].port,to.port);assert.deepEqual([h[1].fromConnector,h[1].toConnector],connectors);assert.equal(r.directions[0].reason,'panel');
    }assert.deepEqual(await snapshot(),before);assert.ok(audits.some(a=>a[1]==='fiber-planner.optical.batch.edit'));
   });
+  await t.test('Saved simplex retains code, rejects occupied destination and supports reverse trace after atomic replacement',async()=>{
+   const original=(await read()).links.find(l=>l.patchCord?.code==='PC-1'),replace=replacementReference((await read()).links,original);
+   const payload={...cord(),b:socket(panels[1].id,4,'rear'),patchCord:{...cord().patchCord,lengthM:3.5},replace};
+   await batch([{a:source(6),b:socket(panels[1].id,4,'rear')}]);const b=(await read()).links.find(l=>l.a.core===6),before=await snapshot();
+   await assert.rejects(batch([payload]),{status:409});assert.deepEqual(await snapshot(),before);
+   await call('DELETE',path+'/connections/'+b.id);
+   const r=await batch([payload]);assert.equal(r.count,1);assert.equal(r.replaced[0].oldId,original.id);
+   const saved=(await read()).links.find(l=>l.patchCord?.code==='PC-1');assert.notEqual(saved.id,original.id);assert.equal(saved.b.port,4);assert.equal(saved.patchCord.lengthM,3.5);
+   const trace=await call('GET',path+'/trace?'+new URLSearchParams({panelId:saved.b.panelId,port:saved.b.port,face:saved.b.panelFace}),null,viewer);
+   assert.equal(trace.directions[0].hops.at(-1).port,saved.a.port);
+   const prior=await snapshot();await assert.rejects(batch([payload]),{status:409});assert.deepEqual(await snapshot(),prior);
+   // Restore the earlier test fixture port for subsequent conflict cases.
+   await batch([{...cord(),replace:replacementReference((await read()).links,saved)}]);
+  });
   await t.test('Conflict in either order, duplicate code, invalid shape and stale panel preserve the entire batch',async()=>{
    const data=await read(),original=data.links.find(l=>l.a.core===1),replacement={...termination(1,3),replace:{id:original.id,expected:connectionVersion(original)}};
    const before=await snapshot();
@@ -97,9 +111,17 @@ test('Visual patch A/B batch persists atomically with cable edits and protects s
     assert.deepEqual(h.map(h=>h.kind),['panel','patch-cord','panel']);assert.equal(h[2].port,to.port);assert.equal(h[1].duplex.id,lane.patchCord.duplex.id);assert.equal(h[1].fromLane,forward?lane.patchCord.duplex.laneA:lane.patchCord.duplex.laneB);assert.equal(h[1].toLane,forward?lane.patchCord.duplex.laneB:lane.patchCord.duplex.laneA);assert.equal(r.directions[0].reason,'panel');
    }
    const unchanged=await snapshot();await assert.rejects(batch([cord('DUPLEX',17)]),{status:409});await assert.rejects(batch([{...duplex,a:socket(panels[0].id,17),b:socket(panels[1].id,17,'rear')}]),{status:409});assert.deepEqual(await snapshot(),unchanged);
+   const replacement={...duplex,b:socket(panels[1].id,17,'rear'),patchCord:{...duplex.patchCord,mapping:'straight'},replace:replacementReference(data.links,lanes[1])};
+   await batch([{a:source(9),b:socket(panels[1].id,18,'rear')}]);const obstruction=(await read()).links.find(l=>l.a.core===9),oldSnapshot=await snapshot();
+   await assert.rejects(batch([replacement]),{status:409});assert.deepEqual(await snapshot(),oldSnapshot);
+   await call('DELETE',path+'/connections/'+obstruction.id);
+   const edited=await batch([replacement]);assert.equal(edited.count,2);assert.deepEqual(new Set(edited.replaced.map(x=>x.oldId)),new Set(lanes.map(l=>l.id)));
+   const next=(await read()).links.filter(l=>l.patchCord?.duplex?.code==='DUPLEX');assert.deepEqual(next.map(l=>[l.a.port,l.b.port]).sort((a,b)=>a[0]-b[0]),[[13,17],[14,18]]);
+   for(const l of next){const trace=await call('GET',path+'/trace?'+new URLSearchParams({panelId:l.b.panelId,port:l.b.port,face:l.b.panelFace}),null,viewer);assert.equal(trace.directions[0].hops.at(-1).port,l.a.port);}
+   const newSnapshot=await snapshot();await assert.rejects(batch([replacement]),{status:409});assert.deepEqual(await snapshot(),newSnapshot);
    // Disconnecting one lane never disconnects the other or invents continuity.
-   await call('DELETE',path+'/connections/'+lanes[0].id);let remaining=(await read()).links.find(l=>l.id===lanes[1].id);assert.equal(remaining.patchCord.duplex.connectedLanes,1);assert.deepEqual(remaining.a,lanes[1].a);assert.deepEqual(remaining.b,lanes[1].b);
-   await call('DELETE',path+'/connections/'+lanes[1].id);assert.equal((await pool.query('SELECT count(*)::int AS n FROM fiber_planner_duplex_cords')).rows[0].n,0);assert.equal((await pool.query('SELECT count(*)::int AS n FROM fiber_planner_duplex_lanes')).rows[0].n,0);
+   await call('DELETE',path+'/connections/'+next[0].id);let remaining=(await read()).links.find(l=>l.id===next[1].id);assert.equal(remaining.patchCord.duplex.connectedLanes,1);assert.deepEqual(remaining.a,next[1].a);assert.deepEqual(remaining.b,next[1].b);
+   await call('DELETE',path+'/connections/'+next[1].id);assert.equal((await pool.query('SELECT count(*)::int AS n FROM fiber_planner_duplex_cords')).rows[0].n,0);assert.equal((await pool.query('SELECT count(*)::int AS n FROM fiber_planner_duplex_lanes')).rows[0].n,0);
   });
   if(process.env.FIBER_TEST_DATABASE_URL)await t.test('Concurrent patch batch versus termination has one winner and no orphan rows',async()=>{
    const results=await Promise.allSettled([batch([cord('RACE',8),cord('RACE-SECOND',10)]),batch([termination(4,8,'front')])]);

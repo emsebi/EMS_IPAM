@@ -5,7 +5,7 @@ export const patchConnectors=Object.freeze(['SC/UPC','SC/APC','LC/UPC','LC/APC',
 // one physical strand with named A/B ends, never a numbered tube or a range.
 export function reviewPatchMapping(data,mapping){
  const object=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).every(k=>keys.includes(k));
- if(!object(mapping,['a','b','patchCord'])||!object(mapping.patchCord,['code','name','fiberType','lengthM','connectorA','connectorB','mapping']))throw new Error('patch-fields');
+ if(!object(mapping,['a','b','patchCord','replace'])||!object(mapping.patchCord,['code','name','fiberType','lengthM','connectorA','connectorB','mapping']))throw new Error('patch-fields');
  const end=e=>{
   if(!object(e,['panelId','panelFace','panelRevision','first','last'])||e.first!==e.last)throw new Error('patch-single');
   return{panelId:e.panelId,panelFace:e.panelFace,panelRevision:e.panelRevision,port:e.first};

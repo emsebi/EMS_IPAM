@@ -34,7 +34,7 @@ export async function visualPatchAcceptance({page,api,path,open,sourceSpec,scree
   for(const old of before)assert.deepEqual(saved.find(l=>l.id===old.id),old);
   assert.equal(cords.find(l=>l.patchCord.code==='PC-A').patchCord.lengthM,null);assert.equal(cords.find(l=>l.patchCord.code==='PC-B').patchCord.lengthM,2.5);assert.equal(cords.find(l=>l.patchCord.code==='PC-B').b.port,5);
   await close();await page.reload();d=await openPanels();const patch=cords.find(l=>l.patchCord.code==='PC-A');await d.locator('[data-visual-inspect="'+patch.id+'"]').click();
-  await expect(d.locator('[data-visual-wire=saved]')).toHaveCount(2);const row=d.locator('[data-connection-id="'+patch.id+'"]');await expect(row).toContainText('پچ‌کورد');await expect(row).toContainText('A · SC/UPC');await expect(row).toContainText('B · LC/APC');await expect(row).not.toContainText('اتصال به پنل');await expect(row.locator('[data-connection-edit-saved]')).toHaveCount(0);
+  await expect(d.locator('[data-visual-wire=saved]')).toHaveCount(2);const row=d.locator('[data-connection-id="'+patch.id+'"]');await expect(row).toContainText('پچ‌کورد');await expect(row).toContainText('A · SC/UPC');await expect(row).toContainText('B · LC/APC');await expect(row).not.toContainText('اتصال به پنل');await expect(row.locator('[data-connection-edit-saved]')).toHaveCount(1);
   // Trace starts at either actual socket, even when no cable core is selected.
   for(const [role,port,to] of [['a',1,'PATCH-B'],['b',2,'PATCH-A']]){
    await socket(role,port).click();await d.getByRole('button',{name:'ردیابی از سوکت انتخاب‌شده',exact:true}).click();await expect(d.locator('[data-visual-hop=patch-cord]')).toContainText('PC-A');await expect(d.locator('[data-visual-hop=panel]').last()).toContainText(to);await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(0);await expect(d.locator('[data-visual-trace-reason]')).toHaveAttribute('data-visual-trace-reason','panel');
@@ -60,7 +60,38 @@ export async function visualPatchAcceptance({page,api,path,open,sourceSpec,scree
   }
   await d.locator('[data-connection-search]').fill('DUP-CROSS');await expect(d.locator('[data-visual-row=saved]')).toHaveCount(2);await expect(d.locator('[data-visual-tube]')).toHaveCount(0);
   await capture('fiber-visual-duplex-crossed-fa.png');await d.locator('[data-connection-search]').fill('');
-  const afterDuplex=(await api('GET',path)).links;for(const old of cords)assert.deepEqual(afterDuplex.find(l=>l.id===old.id),old);await close();
-  return{panels,cords,duplexLinks,checks:{visualPatchAB:true,patchDraftEditUndo:true,mixedPatchAtomicSave:true,patchReopenAndBothEndTrace:true,patchConflictNoPartialWrite:true,duplexCrossedAtomicConflict:true,duplexSeparateReverseLaneTrace:true,simplexPreserved:true,noInventedTubeOrPolarity:true}};
+  const afterDuplex=(await api('GET',path)).links;for(const old of cords)assert.deepEqual(afterDuplex.find(l=>l.id===old.id),old);
+  // One normal edit from an existing simplex row. Reject the occupied
+  // destination locally and keep the original until the entire save succeeds.
+  const simplex=cords.find(l=>l.patchCord.code==='PC-A');
+  await d.locator('[data-connection-edit-saved="'+simplex.id+'"]').click();await expect(field('code')).toHaveValue('PC-A');
+  await d.locator('[data-connection-text=b]').fill('PATCH-B/rear/5');await d.locator('[data-connection-text-add]').click();await expect(d.locator('[data-connection-text-status]')).toContainText('اشغال');
+  assert.deepEqual((await api('GET',path)).links,afterDuplex);
+  await d.locator('[data-connection-text=b]').fill('PATCH-B/rear/6');await field('lengthM').fill('4.25');await d.locator('[data-connection-text-add]').click();
+  await expect(d.locator('[data-visual-row=draft]')).toHaveCount(1);
+  // Edit either saved lane; both exact lanes must be queued as one row.
+  await d.locator('[data-connection-edit-saved="'+duplexLinks.find(l=>l.patchCord.duplex.laneA==='B').id+'"]').click();
+  await expect(field('code')).toHaveValue('DUP-CROSS');await expect(field('mapping')).toHaveValue('crossed');
+  await expect(d.locator('[data-connection-text=a]')).toHaveValue(/PATCH-A.*port13.*front/);
+  await expect(d.locator('[data-connection-text=b]')).toHaveValue(/PATCH-B.*port13.*rear/);
+  await field('mapping').selectOption('straight');await socket('b',15).click();await d.locator('[data-connection-text-add]').click();
+  await expect(d.locator('[data-visual-row=draft]')).toHaveCount(2);await expect(d.locator('[data-visual-count]')).toContainText('3');
+  await api('POST',path+'/batches',{connections:[{a:{...sourceSpec,first:sourceSpec.first+3,last:sourceSpec.first+3},b:{panelId:panels[1].id,panelFace:'rear',panelRevision:1,first:16,last:16}}]},201);
+  const oldWithBlock=(await api('GET',path)).links,editBlock=oldWithBlock.find(l=>l.a.core===sourceSpec.first+3);
+  await d.locator('[data-visual-save]').click();await expect(d.locator('[data-visual-status]')).toContainText('ذخیره تأیید نشد');assert.deepEqual((await api('GET',path)).links,oldWithBlock);
+  await api('DELETE',path+'/connections/'+editBlock.id);await d.locator('[data-visual-refresh]').click();await expect(d.locator('[data-visual-save]')).toBeEnabled();
+  await capture('fiber-visual-saved-patch-edit-drafts-fa.png');
+  const [editResponse]=await Promise.all([page.waitForResponse(r=>r.url().endsWith(path+'/batches')&&r.request().method()==='POST'),d.locator('[data-visual-save]').click()]);
+  assert.equal(editResponse.status(),201,await editResponse.text());const editResult=await editResponse.json();assert.equal(editResult.count,3);assert.equal(editResult.replaced.length,3);await expect(d.locator('[data-visual-row=draft]')).toHaveCount(0);
+  const final=(await api('GET',path)).links,newCords=final.filter(l=>['PC-A','PC-B'].includes(l.patchCord?.code)),newLanes=final.filter(l=>l.patchCord?.duplex?.code==='DUP-CROSS');
+  assert.equal(newCords.find(l=>l.patchCord.code==='PC-A').b.port,6);assert.equal(newCords.find(l=>l.patchCord.code==='PC-A').patchCord.lengthM,4.25);
+  assert.deepEqual(newCords.find(l=>l.patchCord.code==='PC-B'),cords.find(l=>l.patchCord.code==='PC-B'));
+  assert.deepEqual(newLanes.map(l=>[l.a.port,l.b.port]).sort((a,b)=>a[0]-b[0]),[[13,15],[14,16]]);
+  await close();await page.reload();d=await openPanels();await d.locator('[data-visual-inspect="'+newLanes[0].id+'"]').click();
+  for(const [role,port,to] of [['a',13,15],['b',15,13],['a',14,16],['b',16,14]]){
+   await socket(role,port).click();await d.locator('[data-visual-run-trace]').click();await expect(d.locator('[data-visual-hop=patch-cord]')).toContainText('DUP-CROSS');await expect(d.locator('[data-visual-hop=panel]').last()).toContainText(' / '+to+' · ');
+  }
+  await capture('fiber-visual-saved-patch-edit-reopened-fa.png');await close();
+  return{panels,cords:newCords,duplexLinks:newLanes,checks:{savedSimplexAndDuplexEdit:true,savedCordConflictPreservedAll:true,savedCordFourReverseTraces:true,visualPatchAB:true,patchDraftEditUndo:true,mixedPatchAtomicSave:true,patchReopenAndBothEndTrace:true,patchConflictNoPartialWrite:true,duplexCrossedAtomicConflict:true,duplexSeparateReverseLaneTrace:true,simplexPreserved:true,noInventedTubeOrPolarity:true}};
  }finally{page.off('request',count);}
 }

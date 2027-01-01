@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {connectionCatalog,resolveConnectionEnd,parseConnectionRows,queueConnectionDrafts,draftCount} from '../../modules/fiber-planner/public/connection-entry.mjs';
-import {connectionVersion,reviewSavedReplacements} from '../../modules/fiber-planner/public/connection-replacement.mjs';
+import {connectionVersion,reviewSavedReplacements,replacementReference} from '../../modules/fiber-planner/public/connection-replacement.mjs';
 
 const end=(id,code,side)=>({cableId:id,code,name:'Duplicate name',endSide:side,routeId:'route-'+id,routeRevision:3,stepId:'step-'+id,profile:{total:144,tubes:Array(12).fill(12)}});
 const snapshot=()=>({ends:[end('id-a','ANBAR','end'),end('id-b','EDARI','start')],panels:[{id:'p1',code:'PP-24',name:'Panel',revision:2,adapters:12,duplex:true}],links:[]});
@@ -119,4 +119,19 @@ test('A duplex draft is one physical cord with two explicitly crossed lanes and 
  const straight=queueConnectionDrafts(data,queue,[{...p,patchCord:{...p.patchCord,mapping:'straight'}}],queue[0]);assert.deepEqual(straight[0].lanes.map(r=>[r.a.port,r.b.port]),[[1,1],[2,2]]);assert.equal(queue[0].lanes[0].b.port,2);
  for(const change of [{a:{...p.a,first:2,last:2}},{patchCord:{...p.patchCord,mapping:'infer'}},{patchCord:{...p.patchCord,code:'x'.repeat(63)}}])assert.throws(()=>queueConnectionDrafts(data,[],[{...p,...change}]),/duplex/);
  data.links=[{a:{panelId:'p2',panelFace:'rear',port:2},b:{cableId:'id-b',endSide:'start',core:4}}];assert.throws(()=>queueConnectionDrafts(data,[],[p]),/occupied/);assert.equal(queue[0].lanes.length,2);
+});
+
+test('Saved duplex replacement requires both exact lanes, preserves original and rejects one occupied destination',()=>{
+ const data=snapshot();data.panels[0].pointId='point';data.panels.push({...data.panels[0],id:'p2',code:'PP-B'});
+ const catalog=connectionCatalog(data),p={a:resolveConnectionEnd(catalog,'PP-24/front/1'),b:resolveConnectionEnd(catalog,'PP-B/rear/1'),patchCord:{code:'D1',name:'Duplex fixture',fiberType:'SM',lengthM:null,connectorA:'LC/UPC',connectorB:'LC/UPC',mapping:'crossed'}};
+ const original=queueConnectionDrafts(data,[],[p])[0];
+ data.links=original.lanes.map((r,i)=>({...saved('lane'+i,r.a,r.b,'patch-cord'),patchCord:{...p.patchCord,code:'D1/'+r.laneA,duplex:{id:'d1',code:'D1',laneA:r.laneA,laneB:r.laneB,connectedLanes:2}}}));
+ const before=structuredClone(data),replace=replacementReference(data.links,data.links[1]),payload={...p,replace,b:resolveConnectionEnd(catalog,'PP-B/rear/3'),patchCord:{...p.patchCord,mapping:'straight'}};
+ assert.equal(replace.id,'lane0');assert.equal(replace.peer.id,'lane1');
+ const q=queueConnectionDrafts(data,[],[payload]);assert.equal(draftCount(q),2);assert.equal(q[0].before.length,2);assert.deepEqual(q[0].lanes.map(r=>[r.a.port,r.b.port]),[[1,3],[2,4]]);assert.deepEqual(data,before);
+ assert.throws(()=>queueConnectionDrafts(data,[],[{...payload,replace:{id:replace.id,expected:replace.expected}}]),/saved-changed/);
+ assert.throws(()=>queueConnectionDrafts(data,q,[payload]),/saved-duplicate/);
+ data.links[1].patchCord.lengthM=3;assert.throws(()=>queueConnectionDrafts(data,[],[payload]),/saved-changed/);data.links=structuredClone(before.links);
+ data.links.push({a:{panelId:'p2',panelFace:'rear',port:4},b:{cableId:'id-b',endSide:'start',core:4}});assert.throws(()=>queueConnectionDrafts(data,[],[payload]),/occupied/);
+ data.links=before.links.slice(0,1);data.links[0].patchCord.duplex.connectedLanes=1;assert.throws(()=>replacementReference(data.links,data.links[0]),/saved-duplex/);
 });

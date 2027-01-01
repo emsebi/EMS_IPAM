@@ -1,7 +1,7 @@
 import {buildLayout} from './engine.mjs';
 import {endpointKeys} from './panel-sockets.mjs';
 import {previewOpticalConnection} from './optical-review.mjs';
-import {reviewSavedReplacements} from './connection-replacement.mjs';
+import {reviewSavedReplacements,replacementIds} from './connection-replacement.mjs';
 import {reviewPatchMapping} from './patch-cord.mjs';
 
 const endpointKey = e => endpointKeys(e)[0];
@@ -78,6 +78,7 @@ export function queueConnectionDrafts(data, previous, payloads, replace=null) {
    if(payload.patchCord?.mapping){
     const panel=e=>({panelId:e.panelId,panelFace:e.panelFace,port:e.first});
     const d={a:panel(payload.a),b:panel(payload.b),payload:structuredClone(payload),lanes:reviewed.rows.map(r=>({a:{panelId:r.a.panelId,panelFace:r.a.panelFace,port:r.a.port},b:{panelId:r.b.panelId,panelFace:r.b.panelFace,port:r.b.port},laneA:r.laneA,laneB:r.laneB}))};
+    if(payload.replace)d.before=structuredClone(replacementIds(payload.replace).map(id=>replacements.get(id)));
     added.push(d);remember(d);continue;
    }
    for(const row of reviewed.rows){
