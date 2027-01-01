@@ -8,7 +8,7 @@ import path from 'node:path';
 import {chromium,expect} from 'playwright/test';
 import fixture from '../../scripts/fiber-installed-fixture.cjs';
 const source=process.env.FIBER_SOURCE_SHA,app=process.env.FIBER_BROWSER_APP,phase=process.env.FIBER_BROWSER_PHASE;
-assert.equal(source,'e93c607947470e6afb72e372ae6def056ba5f6ba');assert.ok(process.env.FIBER_EVIDENCE);assert.ok(['installed','rehearsal','fixture'].includes(phase));
+assert.equal(source,'f75f65b462f02cb3f85e1bf77cd07dd4a2ad7c91');assert.ok(process.env.FIBER_EVIDENCE);assert.ok(['installed','rehearsal','fixture'].includes(phase));
 let base,env;
 if(phase==='fixture'){
  assert.equal(app,'fixture');base='http://127.0.0.1:18907';env={EMS_ADMIN_USERNAME:'test-admin',EMS_ADMIN_PASSWORD:'Test-Password-01'};
@@ -80,7 +80,7 @@ async function cleanup(){
 
 try{
  await page.goto('/');await page.locator('#loginUsername').fill(env.EMS_ADMIN_USERNAME);await page.locator('#loginPassword').fill(env.EMS_ADMIN_PASSWORD);await page.locator('#loginForm [type=submit]').click();await page.locator('button.module-nav-link[data-module-id="fiber-planner"]').waitFor();cookie=true;
- stage='exact-version';assert.equal((await api('GET','/api/modules')).modules.find(m=>m.id==='fiber-planner').version,'0.20.0-lab.1');
+ stage='exact-version';assert.equal((await api('GET','/api/modules')).modules.find(m=>m.id==='fiber-planner').version,'0.20.0-lab.2');
  if(await page.locator('#languageSelect').inputValue()!=='fa')await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('fa')]);
  stage='owned-isolated-scope';const token=randomUUID(),name='آزمایش موقت دراپ '+token,code='DIRECT-'+token,created=await api('POST','/api/companies',{name,code,kind:'site'},201);state.company={id:created.id,name,code};
  const query='?companyId='+created.id,nav=page.locator('button.module-nav-link[data-module-id="fiber-planner"]');
@@ -126,6 +126,6 @@ finally{
  try{stage='owned-fixture-cleanup';await cleanup();}catch(e){failure={...(failure||{}),cleanupErrorType:e.name};if(phase==='fixture')console.error(e);}
  if(cookie)await api('POST','/api/auth/logout').catch(()=>{});await context.close();await browser.close();
 }
-await writeFile(path.join(out,'browser-result.json'),JSON.stringify({status:failure?'failed':'passed',source,version:'0.20.0-lab.1',phase,language:'fa',fixtureScope:'new temporary owned company only',checks,cleaned,...(failure?{failure}:{})},null,2));
+await writeFile(path.join(out,'browser-result.json'),JSON.stringify({status:failure?'failed':'passed',source,version:'0.20.0-lab.2',phase,language:'fa',fixtureScope:'new temporary owned company only',checks,cleaned,...(failure?{failure}:{})},null,2));
 if(failure)throw new Error('Wire installed acceptance failed at '+(failure.stage||'cleanup'));
 assert.equal(cleaned,true);console.log('PASS independent physical wire anchors, focused line, recorded core trace color and owned cleanup');

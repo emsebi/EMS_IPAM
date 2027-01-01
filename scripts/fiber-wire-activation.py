@@ -8,9 +8,9 @@ import sys
 
 spec=importlib.util.spec_from_file_location('installed_activation',Path(__file__).with_name('fiber-installed-activation.py'))
 base=importlib.util.module_from_spec(spec);spec.loader.exec_module(base)
-SOURCE='e93c607947470e6afb72e372ae6def056ba5f6ba'
+SOURCE='f75f65b462f02cb3f85e1bf77cd07dd4a2ad7c91'
 PREVIOUS='0a16887fa6557669993a67838170afac09854ff72df29a466ab975fbc59fce65'
-CANDIDATE='ea144507326ac1f36c9920ff2b1107756bac6d7431b144408eeb3575f543e696'
+CANDIDATE='01969704c1a490c94f18aa75335816119eca9fa0545a82150c9cc68abb9e9b47'
 CHANGED=frozenset(('module.json','public/style.css','public/visual-connections-ui.mjs'))
 
 def review(previous,candidate):
@@ -22,7 +22,7 @@ def review(previous,candidate):
     changed={p for p in after if before[p]!=after[p]}
     base.require(changed==CHANGED,'Unreviewed module change (including migration)')
     old,new=(json.loads((d/'module.json').read_text()) for d in (previous,candidate))
-    base.require(old.pop('version')=='0.19.0-lab.2' and new.pop('version')=='0.20.0-lab.1' and old==new,'Manifest permissions/version mismatch')
+    base.require(old.pop('version')=='0.19.0-lab.2' and new.pop('version')=='0.20.0-lab.2' and old==new,'Manifest permissions/version mismatch')
     return sorted(changed)
 
 class WireActivation(base.Activation):
