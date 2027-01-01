@@ -1,4 +1,4 @@
-import {opticalUi} from './optical-ui.mjs';
+import {mountOpticalWorkspace} from './optical-ui.mjs';
 import {mapLinksUi} from './map-links-ui.mjs';
 import {cablesOnSegment} from './sections.mjs';
 import {pointKinds} from './plant.mjs';
@@ -202,14 +202,14 @@ export function createMapsUi({state,page,request,E,btn,L,pageRefresh,openCables,
   const fullscreenChanged=()=>{if(!owns()){document.removeEventListener('fullscreenchange',fullscreenChanged);return;}const full=document.fullscreenElement===stage;fullscreen.textContent=full?L('Exit full screen','خروج از تمام‌صفحه'):L('Full screen','تمام‌صفحه');fullscreen.setAttribute('aria-pressed',String(full));project();};
   document.addEventListener('fullscreenchange',fullscreenChanged);
   const cancelPlace=btn(L('Cancel placing','لغو جای‌گذاری'),()=>{pending='';localStatus.textContent=dirty?L('Unsaved positions','موقعیت‌ها ذخیره نشده‌اند'):'';},{id:'fpCancelPlace'});
-  const mapSide=E('aside',{class:'fp-geo-tools fp-indoor-tools'}),mapCanvas=E('div',{class:'fp-indoor-canvas'});
+  const opticalWorkspace=E('div',{class:'fp-map-optical-workspace'}),mapSide=E('aside',{class:'fp-geo-tools fp-indoor-tools'}),mapCanvas=E('div',{class:'fp-indoor-canvas'});
   mapCanvas.append(E('div',{class:'fp-toolbar'},btn('+',()=>zoom(1.25),{'aria-label':L('Zoom in','بزرگ‌نمایی'),id:'fpMapZoomIn'}),btn('−',()=>zoom(.8),{'aria-label':L('Zoom out','کوچک‌نمایی')}),btn(L('Fit image','نمایش کامل تصویر'),fit,{id:'fpMapFit'}),fullscreen,save,restore),viewport,localStatus,viewStatus);
-  mapSide.append(E('h3',{text:L('Map tools','ابزارهای نقشه')}),E('div',{class:'fp-toolbar'},routeSearch,btn(L('Find routes','جست‌وجوی مسیر'),loadRoutes,{id:'fpMapFindRoutes'}),routePicker),routeStatus,cableLegend,geometryTools);stage.append(E('div',{class:'fp-geo-layout fp-indoor-layout'},mapSide,mapCanvas));
+  mapSide.append(E('h3',{text:L('Map tools','ابزارهای نقشه')}),E('div',{class:'fp-toolbar'},routeSearch,btn(L('Find routes','جست‌وجوی مسیر'),loadRoutes,{id:'fpMapFindRoutes'}),routePicker),routeStatus,cableLegend,geometryTools);stage.append(E('div',{class:'fp-geo-layout fp-indoor-layout'},mapSide,mapCanvas),opticalWorkspace);
   detail.append(stage,E('p',{class:'fp-muted',text:L('Image-local positions. Drag empty space to pan; drag a selected point or use arrow keys to move it. Save explicitly.','موقعیت محلی تصویر؛ فضای خالی را برای جابه‌جایی نما بکشید. نقطه را بکشید یا با کلیدهای جهت جابه‌جا کنید؛ سپس ذخیره کنید.')}));
   function showInfo(){
-   info.replaceChildren();const p=draft.find(p=>p.pointId===selected);if(!p){info.append(E('p',{text:L('Select a placed point.','یک نقطهٔ روی نقشه را انتخاب کنید.')}));return;}
+   info.replaceChildren();opticalWorkspace.replaceChildren();const p=draft.find(p=>p.pointId===selected);if(!p){info.append(E('p',{text:L('Select a placed point.','یک نقطهٔ روی نقشه را انتخاب کنید.')}));return;}
    info.append(E('strong',{text:p.code+' · '+p.name}),E('p',{text:pointName(p.kind)+' · '+p.location}),btn(L('Open shared point','بازکردن نقطهٔ مشترک'),()=>leave(()=>openPlant('points',scope,p.pointId))));
-   if(!dirty&&!geometryPending&&item.placements.some(anchor=>anchor.pointId===p.pointId))info.append(opticalUi({E,btn,L,request,pointId:p.pointId,pointLabel:p.code+' · '+p.name,canEdit,owns:()=>owns()&&selected===p.pointId&&!dirty&&!geometryPending}));
+   if(!dirty&&!geometryPending&&item.placements.some(anchor=>anchor.pointId===p.pointId))mountOpticalWorkspace({workspace:opticalWorkspace,summary:info,E,btn,L,request,pointId:p.pointId,pointLabel:p.code+' · '+p.name,canEdit,owns:()=>owns()&&selected===p.pointId&&!dirty&&!geometryPending});
    if(!dirty&&!geometryPending&&item.placements.some(anchor=>anchor.pointId===p.pointId))info.append(mapLinksUi({root,E,btn,L,request,canEdit,map:item,point:p,owns:()=>owns()&&selected===p.pointId&&!dirty&&!geometryPending,navigate:(mapId,pointId)=>leave(()=>{const visited=[...history,{mapId:item.id,pointId:p.pointId,code:item.code}];const back=visited.findIndex(entry=>entry.mapId===mapId);open(scope,mapId,pointId,back<0?visited:visited.slice(0,back));})}));
    else info.append(E('p',{class:'fp-muted',text:L('Save or restore positions before linking maps.','پیش از پیوند نقشه‌ها، موقعیت‌ها را ذخیره یا بازگردانی کنید.')}));
    const x=E('input',{id:'fpPlacementX',type:'number',min:0,max:100,step:.01,value:Number((p.x*100).toFixed(4)),disabled:!canEdit}),y=E('input',{id:'fpPlacementY',type:'number',min:0,max:100,step:.01,value:Number((p.y*100).toFixed(4)),disabled:!canEdit});

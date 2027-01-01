@@ -109,3 +109,15 @@
 .fp-visual-selectors select{width:100%;min-width:0;box-sizing:border-box}
 .fp-visual-board[data-mode=termination] .fp-visual-cable,.fp-visual-board[data-mode=patch-cord]>[data-visual-cables] .fp-visual-panel{display:flex;flex-direction:column}
 .fp-visual-board[data-mode=termination] .fp-visual-cores,.fp-visual-board[data-mode=patch-cord]>[data-visual-cables] .fp-visual-sockets{order:-1}
+
+/* Point optical editor/trace spans the entire map detail, never a tool column. */
+.fp-map-optical-workspace{min-width:0;width:100%;margin-block:12px;box-sizing:border-box}
+.fp-map-optical-workspace:empty{display:none}
+.fp-map-optical-workspace>.fp-core-info{box-sizing:border-box;min-width:0;max-width:100%;scroll-margin-block-start:12px}
+.fp-optical-point-label{display:block;color:var(--ink);font-size:1.05rem}
+.fp-map-optical-workspace [data-optical-trace]>div{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:8px;min-width:0}
+.fp-map-optical-workspace [data-trace-kind]{border-inline-start:3px solid var(--line);padding:6px 10px;overflow-wrap:anywhere;line-height:1.55}
+.fp-map-optical-workspace [data-trace-kind=cable]{border-inline-start-color:var(--blue)}
+.fp-map-optical-workspace [data-trace-reason]{padding:7px 10px;background:var(--card);border-radius:5px}
+.fp-map-optical-workspace input:not([type=checkbox]),.fp-map-optical-workspace select{max-width:100%;box-sizing:border-box}
+.fp-map-stage:fullscreen:has(.fp-map-optical-workspace:not(:empty)) .fp-indoor-layout{flex:0 0 max(480px,75vh);min-height:0}

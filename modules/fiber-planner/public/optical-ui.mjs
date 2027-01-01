@@ -8,6 +8,18 @@ import {socketFaces,panelSocketView} from './panel-sockets.mjs';
 import {patchCordForm} from './patch-cord-ui.mjs';
 import {adapterContinuityForm} from './adapter-ui.mjs';
 const palette=['#1677e8','#ef8518','#239f53','#874c2a','#77838f','#ffffff','#e43838','#161616','#f2d53c','#9256cc','#ee8faf','#4fd6d6'];
+// Keep the full optical workspace outside narrow map tool panels. The
+// summary action loads the same component, so trace/edit state is not copied.
+export function mountOpticalWorkspace({workspace,summary,...options}){
+ const {E,btn,L,pointLabel}=options,root=opticalUi(options);
+ const open=root.querySelector(':scope > button');
+ root.prepend(E('strong',{class:'fp-optical-point-label',text:pointLabel}));
+ workspace.replaceChildren(root);
+ summary.append(btn(L('Open point connections','باز کردن اتصالات نقطه'),()=>{
+  if(!root.isConnected)return;
+  open.click();root.scrollIntoView({block:'start'});open.focus({preventScroll:true});
+ },{'data-open-point-workspace':'',class:'btn primary'}));
+}
 export function opticalUi({E,btn,L,request,pointId,pointLabel,owns,canEdit}){
  const root=E('section',{class:'fp-core-info','data-optical-point':pointId}),body=E('div'),status=E('p',{role:'status'}),base='/api/fiber-planner/optical/'+encodeURIComponent(pointId);
  root.append(E('h4',{text:L('Optical connections','اتصال کورها و پچ پنل')}),btn(L('Open connections','باز کردن اتصالات'),()=>{if(!busy)load();}),status,body);
