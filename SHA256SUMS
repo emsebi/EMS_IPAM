@@ -103,7 +103,7 @@ b9bdfb2596a377721dc1e798f1319b6d6b1b63756873b8610380877a13e74c6b  docker-app/tes
 69a3250918bdbf30226ab6d7fdef2755336a04bc48d906d5f3e63fca9a8ac42f  docker-app/tests/fiber-saved-edit.test.mjs
 f64244a0ee4c0ea6da374fa57debf766e6edcc88ad2a87253709b0da3d3a1a25  docker-app/tests/fiber-sections-browser.mjs
 96e9c58f0cdce22d48e5951e86c48ed4bfbe4280dab7841868d0a1ab83b67a62  docker-app/tests/fiber-sections.test.mjs
-d7784653a0dd321c842456255f5b2733eb21177e5490edb6a5629affca989e3b  docker-app/tests/fiber-termination-faces.test.mjs
+065d4179bdfa98422c2e4b3988d007f164fab80a37e0e3f93b2e0a0e6d562cb4  docker-app/tests/fiber-termination-faces.test.mjs
 f1719a59c0c1023e240288b8a04025c86100395e877d477297c76bc8bcb53db8  docker-app/tests/fiber-trace-distance.test.mjs
 da3b6b99fc70078cdd2e3ade2f7f6fa0748b3ce140b720a118a71899692b13c6  docker-app/tests/fiber-visual-connections-browser.mjs
 739952f33c29dc3f2d9a5553e00996bffa2037249a1be0d40e983dbd366b862a  docker-app/tests/fiber-visual-wires.test.mjs
