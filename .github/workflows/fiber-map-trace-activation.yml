@@ -75,7 +75,10 @@ jobs:
           path: ${{ runner.temp }}/visual-fixture
           retention-days: 14
       - name: Fetch signed-index browser packages on disposable hosted runner
-        run: python3 scripts/fiber-browser-package-transfer.py "$RUNNER_TEMP/browser-debs" --fetch
+        run: |
+          # Disposable hosted VM only; never refresh or install host packages on ems-ipam-lab.
+          sudo apt-get -o Acquire::Retries=2 update
+          python3 scripts/fiber-browser-package-transfer.py "$RUNNER_TEMP/browser-debs" --fetch
       - uses: actions/upload-artifact@v4
         with:
           name: verified-browser-debs

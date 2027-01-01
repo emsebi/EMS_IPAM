@@ -23,7 +23,7 @@ def run(args, cwd=None):
         output = result.stdout + result.stderr
         known = ['404 Not Found', 'Connection timed out', 'Could not resolve',
                  'Temporary failure resolving', 'Connection failed',
-                 'Unable to locate package', 'No space left on device']
+                 'Unable to locate package', 'No space left on device', 'no candidate version', 'not found', 'unable to find a source', "Can't select candidate version", 'Permission denied', 'Hash Sum mismatch']
         print(json.dumps({'package_errors': [x for x in known if x.lower() in output.lower()]}), flush=True)
         raise RuntimeError(args[0] + ' failed, exit ' + str(result.returncode))
     return result.stdout
