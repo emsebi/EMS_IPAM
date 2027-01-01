@@ -90,7 +90,7 @@ aa4067beb76d6da753eb78b93e9b1bd567234ccc79b7e4f4140d0575508caa5a  docker-app/tes
 0ac36bbf403c07b0e74f3590a5fdd8eb0565a3fe1c97773f886b89542ab1f7eb  docker-app/tests/fiber-optical-review.test.mjs
 d6ffbd0ccd72ce140b7ea3751416ff6074460426a863f7bad35ea1774502ac82  docker-app/tests/fiber-panel-management.test.mjs
 252394e657966459d245af3031dc945b13e4217234b90f67c1a2af68379e4930  docker-app/tests/fiber-panel-sockets-browser.mjs
-461001c9d17ef96eeb7bfc4bab4c2bc0f78aabcb026ca6dcd2ae8e1f65ab536d  docker-app/tests/fiber-panel-sockets.test.mjs
+a3ac29d4a26b7449c00c390f136db8553b7d730332496f2d9501c1dd0c48f7fc  docker-app/tests/fiber-panel-sockets.test.mjs
 07672f94de46af48d5897eeff0840cbc5a007a79071073145fc097881117de8e  docker-app/tests/fiber-panel-trace.test.mjs
 e33abae6ccdc1654e05c1733b0ffe2aa488aec44fd55d933bfd8a31718ec3ce1  docker-app/tests/fiber-patch-batch.test.mjs
 4faaa110c4f25e5298f8639b3c44b54bcf40ac51767a7371c99c27c38f48184e  docker-app/tests/fiber-patch-cords-browser.mjs
