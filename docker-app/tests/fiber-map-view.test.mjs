@@ -48,3 +48,19 @@ test('optical map trace follows adjacent step IDs and reverses saved geometry; n
  r=projectOpticalTrace(trace,{...map,companyId:'two'},new Map([['r',g]]));
  assert.equal(r.segments.length,0);assert.equal(r.markers.length,0);
 });
+
+test('geographic optical overlay uses authorized consecutive visits and shared physical IDs only',async()=>{
+ const {projectGeographicTrace,traceMapDestinations,GEO_TRACE_CHOICE}=await import('../../modules/fiber-planner/public/geo-trace.mjs');
+ const point=(id,lat)=>({id,code:id,name:id,latitude:lat,longitude:10});
+ const geoPositions=[point('A',20),point('B',20.01),point('D',20.03),point('unrelated',20.01)];
+ const trace={geoPositions,mapChoices:[{id:'floor',pointIds:['B','D']},{id:'same-coordinates',pointIds:['unrelated']}],directions:[{hops:[{kind:'cable',cableId:'c1',core:1,coreColor:'blue',steps:['A','B','C','D'].map(id=>({pointId:id,stepId:'one-'+id}))}]},{hops:[{kind:'cable',cableId:'c2',core:2,coreColor:'orange',steps:['D','B'].map(id=>({pointId:id,stepId:'two-'+id}))}]}]};
+ const r=projectGeographicTrace(trace);
+ assert.deepEqual(r.points.map(p=>p.id),['A','B','D']);
+ assert.deepEqual(r.segments.map(s=>[s.from,s.to,s.color,s.direction]),[['A','B','blue',0],['D','B','orange',1]]);
+ assert.equal(r.missing,2);
+ assert.deepEqual(traceMapDestinations(trace,'B',GEO_TRACE_CHOICE).map(m=>m.id),['floor']);
+ assert.deepEqual(traceMapDestinations(trace,'B','floor').map(m=>m.id),[GEO_TRACE_CHOICE]);
+ assert.deepEqual(traceMapDestinations(trace,'C',GEO_TRACE_CHOICE),[]);
+ const reverse={...trace,directions:[{hops:[{...trace.directions[0].hops[0],steps:[...trace.directions[0].hops[0].steps].reverse()}]}]};
+ assert.deepEqual(projectGeographicTrace(reverse).segments.map(s=>[s.fromStep,s.toStep]),[['one-B','one-A']]);
+});

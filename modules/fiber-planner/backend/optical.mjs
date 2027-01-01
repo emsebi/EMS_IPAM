@@ -248,10 +248,15 @@ export function createOpticalHandler({pool,json,readBody,audit},{scope,fail}){
     // Shared placement is navigation, never an optical connection.
     const traceMaps=async(payload)=>{
      const ids=[...new Set([pointId,...payload.directions.flatMap(d=>d.hops.filter(h=>h.kind==='cable').flatMap(h=>h.steps.map(s=>s.pointId)))])];
-     const maps=(await db.query(`SELECT DISTINCT m.id::text AS id,m.code,m.name
+     const maps=(await db.query(`SELECT m.id::text AS id,m.code,m.name,array_agg(DISTINCT p.point_id::text ORDER BY p.point_id::text) AS "pointIds"
       FROM fiber_planner_maps m JOIN fiber_planner_placements p ON p.map_id=m.id AND p.company_id=m.company_id
-      WHERE m.company_id=$1 AND p.point_id=ANY($2::uuid[]) ORDER BY m.code,id LIMIT 251`,[cid,ids])).rows;
-     return {...payload,companyId:cid,mapChoices:maps.slice(0,250),mapsTruncated:maps.length>250};
+      WHERE m.company_id=$1 AND p.point_id=ANY($2::uuid[]) GROUP BY m.id,m.code,m.name ORDER BY m.code,m.id LIMIT 251`,[cid,ids])).rows;
+     // Only current, authorized trace point identities are queried. No unrelated
+     // geographic coordinates, company list, or external provider lookup.
+     const geoPositions=(await db.query(`SELECT p.id::text AS id,p.code,p.name,g.latitude,g.longitude
+      FROM fiber_planner_geo_points g JOIN fiber_planner_points p ON p.id=g.point_id AND p.company_id=g.company_id
+      WHERE g.company_id=$1 AND g.point_id=ANY($2::uuid[]) ORDER BY p.id`,[cid,ids])).rows;
+     return {...payload,companyId:cid,mapChoices:maps.slice(0,250),mapsTruncated:maps.length>250,geoPositions};
     };
     if(panelStart){
      const matches=(e,l)=>e.panelId===panel.id&&e.port===n&&(!q.has('face')||socketFaces(e.panelFace??l.panelFace).includes(q.get('face')));

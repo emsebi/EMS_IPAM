@@ -44,7 +44,15 @@ test('Geographic points and physical routes are persistent and independent of im
   const panel=await call('POST','/optical/'+end.id+'/panels',{code:'ODF3',name:'Rack panel',adapters:12,duplex:true});
   const branch=(await read(end.id)).ends.find(e=>e.cableId===second.id);
   await call('POST','/optical/'+end.id+'/links',{a:spec(branch,1,2),b:{panelId:panel.id,first:5,last:6}});
+  const other=await call('POST','/geographic?companyId=geo-b',{point:point('PRIVATE'),latitude:35,longitude:51});
+  const unrelated=await call('POST','/geographic?companyId=geo-a',{point:point('UNRELATED'),latitude:35,longitude:51});
   const t=await call('GET','/optical/'+a.id+'/trace?cableId='+fiber.id+'&endSide=start&core=3',null,viewer);
+  assert.deepEqual(t.geoPositions.map(p=>p.id).sort(),[a.id,b.id].sort());
+  assert.ok(t.geoPositions.every(p=>Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)));
+  assert.ok(!JSON.stringify(t).includes(other.id)&&!JSON.stringify(t).includes(unrelated.id));
+  await pool.query("DELETE FROM user_company_access WHERE user_id='geo-viewer' AND company_id='geo-a'");
+  await assert.rejects(call('GET','/optical/'+a.id+'/trace?cableId='+fiber.id+'&endSide=start&core=3',null,viewer),{status:404});
+  await pool.query("INSERT INTO user_company_access(user_id,company_id) VALUES('geo-viewer','geo-a')");
   assert.deepEqual(t.directions[0].hops.map(h=>h.kind),['cable','splice','cable','panel']);
   assert.equal(t.directions[0].hops.at(-1).port,5);assert.equal(t.directions[0].hops.at(-1).adapter,3);assert.equal(t.directions[0].hops.at(-1).position,'upper');
   await call('DELETE','/optical/'+indoor.id+'/links/'+group.id);

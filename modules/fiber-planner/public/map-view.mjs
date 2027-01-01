@@ -1,3 +1,4 @@
+import {GEO_TRACE_CHOICE,projectGeographicTrace,traceMapDestinations} from './geo-trace.mjs';
 // Presentation only: normalized image center and zoom relative to the fitted image.
 // This preference never stores assets, geometry, scope grants or connection state.
 export const defaultView=()=>({x:.5,y:.5,zoom:1});
@@ -63,10 +64,50 @@ export function openTraceMaps({E,btn,L,request,pointId,query,owns,mount}){
  const base='/api/fiber-planner',dialog=E('dialog',{class:'fp-dialog','data-optical-trace-maps':''});
  dialog.style.width='min(1080px, 94vw)';
  const select=E('select',{'aria-label':L('Trace map','نقشه مسیر'),'data-trace-map-choice':''});
- const status=E('p',{role:'status','data-trace-map-status':''}),stage=E('div',{'data-trace-map-stage':''}),legend=E('div',{'data-trace-map-legend':''});
- const active=()=>dialog.isConnected&&dialog.open&&owns();let ticket=0;
- function clear(){stage.replaceChildren();legend.replaceChildren();select.replaceChildren();select.disabled=true;}
- function render(trace,map,geometry){
+ const status=E('p',{role:'status','data-trace-map-status':''}),stage=E('div',{'data-trace-map-stage':''}),legend=E('div',{'data-trace-map-legend':''}),navigation=E('div',{class:'fp-toolbar','data-trace-map-navigation':''});
+ const active=()=>dialog.isConnected&&dialog.open&&owns();let ticket=0,disposeStage=()=>{};
+ function clear(){disposeStage();disposeStage=()=>{};stage.replaceChildren();legend.replaceChildren();navigation.replaceChildren();select.replaceChildren();select.disabled=true;}
+ function selectPoint(trace,pointId,current,label){
+  navigation.replaceChildren(E('strong',{text:label}));
+  const targets=traceMapDestinations(trace,pointId,current);
+  if(!targets.length){navigation.append(E('span',{text:L('No other traced map has this point.','این نقطه در نقشه دیگری از این مسیر جانمایی نشده است.')}));return;}
+  for(const m of targets)navigation.append(btn(m.id===GEO_TRACE_CHOICE?L('Open geographic map','باز کردن نقشه جغرافیایی'):L('Open plan: ','باز کردن پلان: ')+m.code+' · '+m.name,()=>load(m.id,pointId),{'data-trace-map-transition':m.id}));
+ }
+ function renderLegend(trace,segments){
+  const routes=new Map();
+  for(const s of segments)routes.set(s.direction+':'+s.cableId+':'+s.core,s);
+  for(const s of routes.values()){
+   const swatch=E('span',{class:'fp-swatch','aria-hidden':'true'});swatch.style.backgroundColor=traceColors[s.color]||'#888888';
+   legend.append(E('p',{},swatch,E('span',{text:' '+s.code+' · '+L('Core ','کور ')+s.core+' · '+L('Direction ','جهت ')+(s.direction+1)})));
+  }
+  for(const [i,d] of trace.directions.entries())legend.append(E('p',{'data-trace-map-stop':d.reason,text:L('Direction ','جهت ')+(i+1)+' · '+L('Trace stops: ','توقف ردیابی: ')+L(d.reason,{'panel':'پیوستگی بعدی پنل ثبت نشده','unconnected':'اتصال ثبت نشده','adapter-disconnected':'آداپتور قطع است','face-unknown':'سمت نامشخص','route-changed':'مسیر تغییر کرده','route-unavailable':'مسیر نامشخص','loop':'حلقه','limit':'محدودیت'}[d.reason]||d.reason)}));
+ }
+ function renderGeographic(trace,projection,anchor,n){
+  const frame=E('iframe',{src:base+'/geographic/frame?trace=1',title:L('Geographic optical trace','ردیابی نوری جغرافیایی'),'data-trace-geographic-frame':''});
+  frame.style.cssText='display:block;width:100%;height:min(56vh,520px);border:1px solid var(--border,#8194a6);border-radius:8px';
+  const tiles=E('input',{type:'checkbox','aria-label':L('Show online basemap','نمایش نقشه زمینه آنلاین')});
+  const readyStatus=E('span',{role:'status',text:L('Loading geographic view…','در حال بارگذاری نمای جغرافیایی…')});
+  stage.append(E('div',{class:'fp-toolbar'},E('label',{},tiles,' ',L('Show online basemap (optional)','نمایش نقشه زمینه آنلاین (اختیاری)')),readyStatus),frame);
+  let selected=anchor||'',ready=false;
+  const lines=projection.segments.map(s=>({...s,coreColor:s.color,color:traceColors[s.color]||'#888888',dash:true,highlight:true}));
+  const send=(fit=false,focus=null)=>{if(!active()||n!==ticket||!ready)return;frame.contentWindow?.postMessage({type:'ems:fiber:geo:data',points:projection.points,lines,draft:[],selected,mode:'view',fa:L('en','fa')==='fa',fit,focus,showTiles:tiles.checked},location.origin);};
+  const choose=id=>{const p=projection.points.find(x=>x.id===id);if(!p)return;selected=id;selectPoint(trace,id,GEO_TRACE_CHOICE,p.code+' · '+p.name);send();};
+  const listener=e=>{if(!active()||n!==ticket||e.origin!==location.origin||e.source!==frame.contentWindow)return;
+   if(e.data?.type==='ems:fiber:geo:ready'){if(ready)return;ready=true;readyStatus.textContent='';const p=projection.points.find(x=>x.id===selected);send(!p,p||null);if(p)selectPoint(trace,p.id,GEO_TRACE_CHOICE,p.code+' · '+p.name);}
+   else if(e.data?.type==='ems:fiber:geo:select')choose(e.data.id);
+  };
+  window.addEventListener('message',listener);frame.addEventListener('load',()=>{if(!ready)frame.contentWindow?.postMessage({type:'ems:fiber:geo:ping'},location.origin);});
+  tiles.addEventListener('change',()=>send());
+  const timer=setTimeout(()=>{if(active()&&n===ticket&&!ready)readyStatus.textContent=L('Geographic view did not initialize. Refresh.','نمای جغرافیایی بارگذاری نشد؛ دوباره دریافت کنید.');},10000);
+  disposeStage=()=>{clearTimeout(timer);window.removeEventListener('message',listener);};
+  renderLegend(trace,projection.segments);
+  const messages=[L('Dashed lines follow successive saved geographic points; not surveyed route geometry or measured length.','خط‌چین‌ها نقاط جغرافیایی متوالی ثبت‌شده را نشان می‌دهند؛ هندسه برداشت‌شده یا طول اندازه‌گیری‌شده نیستند.')];
+  if(!projection.segments.length)messages.push(L('No adjacent traced visits can be drawn.','هیچ دو نقطه متوالیِ مسیر قابل ترسیم نیست.'));
+  if(projection.missing)messages.push(L('Some adjacent visits have no geographic position; no shortcut is drawn.','بعضی نقاط متوالی مختصات جغرافیایی ندارند؛ میانبر ترسیم نمی‌شود.'));
+  if(trace.mapsTruncated)messages.push(L('Map results limited to 250.','نتایج به ۲۵۰ نقشه محدود شده است.'));
+  status.textContent=messages.join(' ');
+ }
+ function render(trace,map,geometry,anchor){
   const {width,height,dataUrl}=map.background;
   if(!Number.isFinite(width)||width<=0||!Number.isFinite(height)||height<=0||!dataUrl.startsWith('data:image/png;base64,'))throw new Error('Invalid map image');
   const projected=projectOpticalTrace(trace,map,geometry),svg=traceSvg('svg',{viewBox:'0 0 '+width+' '+height,role:'img','aria-label':L('Recorded optical route','مسیر نوری ثبت‌شده')});
@@ -79,17 +120,13 @@ export function openTraceMaps({E,btn,L,request,pointId,query,owns,mount}){
    svg.append(traceSvg('polyline',{...attrs,stroke:'#111827','stroke-width':7,'stroke-opacity':.8}),traceSvg('polyline',{...attrs,stroke:color,'stroke-width':4,...(s.schematic?{'stroke-dasharray':'7 5'}:{}),'data-trace-map-segment':s.cableId,'data-trace-core':s.core,'data-trace-core-color':s.color,'data-trace-direction':s.direction,'data-trace-from':s.from,'data-trace-to':s.to}));
   }
   for(const p of projected.markers){
-   const x=p.x*width,y=p.y*height,m=traceSvg('circle',{cx:x,cy:y,r:Math.max(width,height)/100,fill:'#fff',stroke:'#111827','stroke-width':2,'vector-effect':'non-scaling-stroke','data-trace-map-point':p.pointId});
+   const x=p.x*width,y=p.y*height,m=traceSvg('circle',{cx:x,cy:y,r:Math.max(width,height)/100,fill:'#fff',stroke:'#111827','stroke-width':2,'vector-effect':'non-scaling-stroke','data-trace-map-point':p.pointId,role:'button',tabindex:'0','aria-label':p.code+' · '+p.name});m.style.cssText='pointer-events:auto;cursor:pointer';if(anchor===p.pointId){m.setAttribute('stroke','#ef8518');m.setAttribute('stroke-width','4');}
+   const choose=()=>{selectPoint(trace,p.pointId,map.id,p.code+' · '+p.name);};m.addEventListener('click',choose);m.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose();}});
    const label=traceSvg('text',{x,y:y-Math.max(width,height)/55,'text-anchor':'middle','font-size':Math.max(width,height)/45,fill:'#fff',stroke:'#111827','stroke-width':3,'paint-order':'stroke', 'vector-effect':'non-scaling-stroke'});label.textContent=p.code;svg.append(m,label);
   }
   stage.append(board);
-  const routes=new Map();
-  for(const s of projected.segments)routes.set(s.direction+':'+s.cableId+':'+s.core,s);
-  for(const s of routes.values()){
-   const swatch=E('span',{class:'fp-swatch','aria-hidden':'true'});swatch.style.backgroundColor=traceColors[s.color]||'#888888';
-   legend.append(E('p',{},swatch,E('span',{text:' '+s.code+' · '+L('Core ','کور ')+s.core+' · '+L('Direction ','جهت ')+(s.direction+1)})));
-  }
-  for(const [i,d] of trace.directions.entries())legend.append(E('p',{'data-trace-map-stop':d.reason,text:L('Direction ','جهت ')+(i+1)+' · '+L('Trace stops: ','توقف ردیابی: ')+L(d.reason,{'panel':'پیوستگی بعدی پنل ثبت نشده','unconnected':'اتصال ثبت نشده','adapter-disconnected':'آداپتور قطع است','face-unknown':'سمت نامشخص','route-changed':'مسیر تغییر کرده','route-unavailable':'مسیر نامشخص','loop':'حلقه','limit':'محدودیت'}[d.reason]||d.reason)}));
+  renderLegend(trace,projected.segments);
+  const focused=projected.markers.find(p=>p.pointId===anchor);if(focused)selectPoint(trace,focused.pointId,map.id,focused.code+' · '+focused.name);
   const messages=[];
   if(!projected.segments.length)messages.push(L('No adjacent traced visits can be drawn on this map.','هیچ دو نقطه متوالیِ مسیر روی این نقشه قابل ترسیم نیست.'));
   if(projected.missing)messages.push(L('Some adjacent visits are not placed on this map; no shortcut is drawn.','بعضی نقاط متوالی روی این نقشه جانمایی نشده‌اند؛ میانبر ترسیم نمی‌شود.'));
@@ -98,34 +135,41 @@ export function openTraceMaps({E,btn,L,request,pointId,query,owns,mount}){
   if(trace.mapsTruncated)messages.push(L('Map results limited to 250.','نتایج به ۲۵۰ نقشه محدود شده است.'));
   status.textContent=messages.join(' ');
  }
- async function load(wanted){
+ async function load(wanted,anchor=null){
   const n=++ticket;clear();status.textContent=L('Loading authorized saved maps…','در حال دریافت نقشه‌های ذخیره‌شده مجاز…');
   try{
    const trace=await request(base+'/optical/'+encodeURIComponent(pointId)+'/trace?'+new URLSearchParams(query));
    if(!active()||n!==ticket)return;
-   if(!trace.mapChoices.length){status.textContent=L('No saved map placements for this trace.','برای این مسیر هیچ جانمایی نقشه ذخیره نشده است.');return;}
-   if(wanted&&!trace.mapChoices.some(m=>m.id===wanted))throw new Error('Map unavailable');
-   const id=wanted||trace.mapChoices[0].id;
-   const {item:map}=await request(base+'/maps/'+encodeURIComponent(id));
-   if(!active()||n!==ticket)return;
-   if(map.companyId!==trace.companyId||map.id!==id)throw new Error('Map unavailable');
-   const placements=new Set(map.placements.map(p=>p.pointId)),routes=new Set();
-   for(const d of trace.directions)for(const h of d.hops)if(h.kind==='cable'&&h.steps.some((s,i)=>i>0&&placements.has(s.pointId)&&placements.has(h.steps[i-1].pointId)))routes.add(h.routeId);
-   const geometry=new Map();
-   for(const routeId of routes){
-    const {item}=await request(base+'/maps/'+encodeURIComponent(id)+'/routes/'+encodeURIComponent(routeId)+'/geometry');
-    if(!active()||n!==ticket)return;geometry.set(routeId,item);
+   const projectedGeo=projectGeographicTrace(trace);
+   const choices=[...trace.mapChoices,...(projectedGeo.points.length?[{id:GEO_TRACE_CHOICE,code:L('Geographic map','نقشه جغرافیایی'),name:''}]:[])];
+   if(!choices.length){status.textContent=L('No saved map placements for this trace.','برای این مسیر هیچ جانمایی نقشه ذخیره نشده است.');return;}
+   if(wanted&&!choices.some(m=>m.id===wanted))throw new Error('Map unavailable');
+   const id=wanted||choices[0].id;
+   if(id===GEO_TRACE_CHOICE){
+    if(anchor&&!projectedGeo.points.some(p=>p.id===anchor))throw new Error('Shared point unavailable');
+    renderGeographic(trace,projectedGeo,anchor,n);
+   }else{
+    const {item:map}=await request(base+'/maps/'+encodeURIComponent(id));
+    if(!active()||n!==ticket)return;
+    if(map.companyId!==trace.companyId||map.id!==id||anchor&&!map.placements.some(p=>p.pointId===anchor))throw new Error('Map unavailable');
+    const placements=new Set(map.placements.map(p=>p.pointId)),routes=new Set();
+    for(const d of trace.directions)for(const h of d.hops)if(h.kind==='cable'&&h.steps.some((s,i)=>i>0&&placements.has(s.pointId)&&placements.has(h.steps[i-1].pointId)))routes.add(h.routeId);
+    const geometry=new Map();
+    for(const routeId of routes){
+     const {item}=await request(base+'/maps/'+encodeURIComponent(id)+'/routes/'+encodeURIComponent(routeId)+'/geometry');
+     if(!active()||n!==ticket)return;geometry.set(routeId,item);
+    }
+    render(trace,map,geometry,anchor);
    }
-   render(trace,map,geometry);
-   select.append(...trace.mapChoices.map(m=>E('option',{value:m.id,text:m.code+' · '+m.name})));select.value=id;select.disabled=false;
+   select.append(...choices.map(m=>E('option',{value:m.id,text:m.name?m.code+' · '+m.name:m.code})));select.value=id;select.disabled=false;
   }catch{if(active()&&n===ticket){clear();status.textContent=L('Map or trace unavailable. Refresh to check current access and revision.','نقشه یا مسیر در دسترس نیست؛ برای بررسی مجوز و نسخه فعلی دوباره دریافت کنید.');}}
  }
  select.onchange=()=>load(select.value);
  const refresh=btn(L('Refresh','دریافت مجدد'),()=>load(select.value||undefined),{'data-trace-map-refresh':''});
  const close=btn(L('Close map trace','بستن مسیر نقشه'),()=>dialog.close(),{'data-trace-map-close':''});
- dialog.append(E('h3',{text:L('Optical trace on saved maps','ردیابی نوری روی نقشه‌های ذخیره‌شده')}),E('p',{text:L('Change maps to follow the same recorded trace. A shared point alone does not connect fibers.','برای دنبال کردن همین مسیر ثبت‌شده نقشه را تغییر دهید. نقطه مشترک به تنهایی اتصال فیبر نیست.')}),E('div',{class:'fp-toolbar'},select,refresh,close),status,stage,legend);
- const observer=new MutationObserver(()=>{if(!active()){observer.disconnect();++ticket;if(dialog.open)dialog.close();dialog.remove();}});
- dialog.addEventListener('close',()=>{++ticket;observer.disconnect();dialog.remove();},{once:true});
+ dialog.append(E('h3',{text:L('Optical trace on saved maps','ردیابی نوری روی نقشه‌های ذخیره‌شده')}),E('p',{text:L('Change maps to follow the same recorded trace. A shared point alone does not connect fibers.','برای دنبال کردن همین مسیر ثبت‌شده نقشه را تغییر دهید. نقطه مشترک به تنهایی اتصال فیبر نیست.')}),E('div',{class:'fp-toolbar'},select,refresh,close),status,navigation,stage,legend);
+ const observer=new MutationObserver(()=>{if(!active()){observer.disconnect();++ticket;if(dialog.open)dialog.close();disposeStage();dialog.remove();}});
+ dialog.addEventListener('close',()=>{++ticket;disposeStage();observer.disconnect();dialog.remove();},{once:true});
  mount.append(dialog);dialog.showModal();observer.observe(document.body,{childList:true,subtree:true});load();
  return dialog;
 }
