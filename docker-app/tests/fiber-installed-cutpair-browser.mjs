@@ -8,7 +8,7 @@ import path from 'node:path';
 import {chromium,expect} from 'playwright/test';
 import fixture from '../../scripts/fiber-installed-fixture.cjs';
 const source=process.env.FIBER_SOURCE_SHA,app=process.env.FIBER_BROWSER_APP,phase=process.env.FIBER_BROWSER_PHASE;
-assert.equal(source,'e7113a2c213e9c2329e8545f1c0f5a363230e046');assert.ok(process.env.FIBER_EVIDENCE);assert.ok(['installed','rehearsal','fixture'].includes(phase));
+assert.equal(source,'e33fe31f1c7ced276b33be4089d6191b21197b93');assert.ok(process.env.FIBER_EVIDENCE);assert.ok(['installed','rehearsal','fixture'].includes(phase));
 let base,env;
 if(phase==='fixture'){
  assert.equal(app,'fixture');base='http://127.0.0.1:18927';env={EMS_ADMIN_USERNAME:'test-admin',EMS_ADMIN_PASSWORD:'Test-Password-01'};

@@ -11,7 +11,7 @@ import sys
 
 spec=importlib.util.spec_from_file_location('installed_activation',Path(__file__).with_name('fiber-installed-activation.py'))
 base=importlib.util.module_from_spec(spec);spec.loader.exec_module(base)
-SOURCE='e7113a2c213e9c2329e8545f1c0f5a363230e046'
+SOURCE='e33fe31f1c7ced276b33be4089d6191b21197b93'
 PREVIOUS='37db2be9cd4ba7ba821199859e4138d7812ab1a2f55f8dfdd4cd3b0c965139a5'
 CANDIDATE='ed65ad91ddf39ba272cdd109e99f5f549cc28da0073a799c84c44fdefbab89ca'
 TABLE='fiber_planner_midspan_cut_pairs'
