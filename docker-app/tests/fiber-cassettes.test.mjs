@@ -32,13 +32,27 @@ async function snapshot(pool){const r={};for(const table of ['cables','routes','
 test('Cassette migration adds empty placement tables without changing old graph, rows or migration hashes',async()=>{
  const pool=embedded(),dir=await mkdtemp(join(tmpdir(),'fiber-cassette-upgrade-'));
  try{
-  await mkdir(join(dir,'migrations'));for(const n of await readdir(join(moduleDir,'migrations')))if(n.endsWith('.sql')&&!n.startsWith('014-'))await copyFile(join(moduleDir,'migrations',n),join(dir,'migrations',n));
+  await mkdir(join(dir,'migrations'));for(const n of await readdir(join(moduleDir,'migrations')))if(n.endsWith('.sql')&&!n.startsWith('014-')&&!n.startsWith('023-'))await copyFile(join(moduleDir,'migrations',n),join(dir,'migrations',n));
   await migrateDatabase(pool);assert.deepEqual((await migrateModuleSchemas(pool,[{id:'fiber-planner',dir}])).failed,[]);await fixture(pool,handler(pool));
   const before=await snapshot(pool),ledger=(await pool.query('SELECT * FROM schema_migrations ORDER BY module_id,version')).rows;
-  assert.deepEqual(await migrateModuleSchemas(pool,[{id:'fiber-planner',dir:moduleDir}]),{failed:[],applied:[{moduleId:'fiber-planner',version:'014-splice-cassettes'}]});
-  assert.deepEqual(await snapshot(pool),before);assert.deepEqual((await pool.query("SELECT * FROM schema_migrations WHERE version<>'014-splice-cassettes' ORDER BY module_id,version")).rows,ledger);
+  assert.deepEqual(await migrateModuleSchemas(pool,[{id:'fiber-planner',dir:moduleDir}]),{failed:[],applied:[{moduleId:'fiber-planner',version:'014-splice-cassettes'},{moduleId:'fiber-planner',version:'023-midspan-cassette-positions'}]});
+  assert.deepEqual(await snapshot(pool),before);assert.deepEqual((await pool.query("SELECT * FROM schema_migrations WHERE version NOT IN ('014-splice-cassettes','023-midspan-cassette-positions') ORDER BY module_id,version")).rows,ledger);
   for(const name of ['cassettes','splice_positions'])assert.equal((await pool.query('SELECT count(*)::int AS n FROM fiber_planner_'+name)).rows[0].n,0);
   assert.deepEqual(await migrateModuleSchemas(pool,[{id:'fiber-planner',dir:moduleDir}]),{failed:[],applied:[]});
+ }finally{await pool.end();await rm(dir,{recursive:true,force:true});}
+});
+
+test('Migration 023 backfills existing occupied slots without touching legacy splice positions',async()=>{
+ const pool=embedded(),dir=await mkdtemp(join(tmpdir(),'fiber-mid-cassette-upgrade-'));
+ try{
+  await mkdir(join(dir,'migrations'));for(const n of await readdir(join(moduleDir,'migrations')))if(n.endsWith('.sql')&&!n.startsWith('023-'))await copyFile(join(moduleDir,'migrations',n),join(dir,'migrations',n));
+  await migrateDatabase(pool);assert.deepEqual((await migrateModuleSchemas(pool,[{id:'fiber-planner',dir}])).failed,[]);
+  const f=await fixture(pool,handler(pool)),cassette=await handler(pool)('POST',f.path+'/cassettes',{code:'C-OLD',name:'Old cassette',capacity:4});
+  await pool.query('INSERT INTO fiber_planner_splice_positions(link_id,company_id,point_id,cassette_id,position,revision) VALUES($1,$2,$3,$4,2,1)',[f.links[0].id,'cassette-a',f.points[1].id,cassette.id]);
+  const rows=(await pool.query('SELECT * FROM fiber_planner_splice_positions')).rows,graph=await snapshot(pool);
+  assert.deepEqual(await migrateModuleSchemas(pool,[{id:'fiber-planner',dir:moduleDir}]),{failed:[],applied:[{moduleId:'fiber-planner',version:'023-midspan-cassette-positions'}]});
+  assert.deepEqual((await pool.query('SELECT * FROM fiber_planner_splice_positions')).rows,rows);assert.deepEqual(await snapshot(pool),graph);
+  assert.deepEqual((await pool.query('SELECT cassette_id::text,c.position,legacy_link_id::text,midspan_link_id FROM fiber_planner_cassette_slot_claims c')).rows,[{cassette_id:cassette.id,position:2,legacy_link_id:f.links[0].id,midspan_link_id:null}]);
  }finally{await pool.end();await rm(dir,{recursive:true,force:true});}
 });
 

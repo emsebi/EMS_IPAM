@@ -60,7 +60,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  const occupied=e=>data?.links.find(l=>[l.a,l.b].some(x=>endpointKeys(x,x.panelFace??l.panelFace).some(k=>endpointKeys(e).includes(k))));
  const pending=e=>drafts.some(d=>draftLanes(d).some(r=>[r.a,r.b].some(x=>endpointKeys(x).some(k=>endpointKeys(e).includes(k)))));
  const statusNames=e=>boundaryAt(e)?L('Handoff ','مرز اتصال ')+boundaryAt(e).code:midOccupied(e)?(midOccupied(e).stale?L('Needs review','نیازمند بازبینی'):midOccupied(e).kind==='midspan-panel'?L('Intermediate panel termination','اتصال برش میانی به پنل'):L('Intermediate splice','فیوژن میانی')):occupied(e)?(occupied(e).stale?L('Needs review','نیازمند بازبینی'):L('Connected','متصل')):pending(e)?L('Draft','آماده ذخیره'):L('Free','آزاد');
- const cassettes=cassetteView({E,btn,L,request,base,active,selectLink:l=>choose(l.a),refresh:()=>load(),setBusy:value=>setBusy(value)});
+ const cassettes=cassetteView({E,btn,L,request,base,active,selectLink:l=>{if(l.kind==='splice'){mode='splice';modeSelect.value=mode;choose(l.a);}else{inspectMid(l);midBoard.scrollIntoView({block:'nearest'});}},refresh:()=>load(),setBusy:value=>setBusy(value)});
  const reset=()=>{cassettes.invalidate();delete dialog.dataset.handoffSensitive;trace.replaceChildren();traceTicket++;};
  const clearSelection=()=>{chosenCore=chosenPeer=chosenPort=chosenLink=traceOrigin=null;focusWires=true;reset();};
  const target=()=>mode==='splice'?chosenPeer:chosenPort;
@@ -286,7 +286,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  function inspectMid(l){
   const c=data?.midspan.cuts.find(x=>x.id===l.a.cutId&&!x.stale),e=targetFrom(l.b);
   if(!c||!e||l.stale){midMessage.textContent=L('Needs route review.','نیازمند بازبینی مسیر.');return;}
-  selectMidCut(c);spliceSide.value=l.a.cutSide;spliceEnd.value=targetKey(e);if(!e.panelId)midTubes.b=buildLayout({cableId:e.cableId,...e.profile}).find(t=>t.cores.some(x=>x.number===l.b.core))?.number??null;midSelected=null;midFocus=l.id;spliceActions();
+  clearSelection();selectMidCut(c);spliceSide.value=l.a.cutSide;spliceEnd.value=targetKey(e);if(!e.panelId)midTubes.b=buildLayout({cableId:e.cableId,...e.profile}).find(t=>t.cores.some(x=>x.number===l.b.core))?.number??null;midSelected=null;midFocus=l.id;spliceActions();
  }
  function midCoreBank(into,role,cable,cut,end){
   const isA=role==='a',isCut=isA||!!end?.cutSide,side=isA?spliceSide.value:end?.cutSide,layout=buildLayout({cableId:cable.cableId,...cable.profile}),direct=cable.profile.construction==='direct';
@@ -365,7 +365,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   if(e?.panelId)midPanelBank(midB,e);else if(e)midCoreBank(midB,'b',e,c,e);else midB.append(E('p',{text:L('Record another cable end, cut side or panel at this point.','سر کابل مستقل، سمت برش یا پچ پنل را در همین نقطه ثبت کنید.')}));
   for(const el of spliceRows.querySelectorAll('[data-midsplice-remove]'))el.disabled=blocked||midPending();
   for(const el of spliceRows.querySelectorAll('[data-midsplice-trace],[data-midsplice-inspect]'))el.disabled=busy||!active();
-  requestAnimationFrame(drawMid);
+  updateCassettes();requestAnimationFrame(drawMid);
  }
  function spliceTargets(){
   const keep=spliceEnd.value,cut=selectedCut();
@@ -382,7 +382,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   if([...spliceCut.options].some(o=>o.value===keep))spliceCut.value=keep;else if(selectedCut())selectMidCut(selectedCut());
   spliceTargets();
   spliceRows.replaceChildren(...saved.map(l=>E('div',{class:'fp-toolbar','data-midsplice-row':l.id},
-   E('span',{text:l.a.code+' / '+l.a.core+' · '+cutSideName(l.a.cutSide)+' ↔ '+midLabel(l.b)+' · '+(l.stale?L('Needs review','نیازمند بازبینی'):L('Saved','ذخیره‌شده'))}),
+   E('span',{text:l.a.code+' / '+l.a.core+' · '+cutSideName(l.a.cutSide)+' ↔ '+midLabel(l.b)+' · '+(l.stale?L('Needs review','نیازمند بازبینی'):L('Saved','ذخیره‌شده'))+(l.cassette?' · '+L('Cassette ','کاست ')+l.cassette.code+' / '+l.cassette.position:'')}),
    btn(L('Inspect drawing','نمایش در تصویر'),()=>{inspectMid(l);midBoard.scrollIntoView({block:'nearest'});},{'data-midsplice-inspect':l.id}),
    btn(L('Trace','ردیابی'),()=>{reset();traceOrigin=l.a;updateActions();traceButton.click();},{'data-midsplice-trace':l.id}),
    ...(isEditable()?[btn(L('Unlink connection','حذف اتصال'),()=>{if(!midBlocked()&&!midPending()&&confirm(L('Unlink only this connection? The cut remains documented.','فقط این اتصال حذف شود؟ برش ثبت‌شده باقی می‌ماند.')))spliceWrite('/'+l.id,{method:'DELETE'},L('Connection removed; cut remains recorded.','اتصال حذف شد؛ برش همچنان ثبت‌شده است.'));},{'data-midsplice-remove':l.id})]:[]))));
@@ -417,7 +417,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  dialog.append(E('header',{class:'fp-toolbar'},E('h3',{text:L('Inside: ','نمای داخلی: ')+(pointLabel||L('Selected point','نقطه انتخاب‌شده'))}),close),instructions,
   E('div',{class:'fp-toolbar'},E('label',{},L('Connection type: ','نوع اتصال: '),modeSelect),E('label',{},L('Panel face: ','سمت پنل: '),faceSelect),reload,allWires,midJump),status,patchDetails,selectors,wireLegend,board,
   E('details',{class:'fp-visual-range'},E('summary',{text:L('Connect a numbered range','اتصال یک بازه شماره‌دار')}),E('div',{class:'fp-toolbar'},E('label',{},L('Source from','مبدأ از'),rangeFirst),E('label',{},L('to','تا'),rangeLast),E('label',{},L('Destination starts at','مقصد از'),rangeTarget),rangeAdd)),
-  editor,E('div',{class:'fp-toolbar'},search,shown),bulkEditor,table,E('div',{class:'fp-visual-savebar'},count,undo,save),E('div',{class:'fp-toolbar'},traceButton,remove),cassettes.root,midRoot,trace,
+  editor,E('div',{class:'fp-toolbar'},search,shown),bulkEditor,table,E('div',{class:'fp-visual-savebar'},count,undo,save),E('div',{class:'fp-toolbar'},traceButton,remove),midRoot,cassettes.root,trace,
   E('p',{class:'fp-muted',text:L('Recorded cable ends only. A passing route is not a cut or splice. Use the passing-cable section for open cores. Switch interfaces are not edited here.','فقط سر کابل‌های ثبت‌شده؛ عبور مسیر، برش یا فیوژن نیست. کور باز را در بخش کابل عبوری ثبت کنید؛ اینترفیس سوئیچ در این نما ویرایش نمی‌شود.')}));
  function errorText(e){const messages={
   occupied:['An endpoint is occupied or already in the draft table.','سر اتصال اشغال است یا قبلاً در جدول پیش‌نویس آمده است.'],endpoint:['Select both cable ends, or a panel socket.','دو سر کابل یا سوکت پنل مقصد را انتخاب کنید.'],
@@ -524,7 +524,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  function choose(e,role='a'){
   if(busy||!active())return;
   if(normalBlocked()){status.textContent=L('Save or discard intermediate drafts first.','ابتدا پیش‌نویس فیوژن میانی را ذخیره یا لغو کنید.');return;}
-  traceOrigin=e;focusWires=true;
+  midFocus=null;traceOrigin=e;focusWires=true;
   if(boundaryAt(e)||midOccupied(e)){chosenLink=chosenCore=chosenPeer=chosenPort=null;reset();traceOrigin=e;status.textContent=label(e)+' · '+statusNames(e);render();return;}
   if(mode==='patch-cord'){
    reset();const link=occupied(e);chosenLink=link||null;
@@ -610,6 +610,10 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   select.onchange=()=>{patchFaces[role]=select.value;reset();render();};
   selectors.append(E('section',{},E('h4',{text:L('Patch cord end ','سر پچ‌کورد ')+(role==='a'?'1':'2')}),E('label',{},L('Panel','پنل'),panelSelect),E('label',{},L('Panel face','سمت پنل'),select)));into.append(E('h4',{text:L('Patch cord end ','سر پچ‌کورد ')+(role==='a'?'1':'2')}));panelCards(into,role,patchFaces[role],patchPanels[role]);
  }
+ function updateCassettes(){
+  const mid=(data?.midspanSplices?.splices||[]).find(l=>l.id===midFocus&&!l.stale&&!l.b.panelId);
+  cassettes.update(data,mid||chosenLink,isEditable()&&!busy&&!uncertain&&!drafts.length&&!hasText()&&!normalBlocked(),mode==='splice'||!!data?.midspanSplices?.splices.some(l=>!l.b.panelId));
+ }
  function render(){
   if(!active()||!data)return;board.dataset.mode=mode;
   instructions.textContent=L('Select cable A and cable B (or a panel socket). Each pair stays in the table and drawing. Save all once; no TX/RX is inferred.','کابل A و کابل B (یا سوکت پنل) را انتخاب کنید. هر جفت در جدول و تصویر باقی می‌ماند؛ همه را یک‌بار ذخیره کنید. TX/RX فرض نمی‌شود.');
@@ -623,7 +627,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   }}
   if(mode!=='patch-cord'&&!data.ends.length)cables.append(E('p',{text:L('No eligible cable ends. A passing route does not create an end.','سر کابل قابل اتصال وجود ندارد؛ عبور مسیر، سر کابل ایجاد نمی‌کند.')}));
   if(mode!=='splice'&&!data.panels.length)panels.append(E('p',{text:L('No panel recorded here. Create it in the connection details first.','پچ پنل این نقطه ثبت نشده؛ ابتدا آن را در جزئیات اتصالات ایجاد کنید.')}));
-  renderTable();suggestions();cassettes.update(data,chosenLink,isEditable()&&!drafts.length&&!hasText()&&!normalBlocked(),mode==='splice');updateActions();requestAnimationFrame(draw);
+  renderTable();suggestions();updateCassettes();updateActions();requestAnimationFrame(draw);
  }
  function draw(){
   if(!active()||!data)return;svg.replaceChildren();const rect=board.getBoundingClientRect();svg.setAttribute('viewBox',`0 0 ${rect.width} ${rect.height}`);

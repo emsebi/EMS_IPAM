@@ -65,7 +65,7 @@ export function createOpticalHandler({pool,json,readBody,audit,broadcast},{scope
   const n=Math.abs(e.last-e.first)+1,dir=e.last>=e.first?1:-1;return Array.from({length:n},(_,i)=>({...result,[result.cableId?'core':'port']:e.first+i*dir}));
  }
  return async(req,res,url,user,args)=>{
-  const match=url.pathname.match(/^\/api\/fiber-planner\/optical\/([^/]+)(?:\/(panels|links|batches|connections|patch-cords|adapters|cassettes|cassette-positions|handoffs|midspan|midspan-splices|trace)(?:\/([^/]+))?)?$/);
+  const match=url.pathname.match(/^\/api\/fiber-planner\/optical\/([^/]+)(?:\/(panels|links|batches|connections|patch-cords|adapters|cassettes|cassette-positions|midspan-cassette-positions|handoffs|midspan|midspan-splices|trace)(?:\/([^/]+))?)?$/);
   if(!match||!uuid(match[1]))throw fail('Point not found',404);
   const [,pointId,action,groupId]=match,method=req.method,body=['POST','PUT'].includes(method)?await readBody(req):null;
   const result=await txn(async db=>{
@@ -75,7 +75,7 @@ export function createOpticalHandler({pool,json,readBody,audit,broadcast},{scope
    if(method!=='GET')await db.query('SELECT id FROM companies WHERE id=$1 FOR UPDATE',[cid]);
    if(action==='midspan')return midspanOperation(db,{method,body,id:groupId,pointId,cid,fail});
    if(action==='handoffs')return handoffOperation(db,{method,body,url,id:groupId,pointId,cid,args,scope,fail,editable:user.role==='admin'});
-   if(['cassettes','cassette-positions'].includes(action))return cassetteOperation(db,{method,action,id:groupId,body,url,companyId:cid,pointId,fail});
+   if(['cassettes','cassette-positions','midspan-cassette-positions'].includes(action))return cassetteOperation(db,{method,action,id:groupId,body,url,companyId:cid,pointId,fail});
    const allRows=await readEnds(db,cid),all=new Map(allRows.map(e=>[endpointKey(e),e])),here=allRows.filter(e=>e.pointId===pointId);
    if(action==='midspan-splices')return midspanSpliceOperation(db,{method,body,id:groupId,pointId,cid,fail,here,mid:await readMidspan(db,cid,pointId,fail)});
    const panels=(await db.query(panelSql+(action==='trace'?'':' AND point_id=$2')+' ORDER BY code,id',action==='trace'?[cid]:[cid,pointId])).rows;

@@ -52,7 +52,7 @@ export function opticalWalker({ends,panels,links,adapters,current,cableHop,hando
      e={panelId:other.panelId,port:other.port,face:other.panelFace};
      hops.push(panelHop(p,e.port,e.face));edge='internal';continue;
     }
-    if(!e.panelId)hops.push({kind:'splice',pointId:mid.pointId,fromCore:e.core,toCore:other.core,midspan:true});
+    if(!e.panelId)hops.push({kind:'splice',pointId:mid.pointId,fromCore:e.core,toCore:other.core,midspan:true,...(mid.cassette?{cassette:mid.cassette}:{})});
     e={...other};edge='cable';continue;
    }
    if(e.cutId)return stop('midspan-cut');

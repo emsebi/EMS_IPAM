@@ -4,7 +4,8 @@ const columns='id::text,code,name,capacity,revision';
 export async function readCassettes(db,companyId,pointId){
  const cassettes=(await db.query('SELECT '+columns+' FROM fiber_planner_cassettes WHERE company_id=$1 AND point_id=$2 ORDER BY code,id',[companyId,pointId])).rows;
  const positions=(await db.query('SELECT link_id::text AS "linkId",cassette_id::text AS "cassetteId",position,revision FROM fiber_planner_splice_positions WHERE company_id=$1 AND point_id=$2 ORDER BY link_id',[companyId,pointId])).rows;
- return {cassettes,positions};
+ const midspanPositions=(await db.query('SELECT link_id::text AS "linkId",cassette_id::text AS "cassetteId",position,revision FROM fiber_planner_midspan_splice_positions WHERE company_id=$1 AND point_id=$2 ORDER BY link_id',[companyId,pointId])).rows;
+ return {cassettes,positions,midspanPositions};
 }
 // Invoked inside the existing scoped, company-serialized optical transaction.
 export async function cassetteOperation(db,{method,action,id,body,url,companyId,pointId,fail}){
@@ -30,14 +31,17 @@ export async function cassetteOperation(db,{method,action,id,body,url,companyId,
    const code=label(body.code,64),name=label(body.name,120);if(!code||!name)throw fail('Enter a cassette code and name');
    await db.query('UPDATE fiber_planner_cassettes SET code=$1,name=$2,revision=revision+1 WHERE id=$3',[code,name,id]);return result({before,after:{...before,code,name,revision:revision+1}},'cassette.update');
   }
-  if((await db.query('SELECT 1 FROM fiber_planner_splice_positions WHERE cassette_id=$1 LIMIT 1',[id])).rows.length)throw fail('Cassette has assigned splices. Release their positions before deletion.',409);
+  if((await db.query('SELECT 1 FROM fiber_planner_cassette_slot_claims WHERE cassette_id=$1 LIMIT 1',[id])).rows.length)throw fail('Cassette has assigned splices. Release their positions before deletion.',409);
   await db.query('DELETE FROM fiber_planner_cassettes WHERE id=$1',[id]);return result({id,deleted:1},'cassette.delete');
  }
- if(action==='cassette-positions'&&method==='PUT'&&uuid(id)){
+ if(['cassette-positions','midspan-cassette-positions'].includes(action)&&method==='PUT'&&uuid(id)){
+  const mid=action==='midspan-cassette-positions',table=mid?'fiber_planner_midspan_splice_positions':'fiber_planner_splice_positions';
   fields(['cassetteId','position','revision','cassetteRevision']);
   if(!int(body.revision,0))throw fail('Placement revision required');
-  const link=(await db.query("SELECT id FROM fiber_planner_optical_links WHERE company_id=$1 AND point_id=$2 AND id=$3 AND kind='splice' FOR SHARE",[companyId,pointId,id])).rows[0];if(!link)throw fail('Splice not found at this point',404);
-  const before=(await db.query('SELECT cassette_id::text AS "cassetteId",position,revision FROM fiber_planner_splice_positions WHERE link_id=$1 FOR UPDATE',[id])).rows[0]||{cassetteId:null,position:null,revision:0};
+  const lookup=async table=>(await db.query('SELECT id FROM '+table+' WHERE company_id=$1 AND point_id=$2 AND id=$3'+(mid?'':" AND kind='splice'")+' FOR SHARE',[companyId,pointId,id])).rows[0];
+  const end=mid?await lookup('fiber_planner_midspan_splices'):null,pair=mid?await lookup('fiber_planner_midspan_cut_pairs'):null;
+  if(mid?(!end&&!pair||end&&pair):!await lookup('fiber_planner_optical_links'))throw fail('Splice not found at this point',404);
+  const before=(await db.query('SELECT cassette_id::text AS "cassetteId",position,revision FROM '+table+' WHERE link_id=$1 FOR UPDATE',[id])).rows[0]||{cassetteId:null,position:null,revision:0};
   if(before.revision!==body.revision)throw fail('Splice placement changed. Refresh and review again.',409);
   if(body.cassetteId===null){if(body.position!==null||body.cassetteRevision!==null)throw fail('Release requires an empty cassette and position');}
   else{
@@ -48,8 +52,8 @@ export async function cassetteOperation(db,{method,action,id,body,url,companyId,
   }
   if(before.cassetteId===body.cassetteId&&before.position===body.position)throw fail('Splice placement is unchanged');
   const after={linkId:id,cassetteId:body.cassetteId,position:body.position,revision:before.revision+1};
-  await db.query(`INSERT INTO fiber_planner_splice_positions(link_id,company_id,point_id,cassette_id,position,revision) VALUES($1,$2,$3,$4,$5,$6)
-   ON CONFLICT(link_id) DO UPDATE SET cassette_id=EXCLUDED.cassette_id,position=EXCLUDED.position,revision=EXCLUDED.revision`,[id,companyId,pointId,after.cassetteId,after.position,after.revision]);
+  await db.query(`INSERT INTO ${table}(link_id,company_id,point_id,cassette_id,position,revision${mid?',end_splice_id,pair_id':''}) VALUES($1,$2,$3,$4,$5,$6${mid?',$7,$8':''})
+   ON CONFLICT(link_id) DO UPDATE SET cassette_id=EXCLUDED.cassette_id,position=EXCLUDED.position,revision=EXCLUDED.revision`,[id,companyId,pointId,after.cassetteId,after.position,after.revision,...(mid?[end?id:null,pair?id:null]:[])]);
   return result({before,after},'cassette.placement');
  }
  throw fail('Cassette operation not found',404);

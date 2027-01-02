@@ -104,6 +104,35 @@ test('Scoped intermediate open cores persist, stop both directional traces and p
   assert.equal((await call('GET',midSplice,null,viewer)).splices.length,2);
   await assert.rejects(call('POST',p(1)+'/batches',{connections:[terminate(2)]}),{status:409});
   await assert.rejects(call('DELETE',mid(1)+'/'+cut.ids[0]),{status:409});
+  // Ordinary and midspan fusion positions compete for the same physical
+  // slot; no termination or optical edge is created by a placement.
+  const cas=await call('POST',p(1)+'/cassettes',{code:'MID-CAS',name:'Synthetic tray',capacity:4});
+  const feeder=(await call('POST','/cables?companyId=cut-a',{code:'FEED',name:'Ordinary end',fiberType:'SM',routeColor:'#1257d5',notes:'',tubes:[4]})).item;
+  await call('POST','/routes?companyId=cut-a',{code:'R-FEED',name:'Feed route',notes:'',allowRepeatedPoints:false,steps:[points[0],points[1]].map(p=>({pointId:p.id})),cableIds:[feeder.id]});
+  const feedEnd=(await call('GET',p(1))).ends.find(e=>e.cableId===feeder.id),range=(e,n)=>({...Object.fromEntries(['cableId','endSide','routeId','routeRevision','stepId'].map(k=>[k,e[k]])),first:n,last:n});
+  await call('POST',p(1)+'/links',{a:range(feedEnd,3),b:range(dropEnd,3)});
+  const regular=(await call('GET',p(1))).links.find(l=>l.kind==='splice');
+  const casPath=p(1)+'/cassettes',place=(id,pos,revision=0,ordinary=false,user=admin,point=1)=>call('PUT',p(point)+'/'+(ordinary?'cassette-positions':'midspan-cassette-positions')+'/'+id,{cassetteId:pos===null?null:cas.id,position:pos,revision,cassetteRevision:pos===null?null:1},user);
+  await place(regular.id,1,0,true);
+  await assert.rejects(place(spliced.ids[0],1),{status:409});
+  await assert.rejects(place(spliced.ids[0],2,0,false,viewer),{status:403});
+  await assert.rejects(place(spliced.ids[0],2,0,false,admin,2),{status:404});
+  await place(spliced.ids[0],2);await assert.rejects(place(regular.id,2,1,true),{status:409});
+  await assert.rejects(place(spliced.ids[0],3),{status:409});await assert.rejects(place(spliced.ids[0],5,1),{status:400});
+  await assert.rejects(place(spliced.ids[0],1,1),{status:409});
+  assert.deepEqual((await call('GET',casPath,null,viewer)).midspanPositions,[{linkId:spliced.ids[0],cassetteId:cas.id,position:2,revision:1}]);
+  await assert.rejects(call('DELETE',casPath+'/'+cas.id+'?revision=1'),{status:409});
+  await place(spliced.ids[0],3,1);
+  assert.equal((await trace(0,1)).hops.find(h=>h.kind==='splice').cassette.position,3);
+  assert.equal((await call('GET',p(3)+'/trace?'+new URLSearchParams({cableId:drop.id,endSide:'end',core:2}))).directions[0].hops.find(h=>h.kind==='splice').cassette.code,'MID-CAS');
+  // Database-level conflicts, even without the serialized HTTP handler.
+  await assert.rejects(pool.query('UPDATE fiber_planner_splice_positions SET position=3 WHERE link_id=$1',[regular.id]),e=>e.code==='23505');
+  await assert.rejects(pool.query('UPDATE fiber_planner_midspan_splice_positions SET position=1 WHERE link_id=$1',[spliced.ids[0]]),e=>e.code==='23505');
+  if(process.env.FIBER_TEST_DATABASE_URL){
+   const race=await Promise.allSettled([pool.query('UPDATE fiber_planner_splice_positions SET position=4 WHERE link_id=$1',[regular.id]),pool.query('UPDATE fiber_planner_midspan_splice_positions SET position=4 WHERE link_id=$1',[spliced.ids[0]])]);
+   assert.equal(race.filter(x=>x.status==='fulfilled').length,1);assert.equal(race.find(x=>x.status==='rejected').reason.code,'23505');
+  }
+  await call('DELETE',p(1)+'/connections/'+regular.id);
   const forward=await trace(0,1);assert.deepEqual(forward.hops.filter(h=>h.kind==='cable').map(h=>[h.code,h.core,h.steps.map(s=>s.code)]),[['C12',1,['ORIGIN','PASS1']],['DROP',2,['PASS1','DEST']]]);
   assert.equal(forward.hops.find(h=>h.kind==='splice').midspan,true);
   const reverse=(await call('GET',p(3)+'/trace?'+new URLSearchParams({cableId:drop.id,endSide:'end',core:2}))).directions[0];
@@ -114,7 +143,7 @@ test('Scoped intermediate open cores persist, stop both directional traces and p
   await assert.rejects(call('GET',p(2)+'/trace?'+new URLSearchParams({cutId:cut.ids[0],cutSide:'before'})),{status:404});
   const dropFacts=await call('GET','/cables/'+drop.id+'/cores');assert.deepEqual(dropFacts.connections.map(c=>c.core),[1,2]);
   assert.ok((await call('GET',reservations)).connections.some(c=>c.core===1&&c.endSide==='before'));
-  await call('DELETE',midSplice+'/'+spliced.ids[0]);assert.equal((await trace(0,1)).reason,'midspan-cut');
+  await call('DELETE',midSplice+'/'+spliced.ids[0]);assert.equal((await call('GET',casPath)).midspanPositions.length,0);assert.equal((await trace(0,1)).reason,'midspan-cut');
   assert.equal((await call('GET',midSplice)).splices.length,1);
   await call('DELETE',midSplice+'/'+spliced.ids[1]);assert.equal((await read(1)).cuts.length,2);
   // A second cable passes through the same point but has no real end here.
@@ -140,6 +169,10 @@ test('Scoped intermediate open cores persist, stop both directional traces and p
   const both=await call('POST',midSplice,{pairs:crossed});assert.equal(both.atomic,true);assert.equal(both.count,2);
   const cutPairs=(await call('GET',midSplice,null,viewer)).splices;assert.equal(cutPairs.length,2);
   assert.ok(cutPairs.every(l=>l.kind==='midspan-cut-pair'&&!l.stale&&l.b.cutId));
+  await place(both.ids[0],1);await place(both.ids[1],2);
+  assert.equal((await trace(0,1)).hops.find(h=>h.kind==='splice').cassette.position,1);
+  await place(both.ids[0],null,1);assert.equal((await trace(0,1)).hops.find(h=>h.kind==='splice').cassette,undefined);
+  assert.equal((await call('GET',midSplice)).splices.find(l=>l.id===both.ids[1]).cassette.position,2);
   await assert.rejects(call('POST',midSplice,{pairs:[pair(peerCuts.ids[1],'after',4)]}),{status:409});
   await assert.rejects(call('DELETE',mid(1)+'/'+peerCuts.ids[1]),{status:409});
   const peerTrace=async(i,n)=>(await call('GET',p(i)+'/trace?'+new URLSearchParams({cableId:peer.id,endSide:i===0?'start':'end',core:n}))).directions[0];
@@ -154,6 +187,8 @@ test('Scoped intermediate open cores persist, stop both directional traces and p
   await call('PUT','/routes/'+peerRoute.id,{revision:peerRoute.revision,code:peerRoute.code,name:'Reviewed peer revision',notes:'',allowRepeatedPoints:false,steps:peerRoute.steps.map(s=>({id:s.id,pointId:s.pointId})),cableIds:[peer.id]});
   assert.equal((await trace(0,2)).reason,'midspan-stale');assert.equal((await call('GET',midSplice)).splices[0].stale,true);
   await call('DELETE',midSplice+'/'+both.ids[1]);
+  assert.deepEqual((await call('GET',casPath)).midspanPositions,[]);
+  await call('DELETE',casPath+'/'+cas.id+'?revision=1');
   for(const id of peerCuts.ids)await call('DELETE',mid(1)+'/'+id);
   assert.equal((await read(1)).cuts.length,2);
 
@@ -180,6 +215,7 @@ test('Scoped intermediate open cores persist, stop both directional traces and p
   }
   const terminal=await call('POST',midSplice,{pairs:[t1,t2]});assert.equal(terminal.atomic,true);assert.equal(terminal.count,2);
   assert.ok((await call('GET',midSplice,null,viewer)).splices.every(l=>l.kind==='midspan-panel'&&l.b.panelId===localPanel.id&&!l.stale));
+  await assert.rejects(place(terminal.ids[0],1),{status:404});
   await assert.rejects(call('POST',midSplice,{pairs:[pair(cut.ids[0],'before',4)]}),{status:409});
   // Independent SQL insert attempts must also lose the common claim.
   const rawTerminal='INSERT INTO fiber_planner_midspan_panel_links(id,company_id,point_id,cut_id,cut_side,panel_id,port,face) VALUES($1,$2,$3,$4,$5,$6,$7,$8)';

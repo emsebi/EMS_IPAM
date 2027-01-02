@@ -276,7 +276,21 @@ try{
  await d.locator('[data-visual-close]').click();await page.reload();d=await open(page,points[1]);await expect(d.locator('[data-midsplice-row]')).toContainText('MID-SPUR');
  await expect(d.locator('[data-midsplice-wire=saved]')).toHaveCount(1);
  await d.locator('[data-midsplice-inspect]').click();await expect(d.locator('[data-midsplice-wire-focused=true]')).toHaveCount(1);await gutter();
- await d.locator('[data-midsplice-trace]').click();await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(2);await expect(d.locator('[data-visual-hop=cable]').last()).toContainText('PASS → DEST');
+ // Assign the selected cut-to-end fusion to a real numbered slot in the
+ // same cassette view used for ordinary splices; clicking a slot focuses it.
+ await d.locator('[data-cassette-add]').click();await d.locator('[data-cassette-code]').fill('MID-CAS');await d.locator('[data-cassette-name]').fill('کاست برش میانی');await d.locator('[data-cassette-capacity]').fill('4');await d.locator('[data-cassette-commit]').click();
+ await expect(d.locator('[data-cassette-slot]')).toHaveCount(4);await d.locator('[data-midsplice-inspect]').click();
+ await expect(d.locator('[data-cassette-selection]')).toContainText('MID-SPUR');
+ await d.locator('[data-cassette-slot="2"]').click();await d.locator('[data-cassette-review]').click();await d.locator('[data-cassette-confirm]').check();await d.locator('[data-cassette-save]').click();
+ await expect(d.locator('[data-cassette-slot="2"]')).toHaveAttribute('data-cassette-splice-kind','midspan-splice');
+ await d.locator('[data-visual-close]').click();await page.reload();d=await open(page,points[1]);
+ await expect(d.locator('[data-midsplice-row]')).toContainText('MID-CAS / 2');await d.locator('[data-cassette-slot="2"]').click();
+ await expect(d.locator('[data-midsplice-wire-focused=true]')).toHaveCount(1);
+ await expect(d.locator('[data-cassette-slot="2"]')).toHaveAttribute('data-selected','true');
+ await d.locator('[data-cassette-slot="2"]').scrollIntoViewIfNeeded();
+ await page.screenshot({path:'../docs/test-results/fiber-midspan-cassette-fa.png'});
+
+ await d.locator('[data-midsplice-trace]').click();await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(2);await expect(d.locator('[data-visual-hop=cable]').last()).toContainText('PASS → DEST');await expect(d.locator('[data-visual-hop=splice]')).toContainText('MID-CAS / 2');
  await page.screenshot({path:'../docs/test-results/fiber-visual-midspan-splice-fa.png'});
  await d.locator('[data-visual-close]').click();d=await open(page,points[0]);await core('a',1).click();await d.locator('[data-visual-run-trace]').click();
  await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(2);await expect(d.locator('[data-visual-hop=cable]').last()).toContainText('MID-SPUR / 2');
@@ -299,6 +313,13 @@ try{
  await expect(d.locator('[data-midsplice-wire=saved]')).toHaveCount(1);
  await d.locator('[data-visual-close]').click();await page.reload();d=await open(page,points[1]);
  await d.locator('[data-midsplice-inspect]').click();await expect(d.locator('[data-midsplice-wire=saved]')).toHaveCount(1);
+ await expect(d.locator('[data-cassette-slot="2"]')).toHaveAttribute('data-occupied','false');
+ await d.locator('[data-cassette-slot="3"]').click();await d.locator('[data-cassette-review]').click();await d.locator('[data-cassette-confirm]').check();await d.locator('[data-cassette-save]').click();
+ await expect(d.locator('[data-cassette-slot="3"]')).toHaveAttribute('data-cassette-splice-kind','midspan-cut-pair');
+ await d.locator('[data-cassette-slot="3"]').click();await expect(d.locator('[data-midsplice-wire-focused=true]')).toHaveCount(1);
+ await d.locator('[data-cassette-release]').click();await d.locator('[data-cassette-review]').click();await d.locator('[data-cassette-confirm]').check();await d.locator('[data-cassette-save]').click();
+ await expect(d.locator('[data-cassette-slot="3"]')).toHaveAttribute('data-occupied','false');await expect(d.locator('[data-midsplice-wire=saved]')).toHaveCount(1);
+
  await expect(d.locator('[data-midspan-restore]')).toHaveCount(2);
  for(const b of await d.locator('[data-midspan-restore]').all())await expect(b).toBeDisabled();
  await page.screenshot({path:'../docs/test-results/fiber-visual-midspan-cut-pair-fa.png'});

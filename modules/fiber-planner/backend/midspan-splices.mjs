@@ -34,7 +34,12 @@ export async function readMidspanSplices(db,company,point,fail){
   WHERE s.company_id=$1`+(point?' AND s.point_id=$2':'')+' ORDER BY s.id LIMIT 20001',point?[company,point]:[company])).rows;
  if(ends.length+pairs.length+terminals.length>20000)throw fail('Too many intermediate connections to load safely',409);
  const cutEnd=(r,side)=>({...Object.fromEntries(['cutId','cutSide','cableId','routeId','routeRevision','stepId','core','code'].map(k=>[k,r[side+k[0].toUpperCase()+k.slice(1)]])),pointId:r.pointId});
- return [...ends,...pairs.map(r=>({id:r.id,pointId:r.pointId,kind:'midspan-cut-pair',a:cutEnd(r,'a'),b:cutEnd(r,'b')})),...terminals.map(r=>({id:r.id,pointId:r.pointId,kind:'midspan-panel',a:cutEnd(r,'a'),b:{panelId:r.panelId,port:r.port,panelFace:r.panelFace,panelRevision:r.panelRevision,code:r.panelCode,pointId:r.pointId}}))];
+ const result=[...ends,...pairs.map(r=>({id:r.id,pointId:r.pointId,kind:'midspan-cut-pair',a:cutEnd(r,'a'),b:cutEnd(r,'b')})),...terminals.map(r=>({id:r.id,pointId:r.pointId,kind:'midspan-panel',a:cutEnd(r,'a'),b:{panelId:r.panelId,port:r.port,panelFace:r.panelFace,panelRevision:r.panelRevision,code:r.panelCode,pointId:r.pointId}}))];
+ const placements=(await db.query(`SELECT s.link_id::text AS "linkId",s.position,c.id::text,c.code,c.name FROM fiber_planner_midspan_splice_positions s
+ JOIN fiber_planner_cassettes c ON c.id=s.cassette_id AND c.company_id=s.company_id AND c.point_id=s.point_id WHERE s.company_id=$1`+(point?' AND s.point_id=$2':''),point?[company,point]:[company])).rows;
+ const byLink=new Map(placements.map(({linkId,...placement})=>[linkId,placement]));
+ for(const link of result)if(link.kind!=='midspan-panel'&&byLink.has(link.id))link.cassette=byLink.get(link.id);
+ return result;
 }
 const only=(v,keys)=>v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).every(k=>keys.includes(k));
 export const sameEnd=(a,b)=>!!b&&a.cableId===b.cableId&&a.endSide===b.endSide&&a.routeId===b.routeId&&a.routeRevision===b.routeRevision&&a.stepId===b.stepId;

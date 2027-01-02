@@ -1,6 +1,7 @@
 // A cassette records where an existing splice is stored, never an optical edge.
 export function cassetteView({E,btn,L,request,base,active,selectLink,refresh,setBusy}){
  const root=E('section',{class:'fp-cassettes','data-visual-cassettes':''}),status=E('p',{role:'status','data-cassette-status':''});
+ const selectedLabel=E('p',{'data-cassette-selection':'','aria-live':'polite'});
  const cards=E('div',{class:'fp-cassette-cards'}),form=E('form',{'data-cassette-form':'',hidden:true}),preview=E('section',{'data-cassette-preview':''});
  let data=null,selected=null,target=null,reviewed=null,editing=null,editable=false,busy=false;
  const code=E('input',{maxLength:64,required:true,'data-cassette-code':''}),name=E('input',{maxLength:120,required:true,'data-cassette-name':''}),capacity=E('input',{type:'number',min:1,max:288,value:24,required:true,'data-cassette-capacity':''});
@@ -13,19 +14,22 @@ export function cassetteView({E,btn,L,request,base,active,selectLink,refresh,set
  const review=btn(L('Preview position','پیش‌نمایش جایگاه'),()=>{
   if(!active()||busy||!editable||!selected||!target)return;
   const before=positionOf(selected.id),cassette=data.cassettes.find(c=>c.id===target.cassetteId);
-  reviewed={linkId:selected.id,cassetteId:target.cassetteId,position:target.position,revision:before?.revision||0,cassetteRevision:cassette?.revision??null};
+  reviewed={linkId:selected.id,mid:isMid(selected),cassetteId:target.cassetteId,position:target.position,revision:before?.revision||0,cassetteRevision:cassette?.revision??null};
   preview.replaceChildren(E('strong',{text:linkLabel(selected)+' → '+(cassette?cassette.code+' / '+target.position:L('Unassigned','بدون جایگاه'))}),E('p',{text:L('Only the physical placement changes. The splice and optical trace remain connected.','فقط جای فیزیکی تغییر می‌کند؛ فیوژن و اتصال نوری باقی می‌مانند.')}));confirm.checked=false;controls();
  },{'data-cassette-review':''});
  const save=btn(L('Save position','ذخیره جایگاه'),async()=>{
   if(!active()||busy||!editable||!reviewed||!confirm.checked)return;
-  const body={...reviewed},id=body.linkId;delete body.linkId;
-  await write(()=>request(base+'/cassette-positions/'+id,{method:'PUT',body:JSON.stringify(body)}));
+  const body={...reviewed},id=body.linkId,mid=body.mid;delete body.linkId;delete body.mid;
+  await write(()=>request(base+(mid?'/midspan-cassette-positions/':'/cassette-positions/')+id,{method:'PUT',body:JSON.stringify(body)}));
  },{'data-cassette-save':''});
  const release=btn(L('Release position','آزاد کردن جایگاه'),()=>{if(!busy&&editable&&selected){reset();target={cassetteId:null,position:null};controls();}},{'data-cassette-release':''});
  confirm.onchange=controls;
- root.append(E('div',{class:'fp-toolbar'},E('h4',{text:L('Splice cassettes','کاست‌های فیوژن')}),add),E('p',{text:L('Select a saved splice on the cable drawing, then a free cassette position. Click an occupied position to inspect its splice.','فیوژن ذخیره‌شده را روی کابل انتخاب کنید، سپس یک جایگاه آزاد کاست را بزنید. کلیک جایگاه پُر، فیوژن آن را نشان می‌دهد.')}),form,status,cards,E('div',{class:'fp-toolbar'},review,release),preview,E('label',{class:'fp-confirm'},confirm,L('I reviewed the placement','جایگاه را بررسی کردم')),save);
- const positionOf=id=>data?.positions.find(p=>p.linkId===id);
- const linkLabel=l=>[l.a,l.b].map(e=>(data?.ends.find(c=>c.cableId===e.cableId)?.code||'?')+'/'+e.core).join(' ↔ ');
+ root.append(E('div',{class:'fp-toolbar'},E('h4',{text:L('Splice cassettes','کاست‌های فیوژن')}),add),E('p',{text:L('Select a saved splice on the cable drawing, then a free cassette position. Click an occupied position to inspect its splice.','فیوژن ذخیره‌شده را روی کابل انتخاب کنید، سپس یک جایگاه آزاد کاست را بزنید. کلیک جایگاه پُر، فیوژن آن را نشان می‌دهد.')}),form,status,selectedLabel,cards,E('div',{class:'fp-toolbar'},review,release),preview,E('label',{class:'fp-confirm'},confirm,L('I reviewed the placement','جایگاه را بررسی کردم')),save);
+ const isMid=l=>['midspan-splice','midspan-cut-pair'].includes(l?.kind);
+ const positions=()=>[...(data?.positions||[]),...(data?.midspanPositions||[])];
+ const positionOf=id=>positions().find(p=>p.linkId===id);
+ const linkLabel=l=>[l.a,l.b].map(e=>(e.code||data?.ends.find(c=>c.cableId===e.cableId)?.code||'?')+'/'+e.core+(e.cutSide?' · '+(e.cutSide==='before'?L('Before cut','قبل برش'):L('After cut','بعد برش')):'')).join(' ↔ ');
+ const links=()=>[...(data?.links||[]),...(data?.midspanSplices?.splices||[]).filter(isMid)];
  function reset(){target=reviewed=null;confirm.checked=false;preview.replaceChildren();}
  function edit(c){if(busy||!editable)return;reset();editing=c;code.value=c?.code||'';name.value=c?.name||'';capacity.value=c?.capacity||24;form.hidden=false;controls();code.focus();}
  async function write(fn){
@@ -39,6 +43,7 @@ export function cassetteView({E,btn,L,request,base,active,selectLink,refresh,set
   await write(()=>request(base+'/cassettes'+(id?'/'+id:''),{method:id?'PUT':'POST',body:JSON.stringify(p)}));
  };
  function controls(){
+  selectedLabel.textContent=selected?L('Selected splice: ','فیوژن انتخاب‌شده: ')+linkLabel(selected):L('Select a saved fusion to assign a position.','برای تخصیص جایگاه، یک فیوژن ذخیره‌شده را انتخاب کنید.');
   add.disabled=busy||!editable;commit.disabled=busy||!editable;cancel.disabled=busy;code.disabled=name.disabled=busy||!editable;capacity.disabled=busy||!editable||!!editing;
   review.disabled=busy||!editable||!selected||!target;confirm.disabled=busy||!editable||!reviewed;save.disabled=busy||!editable||!reviewed||!confirm.checked;
   release.disabled=busy||!editable||!selected||!positionOf(selected.id)?.cassetteId;
@@ -53,18 +58,18 @@ export function cassetteView({E,btn,L,request,base,active,selectLink,refresh,set
     await write(()=>request(base+'/cassettes/'+c.id+'?revision='+c.revision,{method:'DELETE'}));
    },{'data-cassette-delete':c.id})));
    for(let n=1;n<=c.capacity;n++){
-    const p=data.positions.find(p=>p.cassetteId===c.id&&p.position===n),link=p&&data.links.find(l=>l.id===p.linkId);
+    const p=positions().find(p=>p.cassetteId===c.id&&p.position===n),link=p&&links().find(l=>l.id===p.linkId);
     const b=btn('',()=>{
      if(busy)return;if(link){selectLink(link);return;}
      if(!editable||!selected){status.textContent=L('Select a saved splice first.','ابتدا یک فیوژن ذخیره‌شده انتخاب کنید.');return;}
      reset();target={cassetteId:c.id,position:n};render();controls();
-    },{'data-cassette-slot':n,'data-cassette-owner':c.id,'data-occupied':String(!!p),'data-selected':String(!!p&&p.linkId===selected?.id),'data-pending':String(target?.cassetteId===c.id&&target?.position===n),'aria-label':c.code+' / '+n+' · '+(link?linkLabel(link):L('Free','آزاد'))});
+    },{'data-cassette-slot':n,'data-cassette-owner':c.id,'data-occupied':String(!!p),'data-cassette-splice-kind':link?.kind||'','data-selected':String(!!p&&p.linkId===selected?.id),'data-pending':String(target?.cassetteId===c.id&&target?.position===n),'aria-label':c.code+' / '+n+' · '+(link?linkLabel(link):L('Free','آزاد'))});
     b.append(E('strong',{text:n}),E('small',{text:link?linkLabel(link):L('Free','آزاد')}));slots.append(b);
    }card.append(slots);cards.append(card);
   }
   if(!data.cassettes.length)cards.append(E('p',{text:L('No cassette recorded here.','کاستی در این نقطه ثبت نشده است.')}));
  }
  return {root,update(snapshot,link,allowed,visible){
-  root.hidden=!visible;editable=allowed;const changed=data!==snapshot||selected?.id!==link?.id||!visible;data=snapshot;selected=link?.kind==='splice'?link:null;if(changed)reset();render();controls();
+  root.hidden=!visible;editable=allowed;const changed=data!==snapshot||selected?.id!==link?.id||!visible;data=snapshot;selected=link?.kind==='splice'||isMid(link)?link:null;if(changed)reset();render();controls();
  },invalidate(){reset();controls();},setBusy(value){busy=value;controls();}};
 }
