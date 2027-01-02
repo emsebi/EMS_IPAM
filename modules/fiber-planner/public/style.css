@@ -159,3 +159,14 @@
  .fp-midsplice-board .fp-visual-cross i{display:none}
 }
 .fp-midsplice-wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:hidden}
+
+/* Physical termination: panel above the numbered open cores. */
+.fp-midsplice-board[data-target=panel]{display:flex;flex-direction:column;gap:82px}
+.fp-midsplice-board[data-target=panel]>.fp-visual-assets{width:100%;min-width:0}
+.fp-midsplice-board[data-target=panel]>.fp-visual-assets:has([data-midsplice-panel]){order:-1}
+.fp-midsplice-board[data-target=panel]>.fp-visual-assets>.fp-visual-cable{display:flex;flex-direction:column-reverse;align-items:stretch}
+.fp-midsplice-board[data-target=panel] .fp-visual-cable>h4{order:1}
+.fp-midsplice-board[data-target=panel] .fp-midsplice-profile{order:0}
+.fp-midsplice-board[data-target=panel] .fp-visual-cores{order:2;display:flex;flex-direction:row;flex-wrap:wrap;width:100%;box-sizing:border-box}
+.fp-midsplice-board[data-target=panel] .fp-visual-cores button{width:auto;min-width:35px}
+.fp-midsplice-board[data-target=panel] [data-midsplice-panel]{border:5px solid var(--line);border-radius:8px;min-width:0}

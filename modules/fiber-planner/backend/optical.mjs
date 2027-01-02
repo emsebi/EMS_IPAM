@@ -114,6 +114,7 @@ export function createOpticalHandler({pool,json,readBody,audit,broadcast},{scope
     // Never delete attached ends, even when their route evidence is stale.
     // The FK also rejects a concurrent attachment committed after our snapshot.
     if((await db.query('SELECT 1 FROM fiber_planner_handoff_socket_claims WHERE panel_id=$1 AND handoff_id IS NOT NULL LIMIT 1',[panel.id])).rows.length)throw fail('Panel has a recorded handoff. Unlink it before deleting the panel.',409);
+    if((await db.query('SELECT 1 FROM fiber_planner_midspan_panel_links WHERE panel_id=$1 LIMIT 1',[panel.id])).rows.length)throw fail('Panel has recorded intermediate terminations. Disconnect them before deleting the panel.',409);
     if((await db.query('SELECT 1 FROM fiber_planner_optical_ends WHERE panel_id=$1 LIMIT 1',[panel.id])).rows.length)throw fail('Panel has recorded connections. Review and disconnect them before deleting the panel.',409);
     if((await db.query('SELECT 1 FROM fiber_planner_adapter_continuity WHERE panel_id=$1 AND connected LIMIT 1',[panel.id])).rows.length)throw fail('Panel has recorded internal continuity. Review and disconnect it before deleting the panel.',409);
     // Only reviewed disconnected rows may be removed; the restrictive FK also
@@ -289,7 +290,7 @@ export function createOpticalHandler({pool,json,readBody,audit,broadcast},{scope
     };
     if(panelStart){
      const matches=(e,l)=>e.panelId===panel.id&&e.port===n&&(!q.has('face')||socketFaces(e.panelFace??l.panelFace).includes(q.get('face')));
-     const candidates=links.filter(l=>[l.a,l.b].some(e=>matches(e,l)));
+     const candidates=[...links,...midspanSplices].filter(l=>[l.a,l.b].some(e=>matches(e,l)));
      if(candidates.length>1)throw fail('Both faces have connections. Choose front or rear to trace.',409);
      const link=candidates[0],local=link&&[link.a,link.b].find(e=>matches(e,link));
      if(link?.kind==='patch-cord'&&!q.has('face')&&[link.a,link.b].every(e=>e.panelId===panel.id&&e.port===n))throw fail('Both faces have connections. Choose front or rear to trace.',409);

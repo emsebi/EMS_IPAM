@@ -39,7 +39,11 @@ export function createCoreReservations({pool,json,readBody,audit},{scope,fail}){
      UNION ALL SELECT b.core,s.b_side,a.route_revision<>r.revision OR b.route_revision<>q.revision
      FROM fiber_planner_midspan_cut_pairs s JOIN fiber_planner_midspan_cuts a ON a.id=s.a_cut JOIN fiber_planner_midspan_cuts b ON b.id=s.b_cut
      JOIN fiber_planner_routes r ON r.id=a.route_id JOIN fiber_planner_routes q ON q.id=b.route_id
-     WHERE b.cable_id=$1 AND b.company_id=$2 ORDER BY core,"endSide"`,scoped)).rows;
+     WHERE b.cable_id=$1 AND b.company_id=$2
+     UNION ALL SELECT x.core,s.cut_side,x.route_revision<>r.revision
+     FROM fiber_planner_midspan_panel_links s JOIN fiber_planner_midspan_cuts x ON x.id=s.cut_id
+     JOIN fiber_planner_routes r ON r.id=x.route_id AND r.company_id=x.company_id
+     WHERE x.cable_id=$1 AND x.company_id=$2 ORDER BY core,"endSide"`,scoped)).rows;
     const cuts=(await db.query(`SELECT x.core,x.route_revision<>r.revision AS stale
      FROM fiber_planner_midspan_cuts x JOIN fiber_planner_routes r ON r.id=x.route_id AND r.company_id=x.company_id
      WHERE x.cable_id=$1 AND x.company_id=$2 ORDER BY x.core,x.id`,scoped)).rows;

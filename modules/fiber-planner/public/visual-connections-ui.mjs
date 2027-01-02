@@ -55,11 +55,11 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  const entryFor=e=>e.panelId&&!['front','rear'].includes(e.panelFace)?null:catalog?.byKey.get(key(e));
  const label=e=>entryFor(e)?.value||(e.panelId?(data.panels.find(p=>p.id===e.panelId)?.code||e.panelId)+' / '+e.port+' · '+faceName(e.panelFace):(endFor(e)?.code||e.cableId)+' / '+L('Core ','کور ')+e.core);
  const boundaryAt=e=>(data?.handoffs||[]).find(h=>e.panelId===h.panelId&&e.port===h.port&&e.panelFace===h.face);
- const midOccupied=e=>e?.cableId&&e.endSide&&data?.midspanSplices?.splices.find(l=>!l.b.cutId&&e.cableId===l.b.cableId&&e.endSide===l.b.endSide&&e.core===l.b.core);
+ const midOccupied=e=>e&&data?.midspanSplices?.splices.find(l=>!l.b.cutId&&endpointKeys(l.b).some(k=>endpointKeys(e).includes(k)));
  const reviewData=()=>({...data,links:[...data.links,...(data.midspanSplices?.splices||[]).filter(l=>!l.b.cutId).map(l=>({...l,a:l.b,b:l.b})),...(data.handoffs||[]).map(h=>{const e={panelId:h.panelId,port:h.port,panelFace:h.face};return {id:h.id,kind:'handoff',a:e,b:e,panelFace:h.face};})]});
  const occupied=e=>data?.links.find(l=>[l.a,l.b].some(x=>endpointKeys(x,x.panelFace??l.panelFace).some(k=>endpointKeys(e).includes(k))));
  const pending=e=>drafts.some(d=>draftLanes(d).some(r=>[r.a,r.b].some(x=>endpointKeys(x).some(k=>endpointKeys(e).includes(k)))));
- const statusNames=e=>boundaryAt(e)?L('Handoff ','مرز اتصال ')+boundaryAt(e).code:midOccupied(e)?(midOccupied(e).stale?L('Needs review','نیازمند بازبینی'):L('Intermediate splice','فیوژن میانی')):occupied(e)?(occupied(e).stale?L('Needs review','نیازمند بازبینی'):L('Connected','متصل')):pending(e)?L('Draft','آماده ذخیره'):L('Free','آزاد');
+ const statusNames=e=>boundaryAt(e)?L('Handoff ','مرز اتصال ')+boundaryAt(e).code:midOccupied(e)?(midOccupied(e).stale?L('Needs review','نیازمند بازبینی'):midOccupied(e).kind==='midspan-panel'?L('Intermediate panel termination','اتصال برش میانی به پنل'):L('Intermediate splice','فیوژن میانی')):occupied(e)?(occupied(e).stale?L('Needs review','نیازمند بازبینی'):L('Connected','متصل')):pending(e)?L('Draft','آماده ذخیره'):L('Free','آزاد');
  const cassettes=cassetteView({E,btn,L,request,base,active,selectLink:l=>choose(l.a),refresh:()=>load(),setBusy:value=>setBusy(value)});
  const reset=()=>{cassettes.invalidate();delete dialog.dataset.handoffSensitive;trace.replaceChildren();traceTicket++;};
  const clearSelection=()=>{chosenCore=chosenPeer=chosenPort=chosenLink=traceOrigin=null;focusWires=true;reset();};
@@ -200,8 +200,10 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  const selectedCut=()=>data?.midspan.cuts.find(c=>c.id===spliceCut.value&&!c.stale);
  const occurrenceKey=(e,side)=>'cut:'+e.stepId+':'+e.cableId+':'+side;
  const cutTargets=()=> (data?.midspan.candidates||[]).filter(e=>data.midspan.cuts.some(c=>!c.stale&&c.cableId===e.cableId&&c.stepId===e.stepId)).flatMap(e=>['before','after'].map(cutSide=>({...e,cutSide})));
- const targetKey=e=>e.cutSide?occurrenceKey(e,e.cutSide):endKey(e);
- const targets=()=>[...(data?.ends||[]),...cutTargets()].filter(e=>e.cableId!==selectedCut()?.cableId);
+ const panelTargets=()=> (data?.panels||[]).flatMap(p=>['rear','front'].map(panelFace=>({...p,panelId:p.id,panelFace,panelRevision:p.revision})));
+ const targetTotal=e=>e.panelId?e.adapters*(e.duplex?2:1):e.profile.total;
+ const targetKey=e=>e.panelId?'panel:'+e.panelId+':'+e.panelFace:e.cutSide?occurrenceKey(e,e.cutSide):endKey(e);
+ const targets=()=>[...(data?.ends||[]),...cutTargets(),...panelTargets()].filter(e=>e.panelId||e.cableId!==selectedCut()?.cableId);
  const selectedEnd=()=>targets().find(e=>targetKey(e)===spliceEnd.value);
  const cutDescription=c=>{const o=occurrenceFor(c);return c.code+' · '+L('Core ','کور ')+c.core+(o?' · '+o.previousCode+' → '+o.nextCode+' · #'+(o.position+1):'');};
  const cutKey=(id,side)=>id+':'+side;
@@ -212,20 +214,21 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  const cutIdentity=c=>[c.cableId,c.routeId,c.routeRevision,c.stepId,c.core].join(':');
  const exactEnd=(a,b)=>a&&b&&['cableId','endSide','routeId','routeRevision','stepId'].every(k=>a[k]===b[k]);
  const findSavedCut=(c,side)=>c&&data?.midspanSplices?.splices.find(l=>[l.a,l.b].some(e=>e.cutId===c.id&&e.cutSide===side));
- const targetFrom=e=>e.cutId?cutTargets().find(x=>x.cableId===e.cableId&&x.stepId===e.stepId&&x.cutSide===e.cutSide):data?.ends.find(x=>exactEnd(e,x));
+ const targetFrom=e=>e.panelId?panelTargets().find(p=>p.panelId===e.panelId&&p.panelFace===e.panelFace&&p.panelRevision===e.panelRevision):e.cutId?cutTargets().find(x=>x.cableId===e.cableId&&x.stepId===e.stepId&&x.cutSide===e.cutSide):data?.ends.find(x=>exactEnd(e,x));
  const targetCut=(e,n)=>data?.midspan.cuts.find(c=>!c.stale&&c.cableId===e.cableId&&c.stepId===e.stepId&&c.core===n);
  const cutEnd=(c,side)=>({...c,cutId:c.id,cutSide:side});
- const sameTarget=(a,b)=>a.cutId?!!b.cutId&&a.cutId===b.cutId&&a.cutSide===b.cutSide&&cutIdentity(a)===cutIdentity(b):!b.cutId&&exactEnd(a,b)&&a.core===b.core;
+ const sameTarget=(a,b)=>a.panelId?!!b.panelId&&key(a)===key(b):a.cutId?!!b.cutId&&a.cutId===b.cutId&&a.cutSide===b.cutSide&&cutIdentity(a)===cutIdentity(b):!b.cutId&&exactEnd(a,b)&&a.core===b.core;
  const makePair=(c,side,e,n)=>{
   const peer=e.cutSide?targetCut(e,n):null;if(e.cutSide&&!peer)return null;
-  return {cutId:c.id,cutSide:side,cutIdentity:cutIdentity(c),end:peer?cutEnd(peer,e.cutSide):{...Object.fromEntries(['cableId','endSide','routeId','routeRevision','stepId'].map(k=>[k,e[k]])),core:n}};
+  return {cutId:c.id,cutSide:side,cutIdentity:cutIdentity(c),end:peer?cutEnd(peer,e.cutSide):e.panelId?{panelId:e.panelId,panelFace:e.panelFace,panelRevision:e.panelRevision,port:n}:{...Object.fromEntries(['cableId','endSide','routeId','routeRevision','stepId'].map(k=>[k,e[k]])),core:n}};
  };
  function pairError(p,queue=[]){
   if(!p)return L('Record the destination cut first.','ابتدا برش کور مقصد را ثبت کنید.');
   const c=data?.midspan.cuts.find(c=>c.id===p.cutId&&!c.stale),e=targetFrom(p.end);
   const peer=p.end.cutId?data?.midspan.cuts.find(x=>!x.stale&&x.id===p.end.cutId&&cutIdentity(x)===cutIdentity(p.end)):null;
-  if(!c||!e||p.cutIdentity!==cutIdentity(c)||c.cableId===e.cableId||!Number.isSafeInteger(p.end.core)||p.end.core<1||p.end.core>e.profile.total||(p.end.cutId&&!peer))return L('Endpoint changed; remove and select again.','سر اتصال تغییر کرده؛ حذف و دوباره انتخاب کنید.');
-  if(findSavedCut(c,p.cutSide)||(peer?findSavedCut(peer,p.end.cutSide):occupied(p.end)||midOccupied(p.end))||queue.some(q=>pairKeys(q).some(k=>pairKeys(p).includes(k))))return L('A cut side or destination is occupied.','سمت برش یا کور مقصد اشغال است.');
+  const n=p.end.panelId?p.end.port:p.end.core;
+  if(!c||!e||p.cutIdentity!==cutIdentity(c)||c.cableId===e.cableId||!Number.isSafeInteger(n)||n<1||n>targetTotal(e)||(p.end.cutId&&!peer))return L('Endpoint changed; remove and select again.','سر اتصال تغییر کرده؛ حذف و دوباره انتخاب کنید.');
+  if(findSavedCut(c,p.cutSide)||(peer?findSavedCut(peer,p.end.cutSide):occupied(p.end)||midOccupied(p.end)||boundaryAt(p.end))||queue.some(q=>pairKeys(q).some(k=>pairKeys(p).includes(k))))return L('A cut side or destination is occupied.','سمت برش یا کور مقصد اشغال است.');
   return '';
  }
  function addMidPairs(pairs){
@@ -240,7 +243,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  };
  function splicePairs(){
   const cut=selectedCut(),last=Number(spliceLast.value),first=Number(spliceFirst.value),end=selectedEnd();
-  if(!cut||!end||cut.cableId===end.cableId||!Number.isSafeInteger(last)||last<cut.core||last-cut.core>=288||!Number.isSafeInteger(first)||first<1||first+last-cut.core>end.profile.total)return null;
+  if(!cut||!end||cut.cableId===end.cableId||!Number.isSafeInteger(last)||last<cut.core||last-cut.core>=288||!Number.isSafeInteger(first)||first<1||first+last-cut.core>targetTotal(end))return null;
   const pairs=[];
   for(let n=cut.core;n<=last;n++){
    const c=data.midspan.cuts.find(x=>!x.stale&&x.cableId===cut.cableId&&x.stepId===cut.stepId&&x.core===n);
@@ -250,10 +253,10 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   return midDrafts.length+pairs.length<=288?pairs:null;
  }
  const spliceAdd=btn(L('Add range to drafts','افزودن بازه به پیش‌نویس'),()=>addMidPairs(splicePairs()),{'data-midsplice-range-add':''});
- const spliceSave=btn(L('Save intermediate splices','ذخیره فیوژن‌های میانی'),async()=>{
+ const spliceSave=btn(L('Save intermediate connections','ذخیره اتصال‌های میانی'),async()=>{
   if(midBlocked()||midUnknown||!midDrafts.length||midDrafts.some((p,i)=>pairError(p,midDrafts.slice(0,i))))return;
   const payload=midDrafts.map(({cutIdentity,...p})=>({...p,end:p.end.cutId?{cutId:p.end.cutId,cutSide:p.end.cutSide}:p.end}));setBusy(true);
-  try{const r=await request(base+'/midspan-splices',{method:'POST',body:JSON.stringify({pairs:payload})});if(!active())return;if(r.atomic!==true||r.count!==payload.length)throw Error('Unexpected save response');midDrafts=[];midMessage.textContent='';await load(L('Intermediate splices saved. The opposite cut sides remain independent.','فیوژن‌های میانی ذخیره شدند؛ سمت دیگر هر برش مستقل باقی ماند.'));}
+  try{const r=await request(base+'/midspan-splices',{method:'POST',body:JSON.stringify({pairs:payload})});if(!active())return;if(r.atomic!==true||r.count!==payload.length)throw Error('Unexpected save response');midDrafts=[];midMessage.textContent='';await load(L('Intermediate connections saved. The opposite cut sides remain independent.','اتصال‌های میانی ذخیره شدند؛ سمت دیگر هر برش مستقل باقی ماند.'));}
   catch(e){if(active()){midUnknown=true;await load(L('Save not confirmed. Refresh and review before any retry: ','ذخیره تأیید نشد؛ پیش از تلاش مجدد، تازه‌سازی و بررسی کنید: ')+errorText(e));}}finally{setBusy(false);}
  },{'data-midsplice-save':'',class:'btn primary'});
  const midBoard=E('div',{class:'fp-visual-board fp-midsplice-board','data-midsplice-board':'',dir:'ltr'}),midA=E('div',{class:'fp-visual-assets'}),midB=E('div',{class:'fp-visual-assets'}),midSvg=document.createElementNS(svg.namespaceURI,'svg');
@@ -264,11 +267,11 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  const midUndo=btn(L('Undo last pair','برگشت آخرین جفت'),()=>{if(!busy&&isEditable()&&!midUnknown){midDrafts.pop();midSelected=null;midFocus=null;render();}},{'data-midsplice-undo':''});
  const midDiscard=btn(L('Discard drafts','لغو پیش‌نویس‌ها'),()=>{if(!busy&&isEditable()&&!midUnknown){midDrafts=[];midSelected=null;midFocus=null;midMessage.textContent='';render();}},{'data-midsplice-discard':''});
  const spliceForm=E('div',{class:'fp-toolbar'},E('label',{},L('Cut core / occurrence','کور برش‌خورده / محل عبور'),spliceCut),E('label',{},L('Cut side','سمت برش'),spliceSide),
-  E('label',{},L('Other cable / end or cut side','کابل دیگر / انتها یا سمت برش'),spliceEnd));
- const rangeForm=E('div',{class:'fp-toolbar','data-midsplice-range':''},E('label',{},L('Through core','تا کور'),spliceLast),E('label',{},L('Destination starts at','کور مقصد از'),spliceFirst),spliceAdd,spliceSummary);
+  E('label',{},L('Destination cable / cut / panel socket','مقصد: کابل دیگر / سمت برش / سوکت پنل'),spliceEnd));
+ const rangeForm=E('div',{class:'fp-toolbar','data-midsplice-range':''},E('label',{},L('Through core','تا کور'),spliceLast),E('label',{},L('Destination core or socket starts at','کور یا سوکت مقصد از'),spliceFirst),spliceAdd,spliceSummary);
  const midQueue=E('div',{class:'fp-visual-table'},E('table',{},E('thead',{},E('tr',{},...['Source','Destination','Status','Action'].map((en,i)=>E('th',{text:L(en,['مبدأ','مقصد','وضعیت','عملیات'][i])})))),midQueueRows));
- const spliceRoot=E('section',{'data-midsplice-editor':'',hidden:true},E('h4',{text:L('Connect an intermediate cut to a different cable','فیوژن برش میانی به کابل دیگر')}),
-  E('p',{text:L('Click a recorded open core on A, then a free core on B. The cut side is explicit; uncut cores are not selectable. Dashed = draft; solid = saved.','روی کور باز ثبت‌شده در A و سپس کور آزاد در B کلیک کنید. سمت برش مشخص است؛ کورهای عبوری دست‌نخورده قابل انتخاب نیستند. خط‌چین پیش‌نویس، خط پیوسته ثبت‌شده است.')}),spliceForm,E('div',{class:'fp-toolbar'},midShowAll,midFocusStatus),midBoard,rangeForm,midMessage,midQueue,E('div',{class:'fp-toolbar'},midCount,midUndo,midDiscard,spliceSave),spliceRows);
+ const spliceRoot=E('section',{'data-midsplice-editor':'',hidden:true},E('h4',{text:L('Connect an intermediate cut to a cable or panel','اتصال برش میانی به کابل یا پنل')}),
+  E('p',{text:L('Click a recorded open core on A, then a free core or panel socket on B. The cut side and panel face are explicit. Dashed = draft; solid = saved.','روی کور باز ثبت‌شده در A و سپس کور آزاد یا سوکت پنل در B کلیک کنید. سمت برش و سمت پنل مشخص است. خط‌چین پیش‌نویس، خط پیوسته ثبت‌شده است.')}),spliceForm,E('div',{class:'fp-toolbar'},midShowAll,midFocusStatus),midBoard,rangeForm,midMessage,midQueue,E('div',{class:'fp-toolbar'},midCount,midUndo,midDiscard,spliceSave),spliceRows);
  const midJump=btn(L('Passing cable / midspan splices','کابل عبوری / فیوژن برش میانی'),()=>midRoot.scrollIntoView({block:'start'}),{'data-midspan-jump':'',hidden:true});
  function selectMidCut(c){
   spliceCut.value=c.id;spliceLast.value=c.core;const o=occurrenceFor(c);if(o)midTubes.a=buildLayout({cableId:o.cableId,...o.profile}).find(t=>t.cores.some(x=>x.number===c.core))?.number??null;
@@ -277,13 +280,13 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  function inspectMidDraft(p){
   const c=data?.midspan.cuts.find(x=>x.id===p.cutId&&!x.stale),e=targetFrom(p.end);
   if(busy||!active()||!c||!e||pairError(p,midDrafts.filter(q=>q!==p))){midMessage.textContent=L('Needs route review.','نیازمند بازبینی مسیر.');return;}
-  selectMidCut(c);spliceSide.value=p.cutSide;spliceEnd.value=targetKey(e);midTubes.b=buildLayout({cableId:e.cableId,...e.profile}).find(t=>t.cores.some(x=>x.number===p.end.core))?.number??null;
+  selectMidCut(c);spliceSide.value=p.cutSide;spliceEnd.value=targetKey(e);if(!e.panelId)midTubes.b=buildLayout({cableId:e.cableId,...e.profile}).find(t=>t.cores.some(x=>x.number===p.end.core))?.number??null;
   midSelected=null;midFocus=pairKey(p);spliceActions();
  }
  function inspectMid(l){
   const c=data?.midspan.cuts.find(x=>x.id===l.a.cutId&&!x.stale),e=targetFrom(l.b);
   if(!c||!e||l.stale){midMessage.textContent=L('Needs route review.','نیازمند بازبینی مسیر.');return;}
-  selectMidCut(c);spliceSide.value=l.a.cutSide;spliceEnd.value=targetKey(e);midTubes.b=buildLayout({cableId:e.cableId,...e.profile}).find(t=>t.cores.some(x=>x.number===l.b.core))?.number??null;midSelected=null;midFocus=l.id;spliceActions();
+  selectMidCut(c);spliceSide.value=l.a.cutSide;spliceEnd.value=targetKey(e);if(!e.panelId)midTubes.b=buildLayout({cableId:e.cableId,...e.profile}).find(t=>t.cores.some(x=>x.number===l.b.core))?.number??null;midSelected=null;midFocus=l.id;spliceActions();
  }
  function midCoreBank(into,role,cable,cut,end){
   const isA=role==='a',isCut=isA||!!end?.cutSide,side=isA?spliceSide.value:end?.cutSide,layout=buildLayout({cableId:cable.cableId,...cable.profile}),direct=cable.profile.construction==='direct';
@@ -307,24 +310,39 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
     if(saved){inspectMid(saved);return;}
     if(draft){inspectMidDraft(draft);return;}
     if(disabled)return;
-    if(isA){midSelected=c;midFocus=null;spliceCut.value=c.id;spliceLast.value=c.core;midMessage.textContent=L('Now select the destination core in cable B.','اکنون کور مقصد را در کابل B انتخاب کنید.');spliceActions();}
+    if(isA){midSelected=c;midFocus=null;spliceCut.value=c.id;spliceLast.value=c.core;midMessage.textContent=L('Now select the destination core or socket in B.','اکنون کور یا سوکت مقصد را در B انتخاب کنید.');spliceActions();}
     else if(midSelected)addMidPairs([makePair(midSelected,spliceSide.value,end,x.number)]);
    },{'data-midsplice-core':x.number,'data-midsplice-bank':role,'data-mid-key':e?midKey(e):role+':uncut:'+x.number,'data-connected':String(!!(saved||other)),'data-draft':String(!!draft),'data-midsplice-focused':String(!!midFocus&&(saved?.id===midFocus||(draft&&pairKey(draft)===midFocus))),'aria-pressed':String(isA&&!!c&&c.id===midSelected?.id),'aria-label':cable.code+' / '+x.number+' · '+colorName(x.color)+(x.marker?' · '+x.marker:'')+' · '+state,style:'--core-color:'+palette[colors.indexOf(x.color)],disabled}));
   }section.append(bank);into.append(section);
+ }
+ function midPanelBank(into,p){
+  const card=E('section',{class:'fp-visual-panel','data-midsplice-panel':p.panelId},E('h4',{text:'B · '+p.code+' · '+p.name+' · '+faceName(p.panelFace)})),sockets=E('div',{class:'fp-visual-sockets'});
+  for(let i=1;i<=p.adapters;i++){const pair=E('div',{class:'fp-visual-adapter','data-socket-stack':p.duplex?'2':'1'},E('small',{text:L('Adapter ','آداپتور ')+i}));
+   for(let j=0;j<(p.duplex?2:1);j++){
+    const port=(i-1)*(p.duplex?2:1)+j+1,e={panelId:p.panelId,port,panelFace:p.panelFace},saved=midOccupied(e),other=occupied(e)||boundaryAt(e),draft=midDrafts.find(q=>pairKeys(q).includes(midKey(e)));
+    const disabled=busy||!active()||(!saved&&!draft&&(midBlocked()||midUnknown||!!other||!midSelected));
+    pair.append(btn(String(port),()=>{if(saved)inspectMid(saved);else if(draft)inspectMidDraft(draft);else if(!disabled&&midSelected)addMidPairs([makePair(midSelected,spliceSide.value,p,port)]);},{
+     'data-midsplice-panel-port':port,'data-socket-lane':j,'data-mid-key':midKey(e),'data-connected':String(!!(saved||other)),'data-draft':String(!!draft),
+     'data-midsplice-focused':String(!!midFocus&&(saved?.id===midFocus||(draft&&pairKey(draft)===midFocus))),
+     'aria-label':label(e)+' · '+statusNames(e),disabled}));
+   }sockets.append(pair);
+  }
+  sockets.addEventListener('scroll',drawMid);card.append(sockets);into.append(card);
  }
  function drawMid(){
   midSvg.replaceChildren();if(!active()||!data||spliceRoot.hidden||!midBoard.getClientRects().length)return;
   const rect=midSvg.getBoundingClientRect();if(!rect.width||!rect.height)return;midSvg.setAttribute('viewBox','0 0 '+rect.width+' '+rect.height);
   const make=(tag,attrs)=>{const el=document.createElementNS(midSvg.namespaceURI,tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);return el;};
   const defs=make('defs',{});midSvg.append(defs);const nodes=new Map([...midBoard.querySelectorAll('[data-mid-key]')].map(e=>[e.dataset.midKey,e]));
-  const local=e=>{const r=e.getBoundingClientRect();return {left:r.left-rect.left,right:r.right-rect.left,top:r.top-rect.top,bottom:r.bottom-rect.top};};
+  const bounds=r=>({left:r.left-rect.left,right:r.right-rect.left,top:r.top-rect.top,bottom:r.bottom-rect.top});
+  const local=e=>{const r=bounds(e.getBoundingClientRect()),a=e.closest('[data-socket-stack]');return a?{...r,lane:Number(e.dataset.socketLane),stack:Number(a.dataset.socketStack),adapter:bounds(a.getBoundingClientRect())}:r;};
   const links=[...(data.midspanSplices?.splices||[]).filter(l=>!l.stale).map(l=>({id:l.id,cutId:l.a.cutId,cutSide:l.a.cutSide,end:l.b})),...midDrafts.filter((p,i)=>!pairError(p,midDrafts.slice(0,i))).map(p=>({...p,draft:true}))];
   const focused=l=>(l.draft?pairKey(l):l.id)===midFocus;
   const visible=links.filter(l=>nodes.has(cutKey(l.cutId,l.cutSide))&&nodes.has(midKey(l.end)));
   const hasFocus=visible.some(focused);midSvg.dataset.midspliceFocus=String(hasFocus);
   // Paint selected path last, above crossings. Both anchors face the empty central gutter.
   visible.sort((a,b)=>Number(focused(a))-Number(focused(b)));let n=0;
-  for(const l of visible){const a=nodes.get(cutKey(l.cutId,l.cutSide)),b=nodes.get(midKey(l.end));if(!a||!b)continue;const g=wireGeometry(local(a),local(b),'splice'),ca=a.style.getPropertyValue('--core-color'),cb=b.style.getPropertyValue('--core-color'),id='fp-mid-gradient-'+pointId+'-'+(++n),grad=make('linearGradient',{id,gradientUnits:'userSpaceOnUse',x1:g.start.x,y1:g.start.y,x2:g.end.x,y2:g.end.y});
+  for(const l of visible){const a=nodes.get(cutKey(l.cutId,l.cutSide)),b=nodes.get(midKey(l.end));if(!a||!b)continue;const g=wireGeometry(local(a),local(b),l.end.panelId?'termination':'splice'),ca=a.style.getPropertyValue('--core-color'),cb=l.end.panelId?ca:b.style.getPropertyValue('--core-color'),id='fp-mid-gradient-'+pointId+'-'+(++n),grad=make('linearGradient',{id,gradientUnits:'userSpaceOnUse',x1:g.start.x,y1:g.start.y,x2:g.end.x,y2:g.end.y});
    for(const [offset,c] of [['0%',ca],['50%',ca],['50%',cb],['100%',cb]])grad.append(make('stop',{offset,'stop-color':c}));defs.append(grad);
    const attrs={d:g.d,fill:'none','stroke-linecap':'round',...(l.draft?{'stroke-dasharray':'7 5'}:{})},width=focused(l)?5:3;
    const group=make('g',{'data-midsplice-wire-focused':String(focused(l)),opacity:hasFocus&&!focused(l)?'.15':'1'});
@@ -336,22 +354,22 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   spliceForm.hidden=!data?.midspan.cuts.some(c=>!c.stale);rangeForm.hidden=!isEditable();for(const el of [spliceCut,spliceSide,spliceEnd])el.disabled=busy||!active();
   for(const el of [spliceLast,spliceFirst])el.disabled=blocked;spliceAdd.disabled=blocked||!pairs;
   spliceSave.disabled=blocked||!midDrafts.length||midDrafts.some((p,i)=>pairError(p,midDrafts.slice(0,i)));midUndo.disabled=midDiscard.disabled=busy||!isEditable()||midUnknown||!midDrafts.length;
-  spliceSummary.textContent=pairs?L('Pairs ready: ','جفت آماده: ')+pairs.length+' · '+cutSideName(spliceSide.value)+' · '+midLabel(pairs[0].end)+' → '+midLabel(pairs.at(-1).end):L('Choose a recorded open side and a free core range on a different cable.','سمت کورهای باز ثبت‌شده و بازه آزاد کور کابل دیگر را انتخاب کنید.');
+  spliceSummary.textContent=pairs?L('Pairs ready: ','جفت آماده: ')+pairs.length+' · '+cutSideName(spliceSide.value)+' · '+midLabel(pairs[0].end)+' → '+midLabel(pairs.at(-1).end):L('Choose a recorded open side and free destination cores or sockets.','سمت کور باز ثبت‌شده و کور یا سوکت آزاد مقصد را انتخاب کنید.');
   midCount.textContent=L('Drafts ready to save: ','پیش‌نویس آماده ذخیره: ')+midDrafts.length+(midUnknown?L(' · Refresh and review',' · تازه‌سازی و بررسی لازم است'):'');
   midShowAll.disabled=!midFocus;
   midFocusStatus.textContent=midFocus?L('Selected pair emphasized','جفت انتخاب‌شده برجسته است'):L('All visible pairs','همهٔ جفت‌های قابل مشاهده');
   midQueueRows.replaceChildren(...midDrafts.map((p,i)=>{const c=data?.midspan.cuts.find(c=>c.id===p.cutId),err=pairError(p,midDrafts.slice(0,i));return E('tr',{'data-midsplice-draft':pairKey(p),'data-invalid':String(!!err)},E('td',{text:(c?cutDescription(c):p.cutId)+' · '+cutSideName(p.cutSide)}),E('td',{text:data?midLabel(p.end):p.end.cableId+' / '+p.end.core}),E('td',{text:err||L('Draft','پیش‌نویس')}),E('td',{},btn(L('Inspect drawing','نمایش در تصویر'),()=>{inspectMidDraft(p);midBoard.scrollIntoView({block:'nearest'});},{'data-midsplice-draft-inspect':'',disabled:busy||!!err}),btn(L('Remove','حذف'),()=>{if(!busy&&!midUnknown&&isEditable()){if(midFocus===pairKey(p))midFocus=null;midDrafts.splice(i,1);render();}},{disabled:busy||midUnknown||!isEditable(),'data-midsplice-draft-remove':''})));}));
   midA.replaceChildren();midB.replaceChildren();midSvg.replaceChildren();
-  const c=selectedCut(),o=occurrenceFor(c),e=selectedEnd();
+  const c=selectedCut(),o=occurrenceFor(c),e=selectedEnd();midBoard.dataset.target=e?.panelId?'panel':'cable';
   if(o)midCoreBank(midA,'a',o,c,e);else midA.append(E('p',{text:L('No current recorded open core.','کور باز معتبر ثبت نشده است.')}));
-  if(e)midCoreBank(midB,'b',e,c,e);else midB.append(E('p',{text:L('Record another cable end or cut side at this point.','سر کابل مستقل یا سمت برش کابل دیگر را در همین نقطه ثبت کنید.')}));
+  if(e?.panelId)midPanelBank(midB,e);else if(e)midCoreBank(midB,'b',e,c,e);else midB.append(E('p',{text:L('Record another cable end, cut side or panel at this point.','سر کابل مستقل، سمت برش یا پچ پنل را در همین نقطه ثبت کنید.')}));
   for(const el of spliceRows.querySelectorAll('[data-midsplice-remove]'))el.disabled=blocked||midPending();
   for(const el of spliceRows.querySelectorAll('[data-midsplice-trace],[data-midsplice-inspect]'))el.disabled=busy||!active();
   requestAnimationFrame(drawMid);
  }
  function spliceTargets(){
   const keep=spliceEnd.value,cut=selectedCut();
-  spliceEnd.replaceChildren(...targets().map(e=>E('option',{value:targetKey(e),text:e.code+' · '+e.name+' · '+(e.cutSide?L('Cut: ','برش: ')+cutSideName(e.cutSide)+' · '+(e.cutSide==='before'?e.previousCode:e.nextCode)+' · #'+(e.position+1):(e.endSide==='start'?L('start','ابتدا'):L('end','انتها')))+' · '+e.profile.total})));
+  spliceEnd.replaceChildren(...targets().map(e=>E('option',{value:targetKey(e),text:e.code+' · '+e.name+' · '+(e.panelId?L('Panel: ','پنل: ')+faceName(e.panelFace):e.cutSide?L('Cut: ','برش: ')+cutSideName(e.cutSide)+' · '+(e.cutSide==='before'?e.previousCode:e.nextCode)+' · #'+(e.position+1):(e.endSide==='start'?L('start','ابتدا'):L('end','انتها')))+' · '+targetTotal(e)})));
   if([...spliceEnd.options].some(o=>o.value===keep))spliceEnd.value=keep;
  }
  spliceCut.onchange=()=>{midSelected=null;midFocus=null;const c=selectedCut();if(c)selectMidCut(c);spliceActions();};
@@ -367,7 +385,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
    E('span',{text:l.a.code+' / '+l.a.core+' · '+cutSideName(l.a.cutSide)+' ↔ '+midLabel(l.b)+' · '+(l.stale?L('Needs review','نیازمند بازبینی'):L('Saved','ذخیره‌شده'))}),
    btn(L('Inspect drawing','نمایش در تصویر'),()=>{inspectMid(l);midBoard.scrollIntoView({block:'nearest'});},{'data-midsplice-inspect':l.id}),
    btn(L('Trace','ردیابی'),()=>{reset();traceOrigin=l.a;updateActions();traceButton.click();},{'data-midsplice-trace':l.id}),
-   ...(isEditable()?[btn(L('Unlink splice','حذف فیوژن'),()=>{if(!midBlocked()&&!midPending()&&confirm(L('Unlink only this splice? Both cut sides remain documented.','فقط این فیوژن حذف شود؟ برش ثبت‌شده باقی می‌ماند.')))spliceWrite('/'+l.id,{method:'DELETE'},L('Splice removed; cut remains recorded.','فیوژن حذف شد؛ برش همچنان ثبت‌شده است.'));},{'data-midsplice-remove':l.id})]:[]))));
+   ...(isEditable()?[btn(L('Unlink connection','حذف اتصال'),()=>{if(!midBlocked()&&!midPending()&&confirm(L('Unlink only this connection? The cut remains documented.','فقط این اتصال حذف شود؟ برش ثبت‌شده باقی می‌ماند.')))spliceWrite('/'+l.id,{method:'DELETE'},L('Connection removed; cut remains recorded.','اتصال حذف شد؛ برش همچنان ثبت‌شده است.'));},{'data-midsplice-remove':l.id})]:[]))));
   spliceActions();
  }
   const midRoot=E('section',{class:'fp-connection-editor','data-midspan-editor':'',hidden:true},E('h4',{text:L('Open cores in a passing cable','برش میانی کابل عبوری')}),

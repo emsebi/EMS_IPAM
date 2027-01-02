@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
+import {randomUUID} from 'node:crypto';
 import {PGlite} from '@electric-sql/pglite';
 import pg from 'pg';
 import {migrateDatabase,migrateModuleSchemas} from '../server/migrations.mjs';
@@ -155,6 +156,65 @@ test('Scoped intermediate open cores persist, stop both directional traces and p
   await call('DELETE',midSplice+'/'+both.ids[1]);
   for(const id of peerCuts.ids)await call('DELETE',mid(1)+'/'+id);
   assert.equal((await read(1)).cuts.length,2);
+
+  // A cut side can terminate on a numbered physical socket without
+  // inventing a cable end or assuming front/rear continuity.
+  const panelPair=(id,side,port,face='rear',revision=1,pid=localPanel.id)=>({cutId:id,cutSide:side,end:{panelId:pid,port,panelFace:face,panelRevision:revision}});
+  const t1=panelPair(cut.ids[0],'before',2),t2=panelPair(cut.ids[1],'before',1);
+  await assert.rejects(call('POST',midSplice,{pairs:[t1,t2]},viewer),{status:403});
+  await assert.rejects(call('POST',midSplice,{pairs:[panelPair(cut.ids[0],'before',1,'unknown')]}),{status:400});
+  await assert.rejects(call('POST',midSplice,{pairs:[panelPair(cut.ids[0],'before',1,'rear',1,panel.id)]}),{status:409});
+  await assert.rejects(call('POST',midSplice,{pairs:[t1,panelPair(cut.ids[1],'before',5)]}),{status:409});
+  await assert.rejects(call('POST',midSplice,{pairs:[t1,panelPair(cut.ids[1],'before',2)]}),{status:409});
+  assert.equal((await call('GET',midSplice)).splices.length,0);
+  await call('POST',p(1)+'/batches',{connections:[terminate(1)]});
+  await assert.rejects(call('POST',midSplice,{pairs:[t1,t2]}),{status:409});
+  assert.equal((await call('GET',midSplice)).splices.length,0);
+  const oldTerm=(await call('GET',p(1))).links[0];await call('DELETE',p(1)+'/connections/'+oldTerm.id);
+  if(process.env.FIBER_TEST_DATABASE_URL){
+   // Competing attachment kinds also share a DB uniqueness arbiter.
+   const race=await Promise.allSettled([call('POST',midSplice,{pairs:[t1]}),call('POST',p(1)+'/batches',{connections:[terminate(2)]})]);
+   assert.equal(race.filter(x=>x.status==='fulfilled').length,1);assert.equal(race.find(x=>x.status==='rejected').reason.status,409);
+   for(const l of (await call('GET',midSplice)).splices)await call('DELETE',midSplice+'/'+l.id);
+   for(const l of (await call('GET',p(1))).links)await call('DELETE',p(1)+'/connections/'+l.id);
+  }
+  const terminal=await call('POST',midSplice,{pairs:[t1,t2]});assert.equal(terminal.atomic,true);assert.equal(terminal.count,2);
+  assert.ok((await call('GET',midSplice,null,viewer)).splices.every(l=>l.kind==='midspan-panel'&&l.b.panelId===localPanel.id&&!l.stale));
+  await assert.rejects(call('POST',midSplice,{pairs:[pair(cut.ids[0],'before',4)]}),{status:409});
+  // Independent SQL insert attempts must also lose the common claim.
+  const rawTerminal='INSERT INTO fiber_planner_midspan_panel_links(id,company_id,point_id,cut_id,cut_side,panel_id,port,face) VALUES($1,$2,$3,$4,$5,$6,$7,$8)';
+  await assert.rejects(pool.query(rawTerminal,[randomUUID(),'cut-a',points[1].id,cut.ids[0],'before',localPanel.id,3,'rear']),e=>e.code==='23505');
+  await assert.rejects(pool.query(rawTerminal,[randomUUID(),'cut-a',points[1].id,cut.ids[0],'after',localPanel.id,2,'rear']),e=>e.code==='23505');
+  assert.equal((await pool.query('SELECT count(*)::int AS n FROM fiber_planner_cut_attachment_claims WHERE panel_link_id=ANY($1::uuid[])',[terminal.ids])).rows[0].n,2);
+
+  await assert.rejects(call('POST',p(1)+'/batches',{connections:[terminate(2)]}),{status:409});
+  await assert.rejects(call('DELETE',p(1)+'/panels/'+localPanel.id+'?revision=1'),{status:409});
+  await assert.rejects(call('DELETE',mid(1)+'/'+cut.ids[0]),{status:409});
+  const fromPanel=async(port,face)=> (await call('GET',p(1)+'/trace?'+new URLSearchParams({panelId:localPanel.id,port,...(face?{face}:{})}),null,viewer)).directions[0];
+  const atTerminal=await trace(0,1);assert.equal(atTerminal.reason,'panel');assert.deepEqual(atTerminal.hops.filter(h=>h.kind==='panel').map(h=>[h.port,h.face]),[[2,'rear']]);
+  assert.deepEqual(hops(await fromPanel(2,'rear')),[['C12',1,['PASS1','ORIGIN']]]);
+  assert.deepEqual(hops(await fromPanel(1,'rear')),[['C12',2,['PASS1','ORIGIN']]]);
+  assert.equal((await trace(3,1)).reason,'midspan-cut');
+  const frontTerm={...terminate(2),b:{...terminate(2).b,panelFace:'front'}};
+  await call('POST',p(1)+'/batches',{connections:[frontTerm]});
+  await assert.rejects(fromPanel(2),{status:409});
+  const front=(await call('GET',p(1))).links[0];
+  // Opposite faces do not join until the numbered adapter is documented.
+  assert.equal((await trace(0,1)).reason,'panel');
+  await call('PUT',p(1)+'/adapters/'+localPanel.id,{port:2,connected:true,revision:0,panelRevision:1});
+  assert.deepEqual(hops(await trace(0,1)),[['C12',1,['ORIGIN','PASS1']],['DROP',2,['PASS1','DEST']]]);
+  assert.deepEqual(hops((await call('GET',p(3)+'/trace?'+new URLSearchParams({cableId:drop.id,endSide:'end',core:2}))).directions[0]),[['DROP',2,['DEST','PASS1']],['C12',1,['PASS1','ORIGIN']]]);
+  await call('DELETE',p(1)+'/connections/'+front.id);
+  await call('PUT',p(1)+'/adapters/'+localPanel.id,{port:2,connected:false,revision:1,panelRevision:1});
+  assert.ok((await call('GET',reservations)).connections.some(c=>c.core===1&&c.endSide==='before'));
+  await call('PUT',p(1)+'/panels/'+localPanel.id,{code:'LOCAL',name:'Renamed panel',revision:1});
+  await assert.rejects(call('POST',midSplice,{pairs:[panelPair(cut.ids[0],'after',3)]}),{status:409});
+  assert.deepEqual(hops(await fromPanel(2,'rear')),[['C12',1,['PASS1','ORIGIN']]]);
+  await call('DELETE',midSplice+'/'+terminal.ids[0]);assert.equal((await trace(0,1)).reason,'midspan-cut');
+  await call('DELETE',midSplice+'/'+terminal.ids[1]);
+  // Socket and cut-side claims were released, not the physical cut.
+  const restored=await call('POST',midSplice,{pairs:[panelPair(cut.ids[0],'before',2,'rear',2)]});
+  await call('DELETE',midSplice+'/'+restored.ids[0]);assert.equal((await read(1)).cuts.length,2);
 
   await assert.rejects(call('DELETE',mid(2)+'/'+cut.ids[0]),{status:404});
   await assert.rejects(call('DELETE',mid(1)+'/'+cut.ids[0],null,viewer),{status:403});

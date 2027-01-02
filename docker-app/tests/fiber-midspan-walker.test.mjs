@@ -26,3 +26,24 @@ test('midspan splice crosses only the attached side and preserves reverse path a
  assert.equal((await walker([{...mid,b:{...mid.b,routeRevision:2}}])({...end('A','start'),core:1},'cable')).reason,'midspan-stale');
  later.routeRevision=2;assert.equal((await walk({...end('A','start'),core:1},'cable')).reason,'midspan-stale');
 });
+
+test('midspan panel attachment uses explicit socket face and traverses only recorded adapter',async()=>{
+ const end=(cableId,endSide)=>({cableId,endSide,routeId:cableId+'-route',routeRevision:1});
+ const A=['start','P','end'].map(pointId=>({pointId,stepId:'A-'+pointId})),B=['P','drop'].map(pointId=>({pointId,stepId:'B-'+pointId}));
+ const cut={id:'cut',cableId:'A',routeId:'A-route',routeRevision:1,core:1,pointId:'P',stepId:'A-P'};
+ const ends=new Map(['A','B'].flatMap(c=>['start','end'].map(s=>[JSON.stringify([c,s]),end(c,s)])));
+ const mid={pointId:'P',a:{...cut,cutId:cut.id,cutSide:'before'},b:{panelId:'PP',port:2,panelFace:'rear'}};
+ const ordinary={kind:'termination',panelFace:'front',a:{...end('B','start'),core:3},b:{panelId:'PP',port:2}};
+ const cuts=new Map([[JSON.stringify(['A',1]),[cut]]]);
+ const walker=adapters=>opticalWalker({ends,panels:[{id:'PP',pointId:'P',duplex:true,code:'PP'}],links:[ordinary],adapters,current:e=>!e.cableId||e.routeRevision===1,currentCut:e=>e.routeRevision===1,midspanSplices:[mid],
+  cableHop:async(e,core,origin)=>({kind:'cable',cableId:e.cableId,core,...cutCablePath(cuts,e,core,e.endSide==='start'?(e.cableId==='A'?A:B):[...(e.cableId==='A'?A:B)].reverse(),origin)})});
+ const origin={...end('A','start'),core:1},paths=r=>r.hops.filter(h=>h.kind==='cable').map(h=>[h.cableId,h.core,h.steps.map(s=>s.pointId)]);
+ const noAdapter=await walker([])(origin,'cable');assert.equal(noAdapter.reason,'panel');assert.equal(noAdapter.hops.at(-1).port,2);assert.equal(noAdapter.hops.at(-1).face,'rear');
+ assert.deepEqual(paths(await walker([])({panelId:'PP',port:2,face:'rear'},'external')),[['A',1,['P','start']]]);
+ assert.equal((await walker([])({panelId:'PP',port:1,face:'rear'},'external')).reason,'unconnected');
+ const withAdapter=walker([{panelId:'PP',port:2,connected:true,revision:1}]);
+ assert.deepEqual(paths(await withAdapter(origin,'cable')),[['A',1,['start','P']],['B',3,['P','drop']]]);
+ assert.deepEqual(paths(await withAdapter({...end('B','end'),core:3},'cable')),[['B',3,['drop','P']],['A',1,['P','start']]]);
+ assert.equal((await withAdapter({...end('A','end'),core:1},'cable')).reason,'midspan-cut');
+ assert.equal((await walker([{panelId:'PP',port:2,connected:false,revision:1}])(origin,'cable')).reason,'adapter-disconnected');
+});

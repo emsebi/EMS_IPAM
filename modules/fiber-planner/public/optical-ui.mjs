@@ -96,7 +96,8 @@ export function opticalUi({E,btn,L,request,pointId,pointLabel,owns,canEdit}){
     for(const p of data.panels){
      const d=E('details',{'data-optical-panel':p.id},E('summary',{text:p.code+' · '+p.name+' · '+p.adapters+' '+L('adapters','آداپتور')}));
      const handoffLinks=(data.handoffs||[]).filter(h=>h.panelId===p.id).map(h=>({id:h.id,kind:'handoff',a:{panelId:h.panelId,port:h.port,panelFace:h.face},b:{},panelFace:h.face}));
-     const connections=new Map();for(const l of [...data.links,...handoffLinks])for(const e of [l.a,l.b])if(e.panelId===p.id)for(const face of socketFaces(e.panelFace??l.panelFace))connections.set(e.port+':'+face,l);
+     const panelMidLinks=midspanSplices.splices.filter(l=>l.b.panelId===p.id);
+     const connections=new Map();for(const l of [...data.links,...handoffLinks,...panelMidLinks])for(const e of [l.a,l.b])if(e.panelId===p.id)for(const face of socketFaces(e.panelFace??l.panelFace))connections.set(e.port+':'+face,l);
      if(canEdit&&data.canEdit){
       const editor=E('div'),occupied=connections.size>0||data.adapters.some(a=>a.panelId===p.id&&a.connected);
       const removePanel=btn(L('Delete empty panel','حذف پنل خالی'),async()=>{
@@ -137,7 +138,7 @@ export function opticalUi({E,btn,L,request,pointId,pointLabel,owns,canEdit}){
      const stateNames={free:L('Free','آزاد'),connected:L('Connected','متصل'),unknown:faceName('unknown'),stale:L('Route changed','مسیر تغییر کرده')};
      const legend=E('div',{class:'fp-socket-legend','data-panel-socket-legend':p.id,'aria-label':L('Socket status counts','تعداد سوکت‌ها به تفکیک وضعیت')}),summary=E('p',{'data-panel-socket-summary':p.id,'aria-live':'polite'}),adapters=E('div',{class:'fp-cores'});
      const renderSockets=()=>{
-      const face=viewFace.value,view=panelSocketView(p,[...data.links,...handoffLinks],face,filter.value);adapters.replaceChildren();
+      const face=viewFace.value,view=panelSocketView(p,[...data.links,...handoffLinks,...panelMidLinks],face,filter.value);adapters.replaceChildren();
       legend.replaceChildren(...Object.entries(view.counts).map(([state,count])=>E('span',{'data-socket-state':state,'data-socket-count':state},E('i',{class:'fp-socket-dot','aria-hidden':'true'}),E('span',{text:stateNames[state]+': '+count}))));
       summary.textContent=faceName(face)+' · '+L('Showing ','نمایش ')+view.sockets.length+L(' of ',' از ')+view.total+L(' sockets',' سوکت');
       const groups=new Map();
@@ -161,7 +162,7 @@ export function opticalUi({E,btn,L,request,pointId,pointLabel,owns,canEdit}){
     }
    }
    body.append(traceOut);
-   if(canEdit&&data.canEdit&&data.panels.length)body.append(patchCordForm({E,btn,L,data,active,mutate,isBusy:()=>busy,onChange:clearTrace}));
+   if(canEdit&&data.canEdit&&data.panels.length)body.append(patchCordForm({E,btn,L,data:{...data,links:[...data.links,...midspanSplices.splices.filter(l=>l.b.panelId)]},active,mutate,isBusy:()=>busy,onChange:clearTrace}));
    if(!data.ends.length){body.append(E('p',{text:L('No eligible optical cable ends at this point. Assign a complete route first.','ابتدا یک مسیر کامل برای کابل ثبت کنید؛ این نقطه هنوز سر کابل قابل اتصال ندارد.')}));return;}
    const source=E('select',{'aria-label':L('Source cable','کابل مبدأ')},...data.ends.map((e,i)=>E('option',{value:String(i),text:label(e)})));
    const from=E('input',{type:'number',min:1,value:1}),to=E('input',{type:'number',min:1,value:1}),tube=E('select',{'aria-label':L('Tube or whole cable','تیوب یا کل کابل')});

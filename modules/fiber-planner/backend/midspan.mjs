@@ -44,7 +44,7 @@ export async function midspanOperation(db,{method,body,id,pointId,cid,fail}){
   return {companyId:cid,status:201,payload:{ids,count:ids.length,atomic:true},operation:'midspan.cut',auditDetails:{ids,cableId:c.cableId,stepId:c.stepId,first:body.first,last:body.last}};
  }
  if(method==='DELETE'&&uuid(id)){
-  const attached=(await db.query('SELECT 1 FROM fiber_planner_cut_side_claims x JOIN fiber_planner_midspan_cuts c ON c.id=x.cut_id WHERE x.cut_id=$1 AND c.point_id=$2 AND c.company_id=$3 LIMIT 1',[id,pointId,cid])).rows[0];
+  const attached=(await db.query('SELECT 1 FROM fiber_planner_cut_attachment_claims x JOIN fiber_planner_midspan_cuts c ON c.id=x.cut_id WHERE x.cut_id=$1 AND c.point_id=$2 AND c.company_id=$3 LIMIT 1',[id,pointId,cid])).rows[0];
   if(attached)throw fail('Unlink the intermediate splice before restoring continuity',409);
   const row=(await db.query('DELETE FROM fiber_planner_midspan_cuts WHERE company_id=$1 AND point_id=$2 AND id=$3 RETURNING '+columns,[cid,pointId,id])).rows[0];
   if(!row)throw fail('Recorded cut not found',404);

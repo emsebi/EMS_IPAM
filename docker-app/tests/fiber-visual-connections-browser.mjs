@@ -309,6 +309,37 @@ try{
  const clearPeer=(await api('PUT',prefix+'/routes/'+peerRoute.id,{revision:peerRoute.revision,code:peerRoute.code,name:peerRoute.name,notes:peerRoute.notes,allowRepeatedPoints:peerRoute.allowRepeatedPoints,steps:peerRoute.steps.map(s=>({id:s.id,pointId:s.pointId})),cableIds:[]})).item;
  await api('DELETE',prefix+'/routes/'+peerRoute.id,{revision:clearPeer.revision});await api('DELETE',prefix+'/cables/'+peer.id,{revision:peer.revision});d=await open(page,points[1]);
 
+
+ // Connect the existing open core directly to an explicit rear duplex socket.
+ await d.locator('[data-visual-close]').click();
+ const midPanel=await api('POST',path(points[1])+'/panels',{code:'MID-PANEL',name:'پنل برش میانی',adapters:2,duplex:true},201);
+ d=await open(page,points[1]);
+ await d.locator('[data-midsplice-cut]').selectOption(original.id);
+ await d.locator('[data-midsplice-side]').selectOption('before');
+ await d.locator('[data-midsplice-end]').selectOption('panel:'+midPanel.id+':rear');
+ await expect(d.locator('[data-midsplice-panel-port]')).toHaveCount(4);
+ await mcore('a',1).click();await d.locator('[data-midsplice-panel-port="2"]').click();
+ await expect(d.locator('[data-midsplice-wire=draft]')).toHaveCount(1);
+ await expect(d.locator('[data-midsplice-drafts]')).toContainText('MID-PANEL');
+ await d.locator('[data-midsplice-save]').click();
+ await expect(d.locator('[data-midsplice-row]')).toContainText('MID-PANEL');
+ await expect(d.locator('[data-midsplice-wire=saved]')).toHaveCount(1);
+ await d.locator('[data-visual-close]').click();await page.reload();d=await open(page,points[1],'termination');
+ await d.locator('[data-midsplice-inspect]').click();await expect(d.locator('[data-midsplice-wire=saved]')).toHaveCount(1);
+ await expect(d.locator('[data-midsplice-panel-port="2"]')).toHaveAttribute('data-connected','true');
+ await page.screenshot({path:'../docs/test-results/fiber-visual-midspan-panel-fa.png'});
+ await d.locator('[data-visual-face]').selectOption('rear');
+ await d.locator('[data-visual-panel="'+midPanel.id+'"] [data-visual-port="2"]').click();
+ await d.locator('[data-visual-run-trace]').click();
+ await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(1);
+ await expect(d.locator('[data-visual-hop=cable]')).toContainText('PASS → SOURCE');
+ await d.locator('[data-visual-close]').click();d=await open(page,points[1]);
+ page.once('dialog',x=>x.accept());await d.locator('[data-midsplice-remove]').click();
+ await expect(d.locator('[data-midsplice-row]')).toHaveCount(0);await expect(d.locator('[data-midspan-row]')).toHaveCount(1);
+ await d.locator('[data-visual-close]').click();
+ await api('DELETE',path(points[1])+'/panels/'+midPanel.id+'?revision=1');
+ d=await open(page,points[1]);
+
  page.once('dialog',x=>x.accept());await d.locator('[data-midspan-restore]').click();
  await expect(d.locator('[data-midspan-row]')).toHaveCount(0);assert.equal((await api('GET',path(points[1])+'/midspan')).cuts.length,0);
  await d.locator('[data-visual-close]').click();

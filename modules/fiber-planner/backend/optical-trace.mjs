@@ -10,8 +10,8 @@ export const panelHop=(p,port,face='unknown')=>({kind:'panel',face,panelId:p.id,
 // recorded adapter edge. Co-location and neighbouring duplex positions never join.
 export function opticalWalker({ends,panels,links,adapters,current,cableHop,handoffAt=()=>null,midspanSplices=[],currentCut=()=>false}){
  const byCore=new Map(),bySocket=new Map(),byPanel=new Map(panels.map(p=>[p.id,p]));
- const midByCut=new Map(),midByEnd=new Map();
- for(const l of midspanSplices)for(const e of [l.a,l.b]){if(e.cutId)midByCut.set(cutKey(e),l);else midByEnd.set(cableKey(e),l);}
+ const midByCut=new Map(),midByEnd=new Map(),midBySocket=new Map();
+ for(const l of midspanSplices)for(const e of [l.a,l.b]){if(e.cutId)midByCut.set(cutKey(e),l);else if(e.panelId)midBySocket.set(socketKey({...e,face:e.panelFace}),l);else midByEnd.set(cableKey(e),l);}
  const continuity=new Map(adapters.map(a=>[JSON.stringify([a.panelId,a.port]),a]));
  for(const link of links)for(const e of [link.a,link.b]){
   if(e.cableId)byCore.set(cableKey(e),link);
@@ -43,11 +43,16 @@ export function opticalWalker({ends,panels,links,adapters,current,cableHop,hando
     hops.push({...panelHop(p,e.port,e.face),kind:'adapter',fromFace:e.face,toFace,revision:a.revision});
     e={panelId:e.panelId,port:e.port,face:toFace};hops.push(panelHop(p,e.port,toFace));edge='external';continue;
    }
-   const mid=e.cutId?midByCut.get(cutKey(e)):e.cableId?midByEnd.get(cableKey(e)):null;
+   const mid=e.cutId?midByCut.get(cutKey(e)):e.cableId?midByEnd.get(cableKey(e)):midBySocket.get(socketKey(e));
    if(mid){
-    if(![mid.a,mid.b].every(x=>x.cutId?currentCut(x):current(x)))return stop('midspan-stale');
+    if(![mid.a,mid.b].every(x=>x.cutId?currentCut(x):x.panelId?byPanel.has(x.panelId):current(x)))return stop('midspan-stale');
     const other=e.cutId&&cutKey(e)===cutKey(mid.a)?mid.b:mid.a;
-    hops.push({kind:'splice',pointId:mid.pointId,fromCore:e.core,toCore:other.core,midspan:true});
+    if(other.panelId){
+     const p=byPanel.get(other.panelId);if(!p)return stop('panel-unavailable');
+     e={panelId:other.panelId,port:other.port,face:other.panelFace};
+     hops.push(panelHop(p,e.port,e.face));edge='internal';continue;
+    }
+    if(!e.panelId)hops.push({kind:'splice',pointId:mid.pointId,fromCore:e.core,toCore:other.core,midspan:true});
     e={...other};edge='cable';continue;
    }
    if(e.cutId)return stop('midspan-cut');
