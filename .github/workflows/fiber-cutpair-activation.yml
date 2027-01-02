@@ -18,7 +18,7 @@ concurrency:
   group: ems-ipam-lab-deploy
   cancel-in-progress: false
 env:
-  FIBER_SOURCE_SHA: 1bd8d6b3f40c9c9f85e74c204909e25c303c377d
+  FIBER_SOURCE_SHA: e7113a2c213e9c2329e8545f1c0f5a363230e046
   FIBER_ACTION: prepare
   FIBER_PREPARATION: "${{ github.run_id }}"
 jobs:
@@ -58,7 +58,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import json,os,urllib.request,time
-          for run_id,name in {53264027166:'EMS-IPAM CI',53264027154:'EMS-IPAM Fiber Planner Acceptance'}.items():
+          for run_id,name in {53264416444:'EMS-IPAM CI',53264416445:'EMS-IPAM Fiber Planner Acceptance'}.items():
               request=urllib.request.Request('https://api.github.com/repos/emsebi/EMS_IPAM/actions/runs/'+str(run_id),headers={'Authorization':'Bearer '+os.environ['GH_READ_TOKEN'],'Accept':'application/vnd.github+json'})
               deadline=time.monotonic()+600
               while True:

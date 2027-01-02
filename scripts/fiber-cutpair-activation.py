@@ -11,9 +11,9 @@ import sys
 
 spec=importlib.util.spec_from_file_location('installed_activation',Path(__file__).with_name('fiber-installed-activation.py'))
 base=importlib.util.module_from_spec(spec);spec.loader.exec_module(base)
-SOURCE='1bd8d6b3f40c9c9f85e74c204909e25c303c377d'
+SOURCE='e7113a2c213e9c2329e8545f1c0f5a363230e046'
 PREVIOUS='37db2be9cd4ba7ba821199859e4138d7812ab1a2f55f8dfdd4cd3b0c965139a5'
-CANDIDATE='fe01e16f0feb910281e9538fbd7be209db9e503fed8949e0692b10e26f090f1d'
+CANDIDATE='ed65ad91ddf39ba272cdd109e99f5f549cc28da0073a799c84c44fdefbab89ca'
 TABLE='fiber_planner_midspan_cut_pairs'
 ADDED=frozenset(('migrations/021-midspan-cut-pairs.sql',))
 CHANGED=ADDED|frozenset(('module.json','backend/core-reservations.mjs','backend/midspan.mjs','backend/midspan-splices.mjs','backend/optical-trace.mjs','public/visual-connections-ui.mjs','public/optical-ui.mjs'))
