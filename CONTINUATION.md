@@ -1,3 +1,7 @@
+## 2027-01-02 — physically readable splitter attachments
+
+Last proven installed source: 0.37.0-lab.1 / eec260cb548093891363507c25a2b24c7fda328e, protected VM job 53289298042/165030845325 (three explicit cable ends, four branches, reverse only to input, gaps and cleanup). 0.38.0-lab.1 candidate adds a single stable numbered connector row, real profile-colored draft/saved lines to independent cable ends, no lines for open ports, focus shared with the table, and narrow-screen horizontal scroll for 32 outputs. Viewer can inspect without writing. UI/manifest only; backend/migration024 remain exact. Required exact-source CI and protected restored-clone rollback and Persian fixture/readback before VM claims. User acceptance remains pending. Splitter attachments directly from cut sides/patch/panel, explicit equipment ports, and remaining FP01–FP11 acceptance remain open. RADIUS and other modules are frozen.
+
 ## 2026-12-30 — visual simplex/duplex patch cords in the shared queue
 
 Installed baseline is Fiber0.17.0-lab.1 /ada00fd6ebca38e7b0d9a82769d20febee39827d on app8888. Protected backend rehearsal52461086183 and apply52461741023/job162292145188 succeeded. Supplemental proof52508302195/job162447376970 verified occupied26 rejection, only25→27 while26/cassette remain unchanged, reverse trace and cleanup without another deployment. The real VM image and access path were delivered; do not repeat installation or delivery. User acceptance remains open (#89/comment8170085754).

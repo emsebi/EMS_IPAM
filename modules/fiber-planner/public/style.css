@@ -172,13 +172,29 @@
 .fp-midsplice-board[data-target=panel] [data-midsplice-panel]{border:5px solid var(--line);border-radius:8px;min-width:0}
 
 /* Physical splitter: fixed input/output topology, even in RTL. */
-.fp-splitter-device{display:flex;align-items:center;gap:12px;direction:ltr;min-height:110px;padding:14px;border:1px solid var(--border,#637183);border-radius:8px;overflow:auto}
-.fp-splitter-body{display:grid;place-content:center;gap:6px;min-width:120px;padding:20px;border:2px solid #77889e;border-radius:6px;background:var(--panel,#364453);color:var(--text,#fff)}
-.fp-splitter-outs{display:flex;flex-wrap:wrap;gap:8px;max-width:660px}
-.fp-splitter-port{min-width:64px;border:2px solid #77889e!important}
+/* Keep numbered physical connectors in one row. Each colored line connects
+   exactly one socket to the independent recorded cable end below it. */
+.fp-splitter-device{direction:ltr;padding:10px 12px;border:1px solid var(--line,#637183);border-radius:8px;overflow-x:auto;max-width:100%;margin-block:10px}
+.fp-splitter-board{width:max-content;min-width:100%}
+.fp-splitter-body{display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:12px;border:2px solid #77889e;border-bottom:0;border-radius:8px 8px 0 0;background:var(--card,#364453);color:var(--ink,#fff)}
+.fp-splitter-ports{display:flex;gap:8px;padding:0 6px 6px}
+.fp-splitter-column{display:flex;flex-direction:column;align-items:center;width:154px;flex-shrink:0;min-height:148px}
+.fp-splitter-column:first-child{margin-inline-end:12px;border-inline-end:1px dashed var(--line,#77889e);padding-inline-end:12px;box-sizing:content-box}
+.fp-splitter-port{min-width:80px;border:2px solid #77889e!important;border-radius:5px!important;margin:0 auto}
 .fp-splitter-port[data-socket-state=connected]{border-color:#239f53!important}
 .fp-splitter-port[data-socket-state=draft]{border-style:dashed!important;border-color:#ef8518!important}
-.fp-splitter-port[aria-pressed=true]{outline:3px solid #1677e8}
+.fp-splitter-port[data-socket-state=stale]{border-style:dotted!important;border-color:#77838f!important}
+.fp-splitter-port[aria-pressed=true],.fp-splitter-tip[aria-pressed=true]{outline:2px solid #1677e8;outline-offset:2px}
+.fp-splitter-wire{height:40px;width:0;border-inline-start:5px solid var(--wire-color,#77838f);filter:drop-shadow(0 0 1px #77838f);flex-shrink:0}
+.fp-splitter-wire[data-splitter-wire=draft]{border-inline-start-style:dashed}
+.fp-splitter-wire[data-splitter-wire=stale]{border-inline-start-style:dotted}
+.fp-splitter-wire[data-splitter-wire-focused=true]{border-inline-start-width:8px;filter:drop-shadow(0 0 3px #1677e8)}
+.fp-splitter-tip{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:100%;min-height:88px;padding:6px;border:1px solid var(--line,#77889e);border-radius:6px;background:var(--card,#364453);color:var(--ink,#fff);cursor:pointer;text-align:center;overflow-wrap:anywhere;white-space:normal}
+.fp-splitter-tip strong{font-size:.84rem;line-height:1.35}
+.fp-splitter-tip small{font-size:.75rem}
+.fp-splitter-tip-color{font-size:.76rem;border-bottom:3px solid var(--wire-color,#77838f)}
+.fp-splitter-open{margin-top:42px;padding:6px;text-align:center;color:var(--muted,#77838f);font-size:.84rem}
+[data-splitter-row-focused=true] td{background:rgba(22,119,232,.16);box-shadow:inset 0 -2px #1677e8}
 .fp-splitter-tube{display:flex;align-items:center;gap:10px;margin:6px 0}
 .fp-splitter-cores{display:flex;gap:4px;flex-wrap:wrap;direction:ltr}
 .fp-splitter-cores button{border-bottom:5px solid var(--core-color,#77889e);min-width:36px}
