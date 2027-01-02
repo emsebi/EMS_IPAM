@@ -170,3 +170,15 @@
 .fp-midsplice-board[data-target=panel] .fp-visual-cores{order:2;display:flex;flex-direction:row;flex-wrap:wrap;width:100%;box-sizing:border-box}
 .fp-midsplice-board[data-target=panel] .fp-visual-cores button{width:auto;min-width:35px}
 .fp-midsplice-board[data-target=panel] [data-midsplice-panel]{border:5px solid var(--line);border-radius:8px;min-width:0}
+
+/* Physical splitter: fixed input/output topology, even in RTL. */
+.fp-splitter-device{display:flex;align-items:center;gap:12px;direction:ltr;min-height:110px;padding:14px;border:1px solid var(--border,#637183);border-radius:8px;overflow:auto}
+.fp-splitter-body{display:grid;place-content:center;gap:6px;min-width:120px;padding:20px;border:2px solid #77889e;border-radius:6px;background:var(--panel,#364453);color:var(--text,#fff)}
+.fp-splitter-outs{display:flex;flex-wrap:wrap;gap:8px;max-width:660px}
+.fp-splitter-port{min-width:64px;border:2px solid #77889e!important}
+.fp-splitter-port[data-socket-state=connected]{border-color:#239f53!important}
+.fp-splitter-port[data-socket-state=draft]{border-style:dashed!important;border-color:#ef8518!important}
+.fp-splitter-port[aria-pressed=true]{outline:3px solid #1677e8}
+.fp-splitter-tube{display:flex;align-items:center;gap:10px;margin:6px 0}
+.fp-splitter-cores{display:flex;gap:4px;flex-wrap:wrap;direction:ltr}
+.fp-splitter-cores button{border-bottom:5px solid var(--core-color,#77889e);min-width:36px}

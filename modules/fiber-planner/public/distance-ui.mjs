@@ -68,6 +68,7 @@ export function distanceLocator({E,btn,L,request,path,params,index,owns}){
    const input={origin:reference.value,distanceM:Number(distance.value),launchM:launch.value===''?null:Number(launch.value)};
    result.textContent=L('Refreshing recorded trace…','بازخوانی مسیر ثبت‌شده…');
    const trace=await request(path+'?'+new URLSearchParams(params));if(!owns()||id!==ticket)return;
+   if(trace.containsSplitter)throw new Error(L('Branched splitter route: no unique OTDR location.','مسیر شاخه‌دار اسپلیتر؛ محل یکتای OTDR مشخص نیست.'));
    if(!trace.directions[index])throw new Error(L('Trace changed; reopen it.','مسیر تغییر کرده؛ دوباره ردیابی کنید.'));
    const r=locateDistance(trace.directions[index],input);
    result.dataset.locationStatus=r.status;

@@ -128,6 +128,7 @@ jobs:
             docs/test-results/fiber-trace-*.png
             docs/test-results/fiber-visual-*.png
             docs/test-results/fiber-visual-browser-result.json
+            docs/test-results/fiber-splitter-fa.png
             docs/test-results/fiber-layout-*.png
             docs/test-results/fiber-layout-browser-result.json
             docs/test-results/fiber-refresh-*.png

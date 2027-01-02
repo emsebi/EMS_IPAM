@@ -8,7 +8,7 @@ export const panelHop=(p,port,face='unknown')=>({kind:'panel',face,panelId:p.id,
 
 // Every step follows an explicit external attachment, complete cable, or
 // recorded adapter edge. Co-location and neighbouring duplex positions never join.
-export function opticalWalker({ends,panels,links,adapters,current,cableHop,handoffAt=()=>null,midspanSplices=[],currentCut=()=>false}){
+export function opticalWalker({ends,panels,links,adapters,current,cableHop,handoffAt=()=>null,midspanSplices=[],currentCut=()=>false,splitters=[],splitterAttachments=[]}){
  const byCore=new Map(),bySocket=new Map(),byPanel=new Map(panels.map(p=>[p.id,p]));
  const midByCut=new Map(),midByEnd=new Map(),midBySocket=new Map();
  for(const l of midspanSplices)for(const e of [l.a,l.b]){if(e.cutId)midByCut.set(cutKey(e),l);else if(e.panelId)midBySocket.set(socketKey({...e,face:e.panelFace}),l);else midByEnd.set(cableKey(e),l);}
@@ -17,11 +17,13 @@ export function opticalWalker({ends,panels,links,adapters,current,cableHop,hando
   if(e.cableId)byCore.set(cableKey(e),link);
   else for(const face of socketFaces(e.panelFace??link.panelFace))bySocket.set(socketKey({...e,face}),link);
  }
+ const splitterById=new Map(splitters.map(s=>[s.id,s])),splitterByCore=new Map(splitterAttachments.map(a=>[cableKey(a),a])),splitterByPort=new Map(splitterAttachments.map(a=>[JSON.stringify([a.splitterId,a.port]),a]));
  const panelLink=e=>e.face==='unknown'?bySocket.get(socketKey({...e,face:'front'}))||bySocket.get(socketKey({...e,face:'rear'})):bySocket.get(socketKey(e));
- return async(initial,edge,initialHops=[])=>{
-  let e={...initial};const visited=new Set(),hops=[...initialHops];
-  const stop=reason=>({hops,reason});
+ const run=async(initial,edge,initialHops,visited,budget,branch=[])=>{
+  let e={...initial};const hops=[...initialHops];
+  const stop=reason=>[{hops,reason,...(branch.length?{branch}:{})}];
   for(let i=0;i<200;i++){
+   if(--budget.steps<0)return stop('splitter-limit');
    const key=e.cutId?'m'+cutKey(e):e.cableId?'c'+cableKey(e):'p'+socketKey(e);
    if(visited.has(key))return stop('loop');visited.add(key);
    if(e.cableId&&edge==='cable'){
@@ -56,6 +58,21 @@ export function opticalWalker({ends,panels,links,adapters,current,cableHop,hando
     e={...other};edge='cable';continue;
    }
    if(e.cutId)return stop('midspan-cut');
+   const attachment=e.cableId?splitterByCore.get(cableKey(e)):null;
+   if(attachment){
+    const splitter=splitterById.get(attachment.splitterId);
+    if(!splitter||!current(attachment))return stop('splitter-stale');
+    const ports=attachment.port===0?Array.from({length:splitter.outputs},(_,i)=>i+1):[0],paths=[];
+    for(const port of ports){
+     const nextBranch=[...branch,{splitterId:splitter.id,code:splitter.code,port}];
+     const nextHops=[...hops,{kind:'splitter',splitterId:splitter.id,pointId:splitter.pointId,code:splitter.code,name:splitter.name,fromPort:attachment.port,toPort:port}];
+     if(--budget.branches<0){paths.push({hops:nextHops,reason:'splitter-limit',branch:nextBranch});break;}
+     const peer=splitterByPort.get(JSON.stringify([splitter.id,port]));
+     if(!peer||!current(peer)){paths.push({hops:nextHops,reason:peer?'splitter-stale':'splitter-open',branch:nextBranch});continue;}
+     paths.push(...await run(peer,'cable',nextHops,new Set(visited),budget,nextBranch));
+    }
+    return paths;
+   }
    const link=e.cableId?byCore.get(cableKey(e)):panelLink(e);
    if(!link){
     const boundary=handoffAt(e);
@@ -84,4 +101,6 @@ export function opticalWalker({ends,panels,links,adapters,current,cableHop,hando
   }
   return stop('limit');
  };
+ const paths=(initial,edge,initialHops=[])=>run(initial,edge,initialHops,new Set(),{steps:4000,branches:64});
+ const walk=async(...args)=>(await paths(...args))[0];walk.paths=paths;return walk;
 }

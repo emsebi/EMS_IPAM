@@ -1,3 +1,4 @@
+import {readSplitters,splitterOperation} from './splitters.mjs';
 import {midspanSpliceOperation,readMidspanSplices} from './midspan-splices.mjs';
 import {readMidspan,midspanOperation,augmentCutIndex,cutCablePath} from './midspan.mjs';
 import {cassetteOperation} from './cassettes.mjs';
@@ -65,7 +66,7 @@ export function createOpticalHandler({pool,json,readBody,audit,broadcast},{scope
   const n=Math.abs(e.last-e.first)+1,dir=e.last>=e.first?1:-1;return Array.from({length:n},(_,i)=>({...result,[result.cableId?'core':'port']:e.first+i*dir}));
  }
  return async(req,res,url,user,args)=>{
-  const match=url.pathname.match(/^\/api\/fiber-planner\/optical\/([^/]+)(?:\/(panels|links|batches|connections|patch-cords|adapters|cassettes|cassette-positions|midspan-cassette-positions|handoffs|midspan|midspan-splices|trace)(?:\/([^/]+))?)?$/);
+  const match=url.pathname.match(/^\/api\/fiber-planner\/optical\/([^/]+)(?:\/(panels|links|batches|connections|patch-cords|adapters|cassettes|cassette-positions|midspan-cassette-positions|handoffs|midspan|midspan-splices|splitters|splitter-attachments|trace)(?:\/([^/]+))?)?$/);
   if(!match||!uuid(match[1]))throw fail('Point not found',404);
   const [,pointId,action,groupId]=match,method=req.method,body=['POST','PUT'].includes(method)?await readBody(req):null;
   const result=await txn(async db=>{
@@ -77,6 +78,7 @@ export function createOpticalHandler({pool,json,readBody,audit,broadcast},{scope
    if(action==='handoffs')return handoffOperation(db,{method,body,url,id:groupId,pointId,cid,args,scope,fail,editable:user.role==='admin'});
    if(['cassettes','cassette-positions','midspan-cassette-positions'].includes(action))return cassetteOperation(db,{method,action,id:groupId,body,url,companyId:cid,pointId,fail});
    const allRows=await readEnds(db,cid),all=new Map(allRows.map(e=>[endpointKey(e),e])),here=allRows.filter(e=>e.pointId===pointId);
+   if(['splitters','splitter-attachments'].includes(action))return splitterOperation(db,{method,action,id:groupId,body,url,cid,pointId,here,fail});
    if(action==='midspan-splices')return midspanSpliceOperation(db,{method,body,id:groupId,pointId,cid,fail,here,mid:await readMidspan(db,cid,pointId,fail)});
    const panels=(await db.query(panelSql+(action==='trace'?'':' AND point_id=$2')+' ORDER BY code,id',action==='trace'?[cid]:[cid,pointId])).rows;
    if(method==='GET'&&!action){const rows=await companyHandoffs(db,cid);if(rows.length>2000)throw fail('Too many handoff records',409);return {companyId:cid,payload:{companyId:cid,ends:here,panels,canEdit:user.role==='admin',handoffs:localHandoffs(rows,cid,pointId,await allowedHandoffCompanies(db,scope,args),user.role==='admin'),links:(await readLinks(db,cid,pointId)).map(l=>({...l,stale:!current(l.a,all)||!current(l.b,all)}))}};}
@@ -253,19 +255,20 @@ export function createOpticalHandler({pool,json,readBody,audit,broadcast},{scope
     const n=Number(q.get(panelStart?'port':'core'));
     if(!cutStart&&!int(n,1,panelStart?panel.adapters*(panel.duplex?2:1):start?.profile.total))throw fail('Choose a valid cable core or panel port');
     const graph=await handoffGraph(db,cid,await allowedHandoffCompanies(db,scope,args),fail);
-    const cuts=new Map(),links=[],adapters=[],midspanSplices=[],tracePanels=[...panels],endCompanies=new Map(allRows.map(e=>[e.cableId,cid]));
+    const cuts=new Map(),links=[],adapters=[],midspanSplices=[],splitters=[],splitterAttachments=[],tracePanels=[...panels],endCompanies=new Map(allRows.map(e=>[e.cableId,cid]));
     for(const company of graph.companies){
      if(company!==cid){
       for(const e of await readEnds(db,company)){all.set(endpointKey(e),e);endCompanies.set(e.cableId,company);}
       tracePanels.push(...(await db.query(panelSql+' ORDER BY code,id',[company])).rows);
      }
      await augmentCutIndex(db,company,cuts,fail);midspanSplices.push(...await readMidspanSplices(db,company,null,fail));
+     const split=await readSplitters(db,company,null,fail);splitters.push(...split.splitters);splitterAttachments.push(...split.attachments);
      const companyLinks=await readLinks(db,company);
      const placements=(await db.query(`SELECT s.link_id::text AS "linkId",s.position,c.id::text,c.code,c.name FROM fiber_planner_splice_positions s JOIN fiber_planner_cassettes c ON c.id=s.cassette_id AND c.company_id=s.company_id AND c.point_id=s.point_id WHERE s.company_id=$1`,[company])).rows;
      const byLink=new Map(placements.map(p=>[p.linkId,p]));for(const l of companyLinks){const p=byLink.get(l.id);if(p)l.cassette={id:p.id,code:p.code,name:p.name,position:p.position};}
      links.push(...companyLinks);adapters.push(...await readAdapters(db,company));
     }
-    const walk=opticalWalker({ends:all,panels:tracePanels,links,adapters,current:e=>current(e,all),handoffAt:graph.find,midspanSplices,currentCut:e=>{
+    const walk=opticalWalker({ends:all,panels:tracePanels,links,adapters,current:e=>current(e,all),handoffAt:graph.find,midspanSplices,splitters,splitterAttachments,currentCut:e=>{
      const route=all.get(endpointKey({cableId:e.cableId,endSide:'start'}));
      return !!route&&route.routeId===e.routeId&&route.routeRevision===e.routeRevision&&cuts.get(JSON.stringify([e.cableId,e.core]))?.some(c=>c.id===e.cutId&&c.stepId===e.stepId&&c.pointId===e.pointId);
     },cableHop:async(end,core,origin)=>{
@@ -286,7 +289,7 @@ export function createOpticalHandler({pool,json,readBody,audit,broadcast},{scope
      const geoPositions=(await db.query(`SELECT p.id::text AS id,p.code,p.name,g.latitude,g.longitude
       FROM fiber_planner_geo_points g JOIN fiber_planner_points p ON p.id=g.point_id AND p.company_id=g.company_id
       WHERE g.company_id=$1 AND g.point_id=ANY($2::uuid[]) ORDER BY p.id`,[cid,ids])).rows;
-     return {...payload,companyId:cid,containsHandoff:payload.directions.some(d=>d.hops.some(h=>h.kind==='handoff')),mapChoices:maps.slice(0,250),mapsTruncated:maps.length>250,geoPositions};
+     return {...payload,companyId:cid,containsSplitter:payload.directions.some(d=>d.hops.some(h=>h.kind==='splitter')),containsHandoff:payload.directions.some(d=>d.hops.some(h=>h.kind==='handoff')),mapChoices:maps.slice(0,250),mapsTruncated:maps.length>250,geoPositions};
     };
     if(panelStart){
      const matches=(e,l)=>e.panelId===panel.id&&e.port===n&&(!q.has('face')||socketFaces(e.panelFace??l.panelFace).includes(q.get('face')));
@@ -295,11 +298,11 @@ export function createOpticalHandler({pool,json,readBody,audit,broadcast},{scope
      const link=candidates[0],local=link&&[link.a,link.b].find(e=>matches(e,link));
      if(link?.kind==='patch-cord'&&!q.has('face')&&[link.a,link.b].every(e=>e.panelId===panel.id&&e.port===n))throw fail('Both faces have connections. Choose front or rear to trace.',409);
      const origin=panelHop(panel,n,direction==='internal'?q.get('face'):local?.panelFace||link?.panelFace||q.get('face')||'unknown');
-     const path=await walk({panelId:panel.id,port:n,face:origin.face},direction,[origin]);
-     return {companyId:cid,payload:await traceMaps({origin,direction,directions:[path]})};
+     const paths=await walk.paths({panelId:panel.id,port:n,face:origin.face},direction,[origin]);
+     return {companyId:cid,payload:await traceMaps({origin,direction,directions:paths})};
     }
-    if(cutOrigin)return {companyId:cid,payload:await traceMaps({directions:[await walk(cutOrigin,'cable'),await walk(cutOrigin,'external')]})};
-    return {companyId:cid,payload:await traceMaps({directions:[await walk({...start,core:n},'cable'),await walk({...start,core:n},'external')]})};
+    if(cutOrigin)return {companyId:cid,payload:await traceMaps({directions:[...await walk.paths(cutOrigin,'cable'),...await walk.paths(cutOrigin,'external')]})};
+    return {companyId:cid,payload:await traceMaps({directions:[...await walk.paths({...start,core:n},'cable'),...await walk.paths({...start,core:n},'external')]})};
    }
    throw fail('Optical operation not found',404);
   });

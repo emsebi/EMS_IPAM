@@ -47,3 +47,17 @@ test('midspan panel attachment uses explicit socket face and traverses only reco
  assert.equal((await withAdapter({...end('A','end'),core:1},'cable')).reason,'midspan-cut');
  assert.equal((await walker([{panelId:'PP',port:2,connected:false,revision:1}])(origin,'cable')).reason,'adapter-disconnected');
 });
+
+test('splitter branching preserves gaps, reverse input only and stale states',async()=>{
+ const end=(cableId,endSide)=>({cableId,endSide,routeId:cableId,routeRevision:1,core:1});
+ const ends=new Map(['A','B','C'].flatMap(c=>['start','end'].map(s=>[JSON.stringify([c,s]),end(c,s)])));
+ const splitter={id:'s',pointId:'p',code:'S',name:'Splitter',outputs:4};
+ const attachments=[{...end('A','end'),splitterId:'s',port:0},{...end('B','start'),splitterId:'s',port:1},{...end('C','start'),splitterId:'s',port:2}];
+ const walker=opticalWalker({ends,panels:[],links:[],adapters:[],current:e=>e.routeRevision===1,splitters:[splitter],splitterAttachments:attachments,cableHop:async(e,core)=>({kind:'cable',cableId:e.cableId,core})});
+ const paths=await walker.paths(end('A','start'),'cable');
+ assert.deepEqual(paths.map(p=>p.reason),['unconnected','unconnected','splitter-open','splitter-open']);
+ assert.deepEqual(paths.map(p=>p.branch[0].port),[1,2,3,4]);
+ assert.deepEqual(paths[0].hops.filter(h=>h.kind==='cable').map(h=>h.cableId),['A','B']);
+ const reverse=await walker.paths(end('C','end'),'cable');
+ assert.equal(reverse.length,1);assert.deepEqual(reverse[0].hops.filter(h=>h.kind==='cable').map(h=>h.cableId),['C','A']);assert.equal(reverse[0].branch[0].port,0);
+});
