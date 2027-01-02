@@ -8,9 +8,9 @@ import sys
 
 spec=importlib.util.spec_from_file_location('installed_activation',Path(__file__).with_name('fiber-installed-activation.py'))
 base=importlib.util.module_from_spec(spec);spec.loader.exec_module(base)
-SOURCE='8babdb191fffac6b6471343dca1cce7b25a73123'
+SOURCE='9713602d5f83b54956e19ba69c8f403d48976bfa'
 PREVIOUS='d30f63b8f8e97b291edb0793692df94a9da8f7292422b392bf0e62432d13aa47'
-CANDIDATE='97a5a18a4637893e991d9aeaf7e26ad59b542af9a774ff4e3aa792e3520ac5e9'
+CANDIDATE='26f90ea01425e1c30cd6ae4d12555a7560dc2cf0aec877fbf15d1b3aa5f9507a'
 ADDED=frozenset()
 CHANGED=ADDED | frozenset(('module.json','public/visual-connections-ui.mjs','public/style.css'))
 
