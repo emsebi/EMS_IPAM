@@ -241,7 +241,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   catch(e){if(active()){midUnknown=true;await load(L('Save not confirmed. Refresh and review before any retry: ','ذخیره تأیید نشد؛ پیش از تلاش مجدد، تازه‌سازی و بررسی کنید: ')+errorText(e));}}finally{setBusy(false);}
  },{'data-midsplice-save':'',class:'btn primary'});
  const midBoard=E('div',{class:'fp-visual-board fp-midsplice-board','data-midsplice-board':'',dir:'ltr'}),midA=E('div',{class:'fp-visual-assets'}),midB=E('div',{class:'fp-visual-assets'}),midSvg=document.createElementNS(svg.namespaceURI,'svg');
- midSvg.setAttribute('class','fp-visual-wires');midSvg.setAttribute('aria-hidden','true');midBoard.append(midA,midB,midSvg);
+ midSvg.setAttribute('class','fp-midsplice-wires');midSvg.setAttribute('aria-hidden','true');midBoard.append(midA,midB,midSvg);
  const midCount=E('strong',{'data-midsplice-count':'','aria-live':'polite'});
  const midUndo=btn(L('Undo last pair','برگشت آخرین جفت'),()=>{if(!busy&&isEditable()&&!midUnknown){midDrafts.pop();midSelected=null;midFocus=null;render();}},{'data-midsplice-undo':''});
  const midDiscard=btn(L('Discard drafts','لغو پیش‌نویس‌ها'),()=>{if(!busy&&isEditable()&&!midUnknown){midDrafts=[];midSelected=null;midFocus=null;midMessage.textContent='';render();}},{'data-midsplice-discard':''});

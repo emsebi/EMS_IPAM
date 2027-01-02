@@ -138,3 +138,5 @@
 [data-midsplice-editor] select{max-width:100%}
 [data-midsplice-editor] .fp-visual-table:has(tbody:empty){display:none}
 @media(max-width:650px){.fp-midsplice-board{gap:18px;padding:5px}.fp-midsplice-board .fp-visual-cross{width:125px;height:125px;border-width:4px}.fp-midsplice-board .fp-visual-cross button{width:24px;height:24px;font-size:9px}.fp-midsplice-board .fp-visual-cross i{display:none}.fp-midsplice-board .fp-visual-cores{padding:5px;gap:4px}.fp-midsplice-board .fp-visual-cable{padding:5px}.fp-midsplice-board .fp-visual-cores button{min-width:30px}}
+
+.fp-midsplice-wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:hidden}
