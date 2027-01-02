@@ -1,0 +1,200 @@
+.fp-shell{color:var(--ink);max-width:100%;overflow-wrap:anywhere}.fp-shell h2,.fp-shell h3{margin:8px 0}.fp-muted{color:var(--muted);line-height:1.6}.fp-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}.fp-toolbar input,.fp-toolbar select{max-width:100%;min-height:36px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);padding:6px 10px}.fp-toolbar input[type=number]{width:100px}.fp-workspace{display:grid;grid-template-columns:minmax(220px,30%) minmax(0,1fr);gap:14px}.fp-list,.fp-detail{padding:12px;border:1px solid var(--line);background:var(--card);border-radius:10px;min-width:0}.fp-cable{display:grid;grid-template-columns:16px 1fr;gap:4px 8px;text-align:start;width:100%;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;padding:10px;margin-bottom:8px}.fp-cable span:not(.fp-route-color),.fp-cable small{grid-column:2}.fp-cable[aria-pressed=true],.fp-core[aria-pressed=true]{outline:2px solid var(--blue);outline-offset:-2px}.fp-swatch,.fp-route-color{display:inline-block;width:14px;height:14px;border:1px solid #718096;border-radius:50%;flex:none;vertical-align:middle}.fp-swatch{margin-inline-end:6px}.fp-tubes details{border-top:1px solid var(--line);padding:10px 0}.fp-tubes summary{cursor:pointer;line-height:1.8}.fp-cores{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:7px;margin-top:8px}.fp-core{border:1px solid var(--line);background:var(--soft);color:var(--ink);border-radius:5px;text-align:start;padding:9px;overflow-wrap:anywhere}.fp-core-info{padding:12px;background:var(--soft);border:1px solid var(--line);border-radius:8px}.fp-core-info p{margin:5px 0}.fp-notes{white-space:pre-wrap}.fp-dialog{width:min(540px,95vw);max-height:90vh;overflow:auto;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:20px}.fp-dialog::backdrop{background:#0007}.fp-dialog .field{display:grid;gap:5px;margin:10px 0}.fp-dialog input,.fp-dialog select,.fp-dialog textarea{width:100%;min-height:36px;background:var(--soft);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:7px}.fp-dialog input[type=color]{height:38px;padding:3px}.fp-markers fieldset{border:1px solid var(--line);margin-top:10px}.fp-error{color:var(--danger);min-height:1em}.fp-shell :focus-visible{outline:2px solid var(--blue);outline-offset:2px}@media(max-width:700px){.fp-workspace{grid-template-columns:1fr}.fp-list{max-height:260px;overflow:auto}.fp-toolbar{align-items:stretch}.fp-toolbar select,.fp-toolbar input[type=search]{width:100%}}
+
+.fp-profile-preview{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--soft)}.fp-profile-preview:empty{display:none}.fp-preview-table{max-height:250px;overflow:auto}.fp-profile-preview table{width:100%;border-collapse:collapse;font-size:13px}.fp-profile-preview th,.fp-profile-preview td{padding:7px;text-align:start;border-bottom:1px solid var(--line)}.fp-confirm{display:flex;align-items:flex-start;gap:8px;margin:12px 0}.fp-dialog .fp-confirm input[type=checkbox]{width:18px;min-height:18px;height:18px;flex:none;margin-top:3px}
+
+.fp-toolbar [aria-current=page]{outline:2px solid var(--blue);outline-offset:-2px}.fp-plant-dialog{width:min(780px,95vw)}.fp-route-steps{list-style:none;padding:0;display:grid;gap:8px}.fp-route-steps li{display:flex;gap:8px;align-items:center;flex-wrap:wrap;border:1px solid var(--line);border-radius:7px;padding:8px;background:var(--soft)}.fp-route-steps li>span:nth-child(2){flex:1;min-width:120px}.fp-route-steps li[draggable=true]{cursor:grab}.fp-route-steps button{min-height:34px}.fp-pick-list{display:flex;gap:6px;flex-wrap:wrap;max-height:160px;overflow:auto;padding:5px;border:1px solid var(--line);border-radius:6px}.fp-pick-list:empty{display:none}.fp-plant-dialog h4{margin-bottom:8px}.fp-plant-dialog #fpChosenCables .fp-toolbar{margin:5px 0}.fp-plant-dialog input[type=checkbox]{width:18px;min-height:18px;height:18px;flex:none}
+.fp-plant-item{display:block}
+
+.fp-map-workspace{display:grid;grid-template-columns:minmax(170px,20%) minmax(0,1fr);gap:12px}.fp-map-viewport{position:relative;width:100%;height:clamp(340px,52vh,600px);overflow:hidden;background:var(--soft);border:1px solid var(--line);border-radius:8px;touch-action:none;direction:ltr;cursor:grab}.fp-map-plane{position:absolute;left:0;top:0;transform-origin:0 0}.fp-map-plane>img{display:block;width:100%;height:100%;pointer-events:none;user-select:none}.fp-map-markers{position:absolute;inset:0;pointer-events:none}.fp-map-marker{position:absolute;transform-origin:center;pointer-events:auto;white-space:nowrap;min-height:32px;border:2px solid var(--blue);border-radius:8px;background:var(--card);color:var(--ink);padding:4px 8px;cursor:move}.fp-map-marker[aria-pressed=true]{outline:3px solid var(--blue);z-index:1}.fp-map-preview{max-width:100%;max-height:180px;object-fit:contain}.fp-map-preview:not([src]){display:none}.fp-map-workspace .fp-toolbar select{max-width:100%}.fp-map-workspace .fp-detail{overflow:hidden}@media(max-width:850px){.fp-map-workspace{grid-template-columns:1fr}.fp-map-workspace>.fp-list{max-height:160px;overflow:auto}}
+
+.fp-map-stage:fullscreen{display:flex;flex-direction:column;box-sizing:border-box;width:100%;height:100%;padding:12px;background:var(--card);color:var(--ink);overflow:auto}.fp-map-stage:fullscreen .fp-toolbar{flex-shrink:0;margin:0 0 8px}.fp-map-stage:fullscreen .fp-map-viewport{flex:1;min-height:180px;height:auto;box-sizing:border-box}.fp-map-stage:fullscreen p{margin:4px 0;flex-shrink:0}
+
+#fpGeometryTools:empty{display:none}.fp-geometry-bends{max-height:180px;overflow:auto;padding-inline-start:24px}.fp-geometry-bends .fp-toolbar{margin:6px 0}.fp-map-stage:fullscreen #fpGeometryTools{flex-shrink:0;max-height:35vh;overflow:auto}
+
+.fp-section-summary {padding:.6rem 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere;}
+.fp-sections-dialog select {max-width:100%;min-height:2.4rem;}
+#fpSectionChoices {max-height:42vh;overflow:auto;padding:.6rem 0;}
+.fp-section-invalid {padding:.5rem;border:1px solid #d88a32;border-radius:.4rem;display:flex;gap:.5rem;flex-wrap:wrap;align-items:center;}
+
+#fpMapCableLegend {max-height:10rem;overflow:auto;overflow-wrap:anywhere;}
+.fp-preview-table td[dir=ltr]{text-align:center;white-space:nowrap}
+
+.fp-tube-overview{max-height:22rem;overflow:auto;margin:12px 0;border:1px solid var(--line);border-radius:8px}.fp-tube-overview table{width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px}.fp-tube-overview caption{padding:10px;text-align:start;color:var(--muted)}.fp-tube-overview th,.fp-tube-overview td{padding:7px;text-align:start;border-bottom:1px solid var(--line)}.fp-tube-overview thead th{position:sticky;top:0;background:var(--card);z-index:1}.fp-tube-overview thead th:first-child{width:50%}.fp-tube-overview thead th:last-child{width:15%}.fp-tube-overview td[dir=ltr]{text-align:center;white-space:nowrap}.fp-tube-select{display:block;width:100%;min-height:36px;padding:6px;border:1px solid transparent;border-radius:5px;background:var(--soft);color:var(--ink);text-align:start;font:inherit;overflow-wrap:anywhere;cursor:pointer}.fp-tube-select[aria-pressed=true]{outline:2px solid var(--blue);outline-offset:-2px}
+
+.fp-map-breadcrumb{display:flex;flex-wrap:wrap;gap:.45rem;align-items:center;margin-bottom:.75rem}.fp-map-breadcrumb strong{overflow-wrap:anywhere}.fp-map-links{border-top:1px solid var(--line);margin-top:.7rem;padding-top:.7rem}.fp-map-links .fp-toolbar button{overflow-wrap:anywhere;white-space:normal;text-align:start;max-width:100%}
+
+.fp-geo-layout{display:grid;grid-template-columns:minmax(210px,25%) minmax(0,1fr);gap:12px;align-items:start}.fp-geo-tools{display:grid;gap:8px;align-content:start;border:1px solid var(--line);border-radius:8px;padding:10px;background:var(--card);max-height:clamp(450px,72vh,850px);overflow:auto}.fp-geo-tools>*{min-width:0;max-width:100%;overflow-wrap:anywhere}.fp-geo-tools input:not([type=checkbox]),.fp-geo-tools select{width:100%;min-height:32px}.fp-geo-tools [aria-pressed=true]{outline:2px solid var(--blue)}.fp-geo-tools .fp-toolbar{display:flex;flex-wrap:wrap}.fp-geo-frame{width:100%;height:clamp(450px,72vh,850px);border:1px solid var(--line);border-radius:8px}.fp-indoor-canvas{min-width:0}.fp-map-stage:fullscreen .fp-indoor-layout{flex:1;min-height:0}.fp-map-stage:fullscreen .fp-indoor-canvas{display:flex;flex-direction:column;min-height:0;height:100%}.fp-map-stage:fullscreen .fp-indoor-tools{max-height:100%}@media(max-width:850px){.fp-geo-layout{grid-template-columns:1fr}.fp-geo-tools{max-height:38vh}.fp-geo-frame{height:55vh}}
+
+.fp-panel-adapter{display:grid;align-content:start;gap:6px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--card)}
+
+.fp-face-edit{display:flex;flex-direction:column;gap:4px;min-width:100px}.fp-face-edit select{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:5px;padding:6px}
+
+.fp-panel-editor{display:grid;gap:8px;max-width:32rem;margin:10px 0;padding:10px;border:1px solid var(--line);border-radius:6px;background:var(--card)}.fp-panel-editor .field{min-width:0}.fp-panel-editor input{width:100%;min-width:0;box-sizing:border-box}
+
+/* Apply shell geometry only while Fiber owns the shared page. Other modules
+   retain their original layout even though this stylesheet stays loaded. */
+#appView:has(> .workspace > #page > .fp-shell){height:100vh;height:100dvh;min-height:0;overflow:hidden}
+#appView:has(> .workspace > #page > .fp-shell) > .workspace{display:flex;flex-direction:column;height:100%;min-height:0}
+#appView:has(> .workspace > #page > .fp-shell) > .workspace > .topbar{position:relative;flex-shrink:0}
+#appView:has(> .workspace > #page > .fp-shell) > .workspace > #page{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scroll-padding-block:16px}
+#appView:has(> .workspace > #page > .fp-shell) > .sidebar{height:100vh;height:100dvh;overflow-y:auto;overscroll-behavior:contain}
+@media(min-width:761px) and (max-width:1050px){
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .navbtn{width:100%;min-width:0;padding:0;justify-content:center;font-size:0}
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .navbtn > span:not(.nav-icon){display:none}
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .navbtn > .nav-icon{display:inline-block;font-size:18px}
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .nav-group{padding:0;margin:6px 0}
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .nav-group > summary{padding:6px 2px;font-size:10px;overflow-wrap:anywhere}
+}
+@media(max-width:760px){
+ #appView:has(> .workspace > #page > .fp-shell) > .workspace{padding-bottom:74px}
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar{height:74px;padding:4px;overflow:hidden}
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .primary-nav{height:100%;align-items:center;gap:6px;overflow-x:auto;overflow-y:hidden}
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .module-navigation,
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .nav-group,
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .nav-submenu{display:contents;position:static}
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .nav-group::details-content{display:contents}
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .navbtn,
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .nav-group > summary{flex:0 0 auto;width:auto;min-width:56px;height:48px;min-height:48px;padding:0 10px;font-size:12px;white-space:nowrap}
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .navbtn > span:not(.module-badge){display:inline}
+ #appView:has(> .workspace > #page > .fp-shell) > .sidebar .module-badge{display:none}
+}
+
+.fp-socket-controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.fp-socket-controls .field{flex:1 1 160px;min-width:0}.fp-socket-controls select{width:100%;min-width:0}
+.fp-socket-legend{display:flex;flex-wrap:wrap;gap:8px 14px;margin:10px 0}.fp-socket-legend>span{display:inline-flex;align-items:center;gap:6px}.fp-socket-dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--fp-socket-color);border:1px solid currentColor;flex:none}
+.fp-core-info [data-socket-state=free]{--fp-socket-color:#64748b}.fp-core-info [data-socket-state=connected]{--fp-socket-color:#2874cf}.fp-core-info [data-socket-state=unknown]{--fp-socket-color:#a66a08}.fp-core-info [data-socket-state=stale]{--fp-socket-color:#c44249}
+.fp-panel-socket{border-inline-start:5px solid var(--fp-socket-color)}[data-theme=dark] .fp-core-info [data-socket-state=free]{--fp-socket-color:#9baac0}[data-theme=dark] .fp-core-info [data-socket-state=connected]{--fp-socket-color:#68aeff}[data-theme=dark] .fp-core-info [data-socket-state=unknown]{--fp-socket-color:#efbb57}[data-theme=dark] .fp-core-info [data-socket-state=stale]{--fp-socket-color:#ff8c91}
+
+.fp-cord-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px}.fp-cord-fields fieldset{min-width:0;border:1px solid var(--line);border-radius:8px;padding:10px}.fp-cord-fields input,.fp-cord-fields select{width:100%;min-width:0;box-sizing:border-box}[data-cord-preview]{overflow-wrap:anywhere;border-inline-start:3px solid var(--accent);padding-inline-start:8px}
+
+.fp-shell .fp-adapter-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px}.fp-shell .fp-adapter-fields select{width:100%;min-width:0}
+
+.fp-visual-dialog{width:min(1120px,96vw)}.fp-visual-board{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:100px;align-items:start;direction:ltr;min-height:180px;padding:12px;border:1px solid var(--line);border-radius:8px}.fp-visual-assets{min-width:0;position:relative;z-index:1}.fp-visual-cable,.fp-visual-panel{background:var(--card);border:1px solid var(--line);padding:10px;border-radius:8px;margin-bottom:12px}.fp-visual-cores,.fp-visual-sockets{display:flex;flex-wrap:wrap;gap:7px;margin:10px 0}.fp-visual-cores button,.fp-visual-adapter button{min-width:40px;min-height:38px;position:relative;background:var(--soft);color:var(--ink)}.fp-visual-cores button{border-inline-start:8px solid var(--core-color)}.fp-visual-board button[aria-pressed=true]{outline:3px solid var(--blue);outline-offset:2px}.fp-visual-board button[data-connected=true]::after{content:'●';position:absolute;right:2px;top:-4px;font-size:10px;color:var(--blue)}.fp-visual-adapter{display:flex;flex-direction:column;gap:6px;border:1px solid var(--line);padding:6px;border-radius:6px}.fp-visual-wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;opacity:.8}.fp-visual-review{padding:10px;border-inline-start:3px solid var(--blue);margin:10px 0}.fp-visual-review:empty{display:none}.fp-visual-dialog [data-visual-trace] ol{overflow-wrap:anywhere}.fp-visual-dialog button{white-space:normal}@media(max-width:650px){.fp-visual-board{gap:25px;padding:6px}.fp-visual-cores button,.fp-visual-adapter button{min-width:34px}.fp-visual-dialog{padding:12px}}
+
+/* Physical cassette slots are independent of optical connectivity. */
+.fp-cassettes{margin-block:16px;padding:12px;border:1px solid var(--line);border-radius:8px}
+.fp-cassettes[hidden]{display:none}
+.fp-cassette-cards{display:grid;gap:12px}.fp-cassette{padding:10px;border:1px solid var(--line);border-radius:8px}
+.fp-cassette-slots{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:6px;margin-block:8px}
+.fp-cassette-slots button{display:flex;flex-direction:column;gap:4px;min-width:0;white-space:normal;overflow-wrap:anywhere;min-height:60px}
+.fp-cassette-slots [data-occupied="true"]{border-inline-start:5px solid var(--blue)}
+.fp-cassette-slots [data-selected="true"]{outline:2px solid var(--blue);outline-offset:1px}
+.fp-cassette-slots [data-pending="true"]{border:2px dashed var(--blue)}
+/* One physical row per panel; two explicit cable selectors for splices. */
+.fp-visual-dialog{width:min(1360px,96vw)}.fp-visual-board[data-mode=termination]{display:flex;flex-direction:column;gap:100px}.fp-visual-board[data-mode=termination]>.fp-visual-assets{width:100%}.fp-visual-board[data-mode=termination]>[data-visual-panels]{padding:12px;border:6px solid var(--line);border-radius:8px;box-sizing:border-box}.fp-visual-board[data-mode=splice]>[data-visual-cables]{grid-column:1;grid-row:1}.fp-visual-board[data-mode=splice]>[data-visual-panels]{grid-column:2;grid-row:1}.fp-visual-assets>label{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}.fp-visual-assets select{max-width:100%;width:100%}.fp-visual-sockets{flex-wrap:nowrap;overflow-x:auto;padding:6px 6px 16px}.fp-visual-adapter{flex:none}.fp-visual-cross{display:flex;flex-wrap:wrap;gap:10px;padding:14px;border:5px solid var(--line);border-radius:32px;background:var(--soft);max-width:400px}.fp-visual-cross button{border:6px solid var(--tube-color);border-radius:50%;min-width:42px;min-height:42px;background:var(--card);color:var(--ink)}.fp-visual-board button[data-draft=true]{outline:2px dashed var(--blue);outline-offset:2px}.fp-visual-savebar{position:sticky;bottom:0;background:var(--card);border-top:2px solid var(--line);display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px;z-index:5}.fp-visual-table{max-height:300px;overflow:auto;margin-top:16px}.fp-visual-table table{width:100%;border-collapse:collapse}.fp-visual-table td,.fp-visual-table th{padding:8px;border-bottom:1px solid var(--line);text-align:start}.fp-visual-table tr[data-invalid=true]{outline:1px solid #d86438}.fp-visual-range input{width:75px}.fp-visual-cores{padding:12px;border-radius:20px;border:4px solid var(--line)}.fp-visual-wires{overflow:hidden}
+
+.fp-visual-cross{display:block;position:relative;width:240px;height:240px;max-width:85%;padding:0;border:8px solid var(--ink);border-radius:50%;margin:12px auto;box-shadow:inset 0 0 0 7px var(--line)}.fp-visual-cross button{position:absolute;transform:translate(-50%,-50%);width:38px;height:38px;min-width:0;min-height:0;padding:0;border-width:3px;font-size:11px;font-weight:bold}.fp-visual-cross i{position:absolute;width:4px;height:4px;border:1px solid var(--line);border-radius:50%;transform:translate(-50%,-50%);pointer-events:none}
+/* The text editor and drawing share one draft queue and one explicit Save. */
+.fp-connection-editor{margin-top:16px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--soft)}.fp-connection-inputs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.fp-connection-inputs label{display:flex;flex-direction:column;gap:6px;min-width:0}.fp-connection-inputs input,.fp-connection-editor textarea{box-sizing:border-box;width:100%;min-width:0}.fp-connection-editor textarea{resize:vertical;min-height:90px;font-family:inherit}.fp-connection-editor [role=status]{overflow-wrap:anywhere}.fp-visual-table table{table-layout:fixed}.fp-visual-table td{overflow-wrap:anywhere;vertical-align:top}.fp-visual-table th:first-child{width:13%}.fp-visual-table th:nth-child(4){width:13%}.fp-visual-table th:last-child{width:16%}.fp-visual-table td button{max-width:100%;white-space:normal;margin-block:3px}.fp-visual-dialog [data-connection-search]{width:min(420px,100%);box-sizing:border-box}
+@media(max-width:650px){.fp-connection-inputs{grid-template-columns:1fr}.fp-visual-table table{min-width:680px}.fp-connection-editor{padding:8px}}
+.fp-visual-board[data-mode=patch-cord]{display:flex;flex-direction:column;gap:100px}.fp-visual-board[data-mode=patch-cord]>.fp-visual-assets{width:100%;padding:12px;border:6px solid var(--line);border-radius:8px;box-sizing:border-box}.fp-connection-inputs select{box-sizing:border-box;width:100%;min-width:0}
+/* Keep the physical labels above the wire overlay; a stacked duplex socket
+   exits on its own side instead of obscuring the neighbouring socket. */
+.fp-visual-board[data-mode=termination],.fp-visual-board[data-mode=patch-cord]{gap:48px}
+.fp-visual-assets{z-index:auto}
+.fp-visual-board h4,.fp-visual-board p,.fp-visual-board label,.fp-visual-board button,.fp-visual-cross{position:relative;z-index:3}
+.fp-visual-board h4,.fp-visual-board p{background:var(--card);width:fit-content;max-width:100%}
+.fp-visual-board label{background:var(--card)}
+.fp-visual-cross button{position:absolute}
+.fp-visual-adapter[data-socket-stack="2"]{padding-inline:13px}
+.fp-visual-wires{opacity:1}
+.fp-visual-wires[data-wire-focus=true] [data-wire-focused=false]{opacity:.14}
+.fp-wire-legend{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.86em;color:var(--ink);margin:8px 0}
+.fp-wire-sample{display:inline-block;width:25px;border-top:3px solid var(--blue)}
+.fp-wire-dashed{border-top-style:dashed}
+[data-visual-hop=cable][data-visual-core-color]{border-inline-start:6px solid var(--trace-color);padding:5px 8px;margin-block:5px;background:var(--soft);box-shadow:inset 0 0 0 1px var(--line);border-radius:4px;overflow-wrap:anywhere}
+/* Selectors stay above the drawing, not underneath crossing wires. On the lower
+   bank the physical contacts face the upper bank; cable identity remains below. */
+.fp-visual-selectors{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:12px;margin:12px 0}
+.fp-visual-selectors label{display:flex;flex-direction:column;gap:4px;min-width:0}
+.fp-visual-selectors select{width:100%;min-width:0;box-sizing:border-box}
+.fp-visual-board[data-mode=termination] .fp-visual-cable,.fp-visual-board[data-mode=patch-cord]>[data-visual-cables] .fp-visual-panel{display:flex;flex-direction:column}
+.fp-visual-board[data-mode=termination] .fp-visual-cores,.fp-visual-board[data-mode=patch-cord]>[data-visual-cables] .fp-visual-sockets{order:-1}
+
+/* Point optical editor/trace spans the entire map detail, never a tool column. */
+.fp-map-optical-workspace{min-width:0;width:100%;margin-block:12px;box-sizing:border-box}
+.fp-map-optical-workspace:empty{display:none}
+.fp-map-optical-workspace>.fp-core-info{box-sizing:border-box;min-width:0;max-width:100%;scroll-margin-block-start:12px}
+.fp-optical-point-label{display:block;color:var(--ink);font-size:1.05rem}
+.fp-map-optical-workspace [data-optical-trace]>div{margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:8px;min-width:0}
+.fp-map-optical-workspace [data-trace-kind]{border-inline-start:3px solid var(--line);padding:6px 10px;overflow-wrap:anywhere;line-height:1.55}
+.fp-map-optical-workspace [data-trace-kind=cable]{border-inline-start-color:var(--blue)}
+.fp-map-optical-workspace [data-trace-reason]{padding:7px 10px;background:var(--card);border-radius:5px}
+.fp-map-optical-workspace input:not([type=checkbox]),.fp-map-optical-workspace select{max-width:100%;box-sizing:border-box}
+.fp-map-stage:fullscreen:has(.fp-map-optical-workspace:not(:empty)) .fp-indoor-layout{flex:0 0 max(480px,75vh);min-height:0}
+
+.fp-reservation-view{margin-block:1rem;min-width:0}
+.fp-reservation-view input[type=number]{width:6rem;max-width:100%}
+.fp-reservation-view .field{min-width:0;max-width:100%}
+.fp-reservation-results{overflow:auto;max-width:100%;max-height:24rem}
+.fp-reservation-table{width:100%;border-collapse:collapse;text-align:start}
+.fp-reservation-table th,.fp-reservation-table td{text-align:start;padding:.45rem;border-bottom:1px solid var(--border,#8391a333);overflow-wrap:anywhere}
+.fp-reservation-table .fp-core{white-space:normal}
+/* Explicit midspan cable banks use the same physical core and tube tokens as ordinary splices. */
+/* Facing banks: each core has its own vertical anchor. All links stay in
+   the central gutter, including crossed mappings, rather than over core labels. */
+.fp-midsplice-board{gap:80px;margin-block:12px;background:var(--card);border:4px solid var(--line);align-items:stretch}
+.fp-midsplice-board>.fp-visual-assets>.fp-visual-cable{height:100%;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) 68px;grid-template-rows:auto 1fr;gap:8px;align-items:start;margin:0}
+.fp-midsplice-board [data-midsplice-side-bank=b]{grid-template-columns:68px minmax(0,1fr)!important}
+.fp-midsplice-board .fp-visual-cable>h4{grid-column:1/-1;margin:0 0 4px;overflow-wrap:anywhere}
+.fp-midsplice-profile{grid-column:1;grid-row:2;min-width:0;text-align:center}
+.fp-midsplice-board [data-midsplice-side-bank=b] .fp-midsplice-profile{grid-column:2}
+.fp-midsplice-profile p{overflow-wrap:anywhere;margin:8px auto}
+.fp-midsplice-board .fp-visual-cross{width:min(230px,100%);height:auto;aspect-ratio:1;box-sizing:border-box;max-width:100%}
+.fp-midsplice-board .fp-visual-cores{grid-column:2;grid-row:2;display:flex;flex-direction:column;flex-wrap:nowrap;gap:5px;padding:5px;margin:0;border-width:2px;border-radius:8px}
+.fp-midsplice-board [data-midsplice-side-bank=b] .fp-visual-cores{grid-column:1}
+.fp-midsplice-board .fp-visual-cores button{width:100%;min-width:0;min-height:28px;padding:2px 6px;box-sizing:border-box}
+.fp-midsplice-board [data-midsplice-core]:disabled:not([data-draft=true]):not([data-connected=true]){opacity:.52}
+.fp-midsplice-board [data-draft=true]{opacity:1}
+.fp-midsplice-board [data-midsplice-focused=true]{outline:3px solid var(--blue);outline-offset:2px}
+[data-midsplice-editor] select{max-width:100%}
+[data-midsplice-editor] .fp-visual-table:has(tbody:empty){display:none}
+@media(max-width:850px){
+ .fp-midsplice-board{gap:36px;padding:5px}
+ .fp-midsplice-board>.fp-visual-assets>.fp-visual-cable,.fp-midsplice-board [data-midsplice-side-bank=b]{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto auto 1fr;padding:5px}
+ .fp-midsplice-board .fp-midsplice-profile,.fp-midsplice-board [data-midsplice-side-bank=b] .fp-midsplice-profile{grid-column:1;grid-row:2}
+ .fp-midsplice-board .fp-visual-cores,.fp-midsplice-board [data-midsplice-side-bank=b] .fp-visual-cores{grid-column:1;grid-row:3;width:64px;box-sizing:border-box;justify-self:end}
+ .fp-midsplice-board [data-midsplice-side-bank=b] .fp-visual-cores{justify-self:start}
+ .fp-midsplice-board .fp-visual-cross{width:125px;border-width:4px}
+ .fp-midsplice-board .fp-visual-cross button{width:24px;height:24px;font-size:9px}
+ .fp-midsplice-board .fp-visual-cross i{display:none}
+}
+.fp-midsplice-wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:hidden}
+
+/* Physical termination: panel above the numbered open cores. */
+.fp-midsplice-board[data-target=panel]{display:flex;flex-direction:column;gap:82px}
+.fp-midsplice-board[data-target=panel]>.fp-visual-assets{width:100%;min-width:0}
+.fp-midsplice-board[data-target=panel]>.fp-visual-assets:has([data-midsplice-panel]){order:-1}
+.fp-midsplice-board[data-target=panel]>.fp-visual-assets>.fp-visual-cable{display:flex;flex-direction:column-reverse;align-items:stretch}
+.fp-midsplice-board[data-target=panel] .fp-visual-cable>h4{order:1}
+.fp-midsplice-board[data-target=panel] .fp-midsplice-profile{order:0}
+.fp-midsplice-board[data-target=panel] .fp-visual-cores{order:2;display:flex;flex-direction:row;flex-wrap:wrap;width:100%;box-sizing:border-box}
+.fp-midsplice-board[data-target=panel] .fp-visual-cores button{width:auto;min-width:35px}
+.fp-midsplice-board[data-target=panel] [data-midsplice-panel]{border:5px solid var(--line);border-radius:8px;min-width:0}
+
+/* Physical splitter: fixed input/output topology, even in RTL. */
+/* Keep numbered physical connectors in one row. Each colored line connects
+   exactly one socket to the independent recorded cable end below it. */
+.fp-splitter-device{direction:ltr;padding:10px 12px;border:1px solid var(--line,#637183);border-radius:8px;overflow-x:auto;max-width:100%;margin-block:10px}
+.fp-splitter-board{width:max-content;min-width:100%}
+.fp-splitter-body{display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:12px;border:2px solid #77889e;border-bottom:0;border-radius:8px 8px 0 0;background:var(--card,#364453);color:var(--ink,#fff)}
+.fp-splitter-ports{display:flex;gap:8px;padding:0 6px 6px}
+.fp-splitter-column{display:flex;flex-direction:column;align-items:center;width:154px;flex-shrink:0;min-height:148px}
+.fp-splitter-column:first-child{margin-inline-end:12px;border-inline-end:1px dashed var(--line,#77889e);padding-inline-end:12px;box-sizing:content-box}
+.fp-splitter-port{min-width:80px;border:2px solid #77889e!important;border-radius:5px!important;margin:0 auto}
+.fp-splitter-port[data-socket-state=connected]{border-color:#239f53!important}
+.fp-splitter-port[data-socket-state=draft]{border-style:dashed!important;border-color:#ef8518!important}
+.fp-splitter-port[data-socket-state=stale]{border-style:dotted!important;border-color:#77838f!important}
+.fp-splitter-port[aria-pressed=true],.fp-splitter-tip[aria-pressed=true]{outline:2px solid #1677e8;outline-offset:2px}
+.fp-splitter-wire{height:40px;width:0;border-inline-start:5px solid var(--wire-color,#77838f);filter:drop-shadow(0 0 1px #77838f);flex-shrink:0}
+.fp-splitter-wire[data-splitter-wire=draft]{border-inline-start-style:dashed}
+.fp-splitter-wire[data-splitter-wire=stale]{border-inline-start-style:dotted}
+.fp-splitter-wire[data-splitter-wire-focused=true]{border-inline-start-width:8px;filter:drop-shadow(0 0 3px #1677e8)}
+.fp-splitter-tip{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:100%;min-height:88px;padding:6px;border:1px solid var(--line,#77889e);border-radius:6px;background:var(--card,#364453);color:var(--ink,#fff);cursor:pointer;text-align:center;overflow-wrap:anywhere;white-space:normal}
+.fp-splitter-tip strong{font-size:.84rem;line-height:1.35}
+.fp-splitter-tip small{font-size:.75rem}
+.fp-splitter-tip-color{font-size:.76rem;border-bottom:3px solid var(--wire-color,#77838f)}
+.fp-splitter-open{margin-top:42px;padding:6px;text-align:center;color:var(--muted,#77838f);font-size:.84rem}
+[data-splitter-row-focused=true] td{background:rgba(22,119,232,.16);box-shadow:inset 0 -2px #1677e8}
+.fp-splitter-tube{display:flex;align-items:center;gap:10px;margin:6px 0}
+.fp-splitter-cores{display:flex;gap:4px;flex-wrap:wrap;direction:ltr}
+.fp-splitter-cores button{border-bottom:5px solid var(--core-color,#77889e);min-width:36px}
