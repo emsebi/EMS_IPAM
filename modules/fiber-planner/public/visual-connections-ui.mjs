@@ -308,7 +308,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
     if(draft){inspectMidDraft(draft);return;}
     if(disabled)return;
     if(isA){midSelected=c;midFocus=null;spliceCut.value=c.id;spliceLast.value=c.core;midMessage.textContent=L('Now select the destination core in cable B.','اکنون کور مقصد را در کابل B انتخاب کنید.');spliceActions();}
-    else if(midSelected)addMidPairs([makePair(midSelected,side,end,x.number)]);
+    else if(midSelected)addMidPairs([makePair(midSelected,spliceSide.value,end,x.number)]);
    },{'data-midsplice-core':x.number,'data-midsplice-bank':role,'data-mid-key':e?midKey(e):role+':uncut:'+x.number,'data-connected':String(!!(saved||other)),'data-draft':String(!!draft),'data-midsplice-focused':String(!!midFocus&&(saved?.id===midFocus||(draft&&pairKey(draft)===midFocus))),'aria-pressed':String(isA&&!!c&&c.id===midSelected?.id),'aria-label':cable.code+' / '+x.number+' · '+colorName(x.color)+(x.marker?' · '+x.marker:'')+' · '+state,style:'--core-color:'+palette[colors.indexOf(x.color)],disabled}));
   }section.append(bank);into.append(section);
  }
