@@ -1,0 +1,28 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {cutCablePath} from '../../modules/fiber-planner/backend/midspan.mjs';
+import {opticalWalker} from '../../modules/fiber-planner/backend/optical-trace.mjs';
+
+test('midspan splice crosses only the attached side and preserves reverse path and nearest cut',async()=>{
+ const A=['start','P1','P2','end'].map(pointId=>({pointId,stepId:'A-'+pointId})),B=['P1','drop'].map(pointId=>({pointId,stepId:'B-'+pointId}));
+ const end=(cableId,endSide)=>({cableId,endSide,routeId:cableId+'-route',routeRevision:1});
+ const cut=(id,pointId)=>({id,cableId:'A',routeId:'A-route',routeRevision:1,core:1,pointId,stepId:'A-'+pointId});
+ const later=cut('cut-2','P2'),here=cut('cut-1','P1'),cuts=new Map([[JSON.stringify(['A',1]),[later,here]]]);
+ const ends=new Map(['A','B'].flatMap(c=>['start','end'].map(s=>[JSON.stringify([c,s]),end(c,s)])));
+ const mid={pointId:'P1',a:{...here,cutId:here.id,cutSide:'before'},b:{...end('B','start'),core:2}};
+ const current=e=>e.routeRevision===1;
+ const walker=splices=>opticalWalker({ends,panels:[],links:[],adapters:[],current,currentCut:current,midspanSplices:splices,
+  cableHop:async(e,core,origin)=>({kind:'cable',cableId:e.cableId,core,...cutCablePath(cuts,e,core,e.endSide==='start'?(e.cableId==='A'?A:B):[...(e.cableId==='A'?A:B)].reverse(),origin)})});
+ const walk=walker([mid]),paths=r=>r.hops.filter(h=>h.kind==='cable').map(h=>[h.cableId,h.core,h.steps.map(s=>s.pointId)]);
+ const forward=await walk({...end('A','start'),core:1},'cable'),reverse=await walk({...end('B','end'),core:2},'cable');
+ assert.deepEqual(paths(forward),[['A',1,['start','P1']],['B',2,['P1','drop']]]);
+ assert.deepEqual(paths(reverse),[['B',2,['drop','P1']],['A',1,['P1','start']]]);
+ assert.equal(forward.hops[1].midspan,true);
+ const far=await walk({...end('A','end'),core:1},'cable');assert.equal(far.reason,'midspan-cut');assert.deepEqual(paths(far),[['A',1,['end','P2']]]);
+ assert.deepEqual(paths(await walk({...mid.a,cutSide:'after'},'cable')),[['A',1,['P1','P2']]]);
+ assert.equal((await walk({...mid.a,cutSide:'after'},'external')).reason,'midspan-cut');
+ assert.deepEqual(paths(await walk({...end('A','start'),core:3},'cable')),[['A',3,['start','P1','P2','end']]]);
+ assert.equal((await walker([])({...end('A','start'),core:1},'cable')).reason,'midspan-cut');
+ assert.equal((await walker([{...mid,b:{...mid.b,routeRevision:2}}])({...end('A','start'),core:1},'cable')).reason,'midspan-stale');
+ later.routeRevision=2;assert.equal((await walk({...end('A','start'),core:1},'cable')).reason,'midspan-stale');
+});

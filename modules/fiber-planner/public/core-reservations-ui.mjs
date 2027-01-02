@@ -36,7 +36,7 @@ export function coreReservationsUi({E,btn,L,request,item,layout,swatch,marked,ch
    L('Core / color','کور / رنگ'),L('Recorded state','وضعیت ثبت‌شده'),L('Reservation','رزرو'),L('Action','عملیات')
   ].map(text=>E('th',{scope:'col',text})))),E('tbody',{},...selected.slice(page*40,page*40+40).map(r=>{
    const core=allCores[r.core-1],labels=[];
-   if(r.connections.length)labels.push(L('Attachment: ','اتصال: ')+r.connections.map(c=>c.endSide==='start'?L('start','ابتدا'):L('end','انتها')).join(' / '));
+   if(r.connections.length)labels.push(L('Attachment: ','اتصال: ')+r.connections.map(c=>({start:L('start','ابتدا'),end:L('end','انتها'),before:L('before cut','قبل برش'),after:L('after cut','بعد برش')}[c.endSide])).join(' / '));
    if(r.cuts.length)labels.push(L('Open cut','قطع ثبت‌شده')+' × '+r.cuts.length);
    if([...r.connections,...r.cuts].some(c=>c.stale))labels.push(L('Route review required','نیازمند بازبینی مسیر'));
    if(!labels.length)labels.push(r.free?L('Unassigned in records','آزاد در مستندات'):L('No attachment/cut recorded','اتصال/قطع ثبت نشده'));

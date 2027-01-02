@@ -1,14 +1,16 @@
 import {socketFaces} from '../public/panel-sockets.mjs';
 
 const cableKey=e=>JSON.stringify([e.cableId,e.endSide,e.core]);
+const cutKey=e=>JSON.stringify([e.cutId,e.cutSide]);
 const endKey=e=>JSON.stringify([e.cableId,e.endSide]);
 const socketKey=e=>JSON.stringify([e.panelId,e.port,e.face]);
 export const panelHop=(p,port,face='unknown')=>({kind:'panel',face,panelId:p.id,pointId:p.pointId,code:p.code,name:p.name,port,adapter:p.duplex?Math.ceil(port/2):port,position:p.duplex?(port%2?'upper':'lower'):'single'});
 
 // Every step follows an explicit external attachment, complete cable, or
 // recorded adapter edge. Co-location and neighbouring duplex positions never join.
-export function opticalWalker({ends,panels,links,adapters,current,cableHop,handoffAt=()=>null}){
+export function opticalWalker({ends,panels,links,adapters,current,cableHop,handoffAt=()=>null,midspanSplices=[],currentCut=()=>false}){
  const byCore=new Map(),bySocket=new Map(),byPanel=new Map(panels.map(p=>[p.id,p]));
+ const midByCut=new Map(midspanSplices.map(l=>[cutKey(l.a),l])),midByEnd=new Map(midspanSplices.map(l=>[cableKey(l.b),l]));
  const continuity=new Map(adapters.map(a=>[JSON.stringify([a.panelId,a.port]),a]));
  for(const link of links)for(const e of [link.a,link.b]){
   if(e.cableId)byCore.set(cableKey(e),link);
@@ -19,13 +21,15 @@ export function opticalWalker({ends,panels,links,adapters,current,cableHop,hando
   let e={...initial};const visited=new Set(),hops=[...initialHops];
   const stop=reason=>({hops,reason});
   for(let i=0;i<200;i++){
-   const key=e.cableId?'c'+cableKey(e):'p'+socketKey(e);
+   const key=e.cutId?'m'+cutKey(e):e.cableId?'c'+cableKey(e):'p'+socketKey(e);
    if(visited.has(key))return stop('loop');visited.add(key);
    if(e.cableId&&edge==='cable'){
-    const from=ends.get(endKey(e)),to=ends.get(endKey({...e,endSide:e.endSide==='start'?'end':'start'}));
+    const side=e.cutId?(e.cutSide==='after'?'start':'end'):e.endSide;
+    const from=ends.get(endKey({...e,endSide:side})),to=ends.get(endKey({...e,endSide:side==='start'?'end':'start'}));
     if(!from||!to)return stop('route-unavailable');
-    const hop=await cableHop(from,e.core);
+    const {arrival,...hop}=await cableHop(from,e.core,e.cutId?e:null);
     if(hop.stopReason==='midspan-stale')return stop(hop.stopReason);
+    if(arrival&&midByCut.has(cutKey(arrival))){delete hop.stopReason;hops.push(hop);e=arrival;edge='external';continue;}
     hops.push(hop);if(hop.stopReason)return stop(hop.stopReason);
     e={...to,core:e.core};edge='external';continue;
    }
@@ -38,6 +42,14 @@ export function opticalWalker({ends,panels,links,adapters,current,cableHop,hando
     hops.push({...panelHop(p,e.port,e.face),kind:'adapter',fromFace:e.face,toFace,revision:a.revision});
     e={panelId:e.panelId,port:e.port,face:toFace};hops.push(panelHop(p,e.port,toFace));edge='external';continue;
    }
+   const mid=e.cutId?midByCut.get(cutKey(e)):e.cableId?midByEnd.get(cableKey(e)):null;
+   if(mid){
+    if(!currentCut(mid.a)||!current(mid.b))return stop('midspan-stale');
+    const other=e.cutId?mid.b:mid.a;
+    hops.push({kind:'splice',pointId:mid.pointId,fromCore:e.core,toCore:other.core,midspan:true});
+    e={...other};edge='cable';continue;
+   }
+   if(e.cutId)return stop('midspan-cut');
    const link=e.cableId?byCore.get(cableKey(e)):panelLink(e);
    if(!link){
     const boundary=handoffAt(e);

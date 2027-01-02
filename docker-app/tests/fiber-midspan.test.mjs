@@ -75,6 +75,47 @@ test('Scoped intermediate open cores persist, stop both directional traces and p
   }
   assert.equal((await trace(0,3)).hops[0].steps.length,4);assert.ok((await trace(0,3)).hops.some(h=>h.kind==='panel'));
   assert.deepEqual((await call('GET',p(3))).links,endLinks);assert.deepEqual(await call('GET','/routes/'+route.id),before);
+  // The actual second cable has an endpoint at PASS1. A route merely
+  // passing through PASS1 does not qualify as a destination.
+  const drop=(await call('POST','/cables?companyId=cut-a',{code:'DROP',name:'Synthetic drop',fiberType:'SM',routeColor:'#1257d5',notes:'',tubes:[4]})).item;
+  const dropRoute=(await call('POST','/routes?companyId=cut-a',{code:'R-DROP',name:'Drop route',notes:'',allowRepeatedPoints:false,steps:[points[1],points[3]].map(p=>({pointId:p.id})),cableIds:[drop.id]})).item;
+  const dropEnd=(await call('GET',p(1))).ends.find(e=>e.cableId===drop.id);
+  const midSplice=p(1)+'/midspan-splices',exact=(e,core)=>({...Object.fromEntries(['cableId','endSide','routeId','routeRevision','stepId'].map(k=>[k,e[k]])),core});
+  const pair=(cutId,cutSide,core)=>({cutId,cutSide,end:exact(dropEnd,core)});
+  const pairs=[pair(cut.ids[0],'before',2),pair(cut.ids[1],'before',1)];
+  await assert.rejects(call('POST',midSplice,{pairs},viewer),{status:403});
+  await assert.rejects(call('GET',p(4)+'/midspan-splices',null,viewer),{status:404});
+  await assert.rejects(call('POST',midSplice,{pairs:[pairs[0],{...pairs[1],end:{...pairs[1].end,routeRevision:dropRoute.revision+1}}]}),{status:409});
+  assert.deepEqual((await call('GET',midSplice)).splices,[]);
+  const localPanel=await call('POST',p(1)+'/panels',{code:'LOCAL',name:'Local panel',adapters:4,duplex:false});
+  const terminate=core=>({a:{...Object.fromEntries(['cableId','endSide','routeId','routeRevision','stepId'].map(k=>[k,dropEnd[k]])),first:core,last:core},b:{panelId:localPanel.id,panelFace:'rear',panelRevision:1,first:core,last:core}});
+  if(process.env.FIBER_TEST_DATABASE_URL){
+   const race=await Promise.allSettled([call('POST',midSplice,{pairs:[pair(cut.ids[0],'after',4)]}),call('POST',p(1)+'/batches',{connections:[terminate(4)]})]);
+   assert.equal(race.filter(x=>x.status==='fulfilled').length,1);assert.equal(race.find(x=>x.status==='rejected').reason.status,409);
+   for(const l of (await call('GET',midSplice)).splices)await call('DELETE',midSplice+'/'+l.id);
+   for(const l of (await call('GET',p(1))).links)await call('DELETE',p(1)+'/connections/'+l.id);
+  }
+  await call('POST',p(1)+'/batches',{connections:[terminate(2)]});
+  await assert.rejects(call('POST',midSplice,{pairs:[pairs[1],pairs[0]]}),{status:409});
+  assert.deepEqual((await call('GET',midSplice)).splices,[]);
+  const occupied=(await call('GET',p(1))).links[0];await call('DELETE',p(1)+'/connections/'+occupied.id);
+  const spliced=await call('POST',midSplice,{pairs});assert.equal(spliced.count,2);assert.equal(spliced.atomic,true);
+  assert.equal((await call('GET',midSplice,null,viewer)).splices.length,2);
+  await assert.rejects(call('POST',p(1)+'/batches',{connections:[terminate(2)]}),{status:409});
+  await assert.rejects(call('DELETE',mid(1)+'/'+cut.ids[0]),{status:409});
+  const forward=await trace(0,1);assert.deepEqual(forward.hops.filter(h=>h.kind==='cable').map(h=>[h.code,h.core,h.steps.map(s=>s.code)]),[['C12',1,['ORIGIN','PASS1']],['DROP',2,['PASS1','DEST']]]);
+  assert.equal(forward.hops.find(h=>h.kind==='splice').midspan,true);
+  const reverse=(await call('GET',p(3)+'/trace?'+new URLSearchParams({cableId:drop.id,endSide:'end',core:2}))).directions[0];
+  assert.deepEqual(reverse.hops.filter(h=>h.kind==='cable').map(h=>[h.code,h.core,h.steps.map(s=>s.code)]),[['DROP',2,['DEST','PASS1']],['C12',1,['PASS1','ORIGIN']]]);
+  assert.equal((await trace(3,1)).reason,'midspan-cut');
+  const fromCut=await call('GET',p(1)+'/trace?'+new URLSearchParams({cutId:cut.ids[0],cutSide:'before'}),null,viewer);
+  assert.deepEqual(fromCut.directions.map(d=>d.hops.find(h=>h.kind==='cable').code),['C12','DROP']);
+  await assert.rejects(call('GET',p(2)+'/trace?'+new URLSearchParams({cutId:cut.ids[0],cutSide:'before'})),{status:404});
+  const dropFacts=await call('GET','/cables/'+drop.id+'/cores');assert.deepEqual(dropFacts.connections.map(c=>c.core),[1,2]);
+  assert.ok((await call('GET',reservations)).connections.some(c=>c.core===1&&c.endSide==='before'));
+  await call('DELETE',midSplice+'/'+spliced.ids[0]);assert.equal((await trace(0,1)).reason,'midspan-cut');
+  assert.equal((await call('GET',midSplice)).splices.length,1);
+  await call('DELETE',midSplice+'/'+spliced.ids[1]);assert.equal((await read(1)).cuts.length,2);
   await assert.rejects(call('DELETE',mid(2)+'/'+cut.ids[0]),{status:404});
   await assert.rejects(call('DELETE',mid(1)+'/'+cut.ids[0],null,viewer),{status:403});
   await call('DELETE',mid(1)+'/'+cut.ids[0]);assert.deepEqual((await trace(0,1)).hops[0].steps.map(s=>s.code),['ORIGIN','PASS1','PASS2']);

@@ -1,4 +1,5 @@
-import {midspanOperation,augmentCutIndex,cutCablePath} from './midspan.mjs';
+import {midspanSpliceOperation,readMidspanSplices} from './midspan-splices.mjs';
+import {readMidspan,midspanOperation,augmentCutIndex,cutCablePath} from './midspan.mjs';
 import {cassetteOperation} from './cassettes.mjs';
 import {randomUUID} from 'node:crypto';
 import {uuid} from '../public/plant.mjs';
@@ -64,7 +65,7 @@ export function createOpticalHandler({pool,json,readBody,audit,broadcast},{scope
   const n=Math.abs(e.last-e.first)+1,dir=e.last>=e.first?1:-1;return Array.from({length:n},(_,i)=>({...result,[result.cableId?'core':'port']:e.first+i*dir}));
  }
  return async(req,res,url,user,args)=>{
-  const match=url.pathname.match(/^\/api\/fiber-planner\/optical\/([^/]+)(?:\/(panels|links|batches|connections|patch-cords|adapters|cassettes|cassette-positions|handoffs|midspan|trace)(?:\/([^/]+))?)?$/);
+  const match=url.pathname.match(/^\/api\/fiber-planner\/optical\/([^/]+)(?:\/(panels|links|batches|connections|patch-cords|adapters|cassettes|cassette-positions|handoffs|midspan|midspan-splices|trace)(?:\/([^/]+))?)?$/);
   if(!match||!uuid(match[1]))throw fail('Point not found',404);
   const [,pointId,action,groupId]=match,method=req.method,body=['POST','PUT'].includes(method)?await readBody(req):null;
   const result=await txn(async db=>{
@@ -76,6 +77,7 @@ export function createOpticalHandler({pool,json,readBody,audit,broadcast},{scope
    if(action==='handoffs')return handoffOperation(db,{method,body,url,id:groupId,pointId,cid,args,scope,fail,editable:user.role==='admin'});
    if(['cassettes','cassette-positions'].includes(action))return cassetteOperation(db,{method,action,id:groupId,body,url,companyId:cid,pointId,fail});
    const allRows=await readEnds(db,cid),all=new Map(allRows.map(e=>[endpointKey(e),e])),here=allRows.filter(e=>e.pointId===pointId);
+   if(action==='midspan-splices')return midspanSpliceOperation(db,{method,body,id:groupId,pointId,cid,fail,here,mid:await readMidspan(db,cid,pointId,fail)});
    const panels=(await db.query(panelSql+(action==='trace'?'':' AND point_id=$2')+' ORDER BY code,id',action==='trace'?[cid]:[cid,pointId])).rows;
    if(method==='GET'&&!action){const rows=await companyHandoffs(db,cid);if(rows.length>2000)throw fail('Too many handoff records',409);return {companyId:cid,payload:{companyId:cid,ends:here,panels,canEdit:user.role==='admin',handoffs:localHandoffs(rows,cid,pointId,await allowedHandoffCompanies(db,scope,args),user.role==='admin'),links:(await readLinks(db,cid,pointId)).map(l=>({...l,stale:!current(l.a,all)||!current(l.b,all)}))}};}
    if(method==='GET'&&action==='adapters'&&!groupId)return {companyId:cid,payload:{adapters:await readAdapters(db,cid,pointId)}};
@@ -230,8 +232,8 @@ export function createOpticalHandler({pool,json,readBody,audit,broadcast},{scope
    }
    if(method==='DELETE'&&action==='links'&&uuid(groupId)){const deleted=await db.query('DELETE FROM fiber_planner_optical_links WHERE company_id=$1 AND point_id=$2 AND group_id=$3',[cid,pointId,groupId]);if(!deleted.rowCount)throw fail('Connection group not found',404);return {companyId:cid,payload:{deleted:deleted.rowCount},operation:'links.delete'};}
    if(method==='GET'&&action==='trace'&&!groupId){
-    const q=url.searchParams,panelStart=q.has('panelId');
-    const keys=panelStart?['panelId','port','face','direction']:['cableId','endSide','core'];
+    const q=url.searchParams,panelStart=q.has('panelId'),cutStart=q.has('cutId');
+    const keys=panelStart?['panelId','port','face','direction']:cutStart?['cutId','cutSide']:['cableId','endSide','core'];
     if([...q.keys()].some(k=>!keys.includes(k)||q.getAll(k).length!==1))throw fail('Choose one trace origin');
     if(q.has('face')&&!['front','rear'].includes(q.get('face')))throw fail('Choose front or rear for the trace');
     const direction=q.get('direction')||'external';
@@ -239,26 +241,36 @@ export function createOpticalHandler({pool,json,readBody,audit,broadcast},{scope
     if(direction==='internal'&&!q.has('face'))throw fail('Choose front or rear for internal tracing');
     const panel=panelStart&&panels.find(x=>x.id===q.get('panelId')&&x.pointId===pointId);
     if(panelStart&&!panel)throw fail('Panel not found',404);
-    const start=panelStart?null:here.find(e=>e.cableId===q.get('cableId')&&e.endSide===q.get('endSide'));
+    let cutOrigin=null;
+    if(cutStart){
+     if(!uuid(q.get('cutId'))||!['before','after'].includes(q.get('cutSide')))throw fail('Choose an exact intermediate cut side');
+     const cut=(await readMidspan(db,cid,pointId,fail)).cuts.find(c=>c.id===q.get('cutId'));
+     if(!cut)throw fail('Recorded cut not found',404);if(cut.stale)throw fail('Intermediate cut requires route review',409);
+     cutOrigin={...cut,cutId:cut.id,cutSide:q.get('cutSide')};
+    }
+    const start=panelStart||cutStart?null:here.find(e=>e.cableId===q.get('cableId')&&e.endSide===q.get('endSide'));
     const n=Number(q.get(panelStart?'port':'core'));
-    if(!int(n,1,panelStart?panel.adapters*(panel.duplex?2:1):start?.profile.total))throw fail('Choose a valid cable core or panel port');
+    if(!cutStart&&!int(n,1,panelStart?panel.adapters*(panel.duplex?2:1):start?.profile.total))throw fail('Choose a valid cable core or panel port');
     const graph=await handoffGraph(db,cid,await allowedHandoffCompanies(db,scope,args),fail);
-    const cuts=new Map(),links=[],adapters=[],tracePanels=[...panels],endCompanies=new Map(allRows.map(e=>[e.cableId,cid]));
+    const cuts=new Map(),links=[],adapters=[],midspanSplices=[],tracePanels=[...panels],endCompanies=new Map(allRows.map(e=>[e.cableId,cid]));
     for(const company of graph.companies){
      if(company!==cid){
       for(const e of await readEnds(db,company)){all.set(endpointKey(e),e);endCompanies.set(e.cableId,company);}
       tracePanels.push(...(await db.query(panelSql+' ORDER BY code,id',[company])).rows);
      }
-     await augmentCutIndex(db,company,cuts,fail);
+     await augmentCutIndex(db,company,cuts,fail);midspanSplices.push(...await readMidspanSplices(db,company,null,fail));
      const companyLinks=await readLinks(db,company);
      const placements=(await db.query(`SELECT s.link_id::text AS "linkId",s.position,c.id::text,c.code,c.name FROM fiber_planner_splice_positions s JOIN fiber_planner_cassettes c ON c.id=s.cassette_id AND c.company_id=s.company_id AND c.point_id=s.point_id WHERE s.company_id=$1`,[company])).rows;
      const byLink=new Map(placements.map(p=>[p.linkId,p]));for(const l of companyLinks){const p=byLink.get(l.id);if(p)l.cassette={id:p.id,code:p.code,name:p.name,position:p.position};}
      links.push(...companyLinks);adapters.push(...await readAdapters(db,company));
     }
-    const walk=opticalWalker({ends:all,panels:tracePanels,links,adapters,current:e=>current(e,all),handoffAt:graph.find,cableHop:async(end,core)=>{
+    const walk=opticalWalker({ends:all,panels:tracePanels,links,adapters,current:e=>current(e,all),handoffAt:graph.find,midspanSplices,currentCut:e=>{
+     const route=all.get(endpointKey({cableId:e.cableId,endSide:'start'}));
+     return !!route&&route.routeId===e.routeId&&route.routeRevision===e.routeRevision&&cuts.get(JSON.stringify([e.cableId,e.core]))?.some(c=>c.id===e.cutId&&c.stepId===e.stepId&&c.pointId===e.pointId);
+    },cableHop:async(end,core,origin)=>{
      const t=buildLayout({cableId:end.cableId,...end.profile}).find(t=>t.cores.some(c=>c.number===core)),c=t?.cores.find(c=>c.number===core);
      const steps=(await db.query('SELECT s.id::text AS "stepId",s.point_id::text AS "pointId",p.code,p.name FROM fiber_planner_route_steps s JOIN fiber_planner_points p ON p.id=s.point_id WHERE s.route_id=$1 ORDER BY s.position',[end.routeId])).rows;if(end.endSide==='end')steps.reverse();
-     const path=cutCablePath(cuts,end,core,steps);
+     const path=cutCablePath(cuts,end,core,steps,origin);
      return {kind:'cable',cableId:end.cableId,code:end.code,name:end.name,routeId:end.routeId,routeRevision:end.routeRevision,core,tube:t?.number,tubeColor:t?.color,coreColor:c?.color,...path,measurements:await traceMeasurements(db,endCompanies.get(end.cableId),end,path.steps)};
     }});
     // Only maps belonging to this authorized optical company can be offered.
@@ -285,6 +297,7 @@ export function createOpticalHandler({pool,json,readBody,audit,broadcast},{scope
      const path=await walk({panelId:panel.id,port:n,face:origin.face},direction,[origin]);
      return {companyId:cid,payload:await traceMaps({origin,direction,directions:[path]})};
     }
+    if(cutOrigin)return {companyId:cid,payload:await traceMaps({directions:[await walk(cutOrigin,'cable'),await walk(cutOrigin,'external')]})};
     return {companyId:cid,payload:await traceMaps({directions:[await walk({...start,core:n},'cable'),await walk({...start,core:n},'external')]})};
    }
    throw fail('Optical operation not found',404);

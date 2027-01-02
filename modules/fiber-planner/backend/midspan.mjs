@@ -44,6 +44,8 @@ export async function midspanOperation(db,{method,body,id,pointId,cid,fail}){
   return {companyId:cid,status:201,payload:{ids,count:ids.length,atomic:true},operation:'midspan.cut',auditDetails:{ids,cableId:c.cableId,stepId:c.stepId,first:body.first,last:body.last}};
  }
  if(method==='DELETE'&&uuid(id)){
+  const attached=(await db.query('SELECT 1 FROM fiber_planner_midspan_splices WHERE cut_id=$1 AND point_id=$2 AND company_id=$3 LIMIT 1',[id,pointId,cid])).rows[0];
+  if(attached)throw fail('Unlink the intermediate splice before restoring continuity',409);
   const row=(await db.query('DELETE FROM fiber_planner_midspan_cuts WHERE company_id=$1 AND point_id=$2 AND id=$3 RETURNING '+columns,[cid,pointId,id])).rows[0];
   if(!row)throw fail('Recorded cut not found',404);
   // An explicit restoration is a documentation edit, never a device command.
@@ -58,12 +60,17 @@ export async function augmentCutIndex(db,company,index,fail){
 }
 // Fail closed for a stale revision or unrecognized occurrence, even if a
 // different, current cut would otherwise be encountered first.
-export function cutCablePath(index,end,core,steps){
- const cuts=index.get(key(end.cableId,core))||[];let nearest=steps.length;
+export function cutCablePath(index,end,core,steps,origin=null){
+ const cuts=index.get(key(end.cableId,core))||[];let nearest=steps.length,arrival=null,start=0;
  for(const cut of cuts){
   const i=steps.findIndex(s=>s.stepId===cut.stepId&&s.pointId===cut.pointId);
   if(cut.routeId!==end.routeId||cut.routeRevision!==end.routeRevision||i<=0||i>=steps.length-1)return {steps:[],stopReason:'midspan-stale'};
-  nearest=Math.min(nearest,i);
+  if(origin?.cutId===cut.id)start=i;
  }
- return nearest===steps.length?{steps}:{steps:steps.slice(0,nearest+1),stopReason:'midspan-cut'};
+ if(origin&&!start)return {steps:[],stopReason:'midspan-stale'};
+ for(const cut of cuts){
+  const i=steps.findIndex(s=>s.stepId===cut.stepId);
+  if(i>start&&i<nearest){nearest=i;arrival={...cut,cutId:cut.id,cutSide:end.endSide==='start'?'before':'after'};}
+ }
+ return arrival?{steps:steps.slice(start,nearest+1),stopReason:'midspan-cut',arrival}:{steps:steps.slice(start)};
 }

@@ -33,7 +33,7 @@ export function opticalUi({E,btn,L,request,pointId,pointLabel,owns,canEdit}){
  async function mutate(path,method,payload){if(busy||!active())return false;busy=true;try{await request(base+path,{method,...(payload?{body:JSON.stringify(payload)}:{})});if(active())await load();return true;}catch(e){msg(e.message);return false;}finally{busy=false;}}
  async function load(){
   const n=++ticket;msg(L('Loading connections…','در حال دریافت اتصالات…'));
-  try{const [data,continuity]=await Promise.all([request(base),request(base+'/adapters')]);if(!active()||n!==ticket)return;data.adapters=continuity.adapters;body.replaceChildren();msg('');
+  try{const [data,continuity,midspanSplices]=await Promise.all([request(base),request(base+'/adapters'),request(base+'/midspan-splices')]);if(!active()||n!==ticket)return;data.adapters=continuity.adapters;body.replaceChildren();msg('');
    const label=e=>e.code+' · '+e.name+' · '+L(e.endSide,e.endSide==='start'?'ابتدا':'انتها');
    const endLabel=e=>{if(e.panelId){const p=data.panels.find(p=>p.id===e.panelId);return (p?.code||'Panel')+' / '+e.port+(e.panelFace?' · '+faceName(e.panelFace):'');}const x=data.ends.find(x=>x.cableId===e.cableId&&x.endSide===e.endSide);return (x?label(x):e.cableId)+' / '+e.core;};
    body.append(handoffUi({E,btn,L,request,pointId,data,owns:active,onChange:load,canEdit:canEdit&&data.canEdit}));
@@ -200,7 +200,7 @@ export function opticalUi({E,btn,L,request,pointId,pointLabel,owns,canEdit}){
     ? e.code+' · '+L('Adapter ','آداپتور ')+e.adapter+' · '+L('Port ','پورت ')+e.port+' · '+L(e.position,{'upper':'بالا','lower':'پایین','single':'تکی'}[e.position])+' · '+faceName(e.panelFace)
     : e.code+' · '+L(e.endSide,e.endSide==='start'?'ابتدا':'انتها')+' · '+(e.tube==null?'':L('Tube ','تیوب ')+e.tube+' '+colorName(e.tubeColor)+(e.tubeMarker?' ['+e.tubeMarker+']':'')+' · ') +L('Core ','کور ')+e.core+' '+colorName(e.coreColor)+(e.coreMarker?' ['+e.coreMarker+']':'');
    const show=()=>{if(saving||!active())return;invalidate();try{
-    reviewed=previewOpticalConnection(data,payload());
+    reviewed=previewOpticalConnection({...data,links:[...data.links,...midspanSplices.splices.map(l=>({...l,a:l.b,b:l.b}))]},payload());
     preview.append(E('p',{text:L('Connections to save: ','تعداد اتصال برای ثبت: ')+reviewed.rows.length}),E('table',{},E('thead',{},E('tr',{},E('th',{text:L('From','مبدأ')}),E('th',{text:L('To','مقصد')}))),E('tbody',{},...reviewed.rows.map(row=>E('tr',{},...[row.a,row.b].map(e=>E('td',{},e.coreColor?swatch(e.coreColor):null,E('span',{text:describe(e)}))))))));
     confirmReview.disabled=false;reviewStatus.textContent=L('Review every mapping and confirm. Availability is checked again when saving.','نگاشت همه ردیف‌ها را بررسی و تأیید کنید. آزاد بودن سرها هنگام ذخیره دوباره کنترل می‌شود.');
    }catch(e){reviewed=null;reviewStatus.textContent=messages[e.message]||e.message;}};

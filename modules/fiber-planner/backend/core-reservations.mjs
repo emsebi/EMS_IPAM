@@ -23,7 +23,15 @@ export function createCoreReservations({pool,json,readBody,audit},{scope,fail}){
     // A recorded attachment remains a recorded reference even if its route revision is stale.
     const connections=(await db.query(`SELECT e.core,e.end_side AS "endSide",e.route_revision<>r.revision AS stale
      FROM fiber_planner_optical_ends e JOIN fiber_planner_routes r ON r.id=e.route_id AND r.company_id=e.company_id
-     WHERE e.cable_id=$1 AND e.company_id=$2 ORDER BY e.core,e.end_side`,scoped)).rows;
+     WHERE e.cable_id=$1 AND e.company_id=$2
+     UNION ALL SELECT s.core,s.end_side,s.route_revision<>r.revision OR x.route_revision<>q.revision
+     FROM fiber_planner_midspan_splices s JOIN fiber_planner_midspan_cuts x ON x.id=s.cut_id
+     JOIN fiber_planner_routes r ON r.id=s.route_id JOIN fiber_planner_routes q ON q.id=x.route_id
+     WHERE s.cable_id=$1 AND s.company_id=$2
+     UNION ALL SELECT x.core,s.cut_side,x.route_revision<>q.revision OR s.route_revision<>r.revision
+     FROM fiber_planner_midspan_splices s JOIN fiber_planner_midspan_cuts x ON x.id=s.cut_id
+     JOIN fiber_planner_routes r ON r.id=s.route_id JOIN fiber_planner_routes q ON q.id=x.route_id
+     WHERE x.cable_id=$1 AND x.company_id=$2 ORDER BY core,"endSide"`,scoped)).rows;
     const cuts=(await db.query(`SELECT x.core,x.route_revision<>r.revision AS stale
      FROM fiber_planner_midspan_cuts x JOIN fiber_planner_routes r ON r.id=x.route_id AND r.company_id=x.company_id
      WHERE x.cable_id=$1 AND x.company_id=$2 ORDER BY x.core,x.id`,scoped)).rows;
