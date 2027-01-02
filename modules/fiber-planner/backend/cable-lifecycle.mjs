@@ -20,6 +20,7 @@ export function createCableLifecycle({pool,json,readBody,audit},{scope,fields,fa
    JOIN fiber_planner_routes r ON r.id=l.route_id AND r.company_id=l.company_id WHERE l.cable_id=$1 AND l.company_id=$2
    ORDER BY code,id,kind LIMIT 101`,[item.id,item.companyId])).rows;
  }
+ async function reserved(db,item){return Number((await db.query("SELECT count(*) AS count FROM fiber_planner_core_reservations WHERE cable_id=$1 AND company_id=$2",[item.id,item.companyId])).rows[0].count);}
  return async(req,res,url,user,args)=>{
   const match=url.pathname.match(/^\/api\/fiber-planner\/cables\/([^/]+)(?:\/(copy|delete-preview))?$/);
   if(!match||!uuid(match[1]))throw fail('Cable not found',404);
@@ -34,7 +35,7 @@ export function createCableLifecycle({pool,json,readBody,audit},{scope,fields,fa
    const found=await db.query(`SELECT ${fields} FROM fiber_planner_cables f JOIN companies c ON c.id=f.company_id
     WHERE ${scope} AND f.id=$3 ${preview?'FOR SHARE OF f':'FOR UPDATE OF f'}`,[...args,id]);
    const current=found.rows[0];if(!current)throw fail('Cable not found',404);
-   if(preview){const refs=await references(db,current);return {item:current,references:refs.slice(0,100),hasMore:refs.length>100,canDelete:refs.length===0};}
+   if(preview){const refs=await references(db,current);const reservedCount=await reserved(db,current);return {item:current,references:refs.slice(0,100),hasMore:refs.length>100,reservedCount,canDelete:refs.length===0&&reservedCount===0};}
    if(current.revision!==body.revision)throw fail('Cable changed. Reload before trying again.',409);
    if(copy){
     const m=metadata({...current,code:body.code,name:body.name}),key=randomUUID();
@@ -43,6 +44,7 @@ export function createCableLifecycle({pool,json,readBody,audit},{scope,fields,fa
      [key,current.companyId,m.code,m.name,m.fiberType,m.routeColor,m.notes,JSON.stringify(current.profile)]);
     return {item:rows.rows[0],source:current};
    }
+   if(await reserved(db,current))throw fail("Release core reservations before deleting the cable.",409);
    if((await references(db,current)).length)throw fail('Cable is still in use. Remove whole-route and section assignments before deleting.',409);
    await db.query('DELETE FROM fiber_planner_cables WHERE id=$1',[id]);
    return {item:current};

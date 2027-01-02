@@ -8,6 +8,7 @@ import {createMapLinkHandler} from './map-links.mjs';
 import {createMapHandler} from './maps.mjs';
 import {createGeometryHandler} from './geometry.mjs';
 import {createSectionHandler} from './sections.mjs';
+import {createCoreReservations} from './core-reservations.mjs';
 import {createCableLifecycle} from './cable-lifecycle.mjs';
 const PREFIX='/api/fiber-planner/';
 const fail=(message,status=400)=>Object.assign(new Error(message),{status});
@@ -19,6 +20,7 @@ const scope=`c.deleted_at IS NULL AND ($1::boolean OR EXISTS
 export function createModule({pool,json,readBody,requireAdmin,requireModuleAccess,audit,broadcast}){
  const optical=createOpticalHandler({pool,json,readBody,audit,broadcast},{scope,fail});
  const geographic=createGeoHandler({pool,json,readBody,audit},{scope,fail});
+ const reservations=createCoreReservations({pool,json,readBody,audit},{scope,fail});
  const lifecycle=createCableLifecycle({pool,json,readBody,audit},{scope,fields,fail});
  const sections=createSectionHandler({pool,json,readBody,audit},{scope,fail});
  const geometry=createGeometryHandler({pool,json,readBody,audit},{scope,fail});
@@ -30,6 +32,7 @@ export function createModule({pool,json,readBody,requireAdmin,requireModuleAcces
   await requireModuleAccess(user,'fiber-planner');
   const admin=user?.role==='admin',args=[admin,user?.id||''],method=req.method,path=url.pathname;
   if(method!=='GET')requireAdmin(user);
+  if(/^\/api\/fiber-planner\/cables\/[^/]+\/cores(?:\/[^/]+)?$/.test(path))return reservations(req,res,url,user,args);
   if(path.startsWith(PREFIX+'optical/'))return optical(req,res,url,user,args);
   if(path===PREFIX+'geographic'||path===PREFIX+'geographic/frame')return geographic(req,res,url,user,args);
   if(/^\/api\/fiber-planner\/cables\/[^/]+\/(copy|delete-preview)$/.test(path)||(method==='DELETE'&&/^\/api\/fiber-planner\/cables\/[^/]+$/.test(path)))return lifecycle(req,res,url,user,args);

@@ -121,3 +121,11 @@
 .fp-map-optical-workspace [data-trace-reason]{padding:7px 10px;background:var(--card);border-radius:5px}
 .fp-map-optical-workspace input:not([type=checkbox]),.fp-map-optical-workspace select{max-width:100%;box-sizing:border-box}
 .fp-map-stage:fullscreen:has(.fp-map-optical-workspace:not(:empty)) .fp-indoor-layout{flex:0 0 max(480px,75vh);min-height:0}
+
+.fp-reservation-view{margin-block:1rem;min-width:0}
+.fp-reservation-view input[type=number]{width:6rem;max-width:100%}
+.fp-reservation-view .field{min-width:0;max-width:100%}
+.fp-reservation-results{overflow:auto;max-width:100%;max-height:24rem}
+.fp-reservation-table{width:100%;border-collapse:collapse;text-align:start}
+.fp-reservation-table th,.fp-reservation-table td{text-align:start;padding:.45rem;border-bottom:1px solid var(--border,#8391a333);overflow-wrap:anywhere}
+.fp-reservation-table .fp-core{white-space:normal}

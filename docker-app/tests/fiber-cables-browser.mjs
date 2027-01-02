@@ -102,6 +102,20 @@ try{
  assert.match(await page.locator('#fpTubeOverview caption').innerText(),/جدول تیوب‌ها/);
  assert.match(await page.locator('[data-tube-select="2"]').innerText(),/تیوب 2 · نارنجی/);
  assert.equal(await page.locator('[data-tube-select="2"]').getAttribute('aria-pressed'),'true');
+ // Persian ordinary workflow: one atomic range, conflict, reopen and filter.
+ const reserve=page.locator('#fpReserveSave');
+ await page.locator('#fpReserveFirst').fill('13');await page.locator('#fpReserveLast').fill('14');await page.locator('#fpReservePurpose').fill('آزمایش رزرو');
+ await reserve.click();await page.waitForFunction(()=>document.querySelector('[data-reservation-status]')?.textContent==='رزرو ذخیره شد.');
+ await page.locator('#fpCoreStateFilter').selectOption('reserved');assert.deepEqual(await page.locator('[data-core-state]').evaluateAll(els=>els.map(e=>e.dataset.coreState)),['13','14']);
+ await page.locator('#fpReserveFirst').fill('14');await page.locator('#fpReserveLast').fill('15');await reserve.click();
+ await page.waitForFunction(()=>document.querySelector('[data-reservation-status]')?.textContent.includes('هیچ تغییری'));
+ assert.deepEqual((await api('GET','/api/fiber-planner/cables/'+saved.id+'/cores')).reservations.map(r=>r.core),[13,14]);
+ await page.reload();await nav.click();await page.locator('[data-fp-tab=fibers]').click();await page.locator('#fpCompany option[value="test-co"]').waitFor({state:'attached'});await page.locator('#fpCompany').selectOption('test-co');await cable.click();
+ await page.locator('#fpCoreStateFilter').selectOption('reserved');await page.locator('[data-core-state="13"]').waitFor();
+ assert.equal(await page.locator('[data-core-state]').count(),2);await page.locator('[data-core-state="13"] .fp-core').click();assert.equal(await page.locator('#fpCoreNumber').inputValue(),'13');
+ await page.screenshot({path:'../docs/test-results/fiber-cables-reservations-fa.png',fullPage:true});
+ await page.locator('[data-core-release="13"]').click();await page.waitForFunction(()=>document.querySelector('[data-reservation-status]')?.textContent==='رزرو آزاد شد.');
+ assert.deepEqual((await api('GET','/api/fiber-planner/cables/'+saved.id+'/cores')).reservations.map(r=>r.core),[14]);
  await page.screenshot({path:'../docs/test-results/fiber-cables-fa.png',fullPage:true});
  await page.evaluate(()=>document.documentElement.setAttribute('data-theme','dark'));
  await page.setViewportSize({width:430,height:920});
@@ -157,6 +171,10 @@ try{
  assert.equal(await vp.locator('#fpCompany option').count(),2);await vp.locator('#fpCompany').selectOption('test-co');
  await vp.locator('.fp-cable').filter({hasText:'F-96'}).click();assert.equal(await vp.locator('#fpEdit').count(),0);assert.equal(await vp.locator('#fpNew').isDisabled(),true);
  assert.equal(await vp.locator('[data-tube-row]').count(),8);
+ await vp.locator('#fpCoreStateFilter').selectOption('reserved');await vp.locator('[data-core-state="14"]').waitFor();
+ assert.equal(await vp.locator('#fpReserveSave').count(),0);assert.equal(await vp.locator('[data-core-release]').count(),0);
+ await api('GET','/api/fiber-planner/cables/'+b.id+'/cores',null,404,viewer.request);
+ await api('POST','/api/fiber-planner/cables/'+saved.id+'/cores',{first:1,last:1,purpose:'Denied'},403,viewer.request);
  await vp.locator('[data-tube-select="2"]').click();
  assert.equal(await vp.locator('#fpCoreInfo').getAttribute('data-core-id'),coreId);
  await api('GET','/api/fiber-planner/cables/'+b.id,null,404,viewer.request);

@@ -4,6 +4,7 @@ import {createPlantUi} from './plant-ui.mjs';
 import {createMapsUi} from './maps-ui.mjs';
 import {createGeographicUi} from './geographic-ui.mjs';
 import {cableOperation} from './cable-lifecycle-ui.mjs';
+import {coreReservationsUi} from './core-reservations-ui.mjs';
 import {createPageRefresh} from './page-refresh.mjs';
 const HEX=['#1677e8','#ef8518','#239f53','#874c2a','#77838f','#ffffff','#e43838','#161616','#f2d53c','#9256cc','#ee8faf','#4fd6d6'];
 const FA=['آبی','نارنجی','سبز','قهوه‌ای','خاکستری','سفید','قرمز','مشکی','زرد','بنفش','صورتی','فیروزه‌ای'];
@@ -41,7 +42,7 @@ export function createUi({state,page,request}){
   const network=isNetworkCable(item.fiberType);
   detail.append(E('div',{class:'fp-toolbar'},E('h3',{text:item.code+' · '+item.name}),canEdit?[
    btn(L('Edit details','ویرایش مشخصات'),()=>editor(item),{id:'fpEdit'}),btn(L('Copy','کپی'),()=>operation(item,true),{id:'fpCopy'}),btn(L('Delete','حذف'),()=>operation(item,false),{id:'fpDelete',class:'btn danger'})]:null),
-   E('p',{class:'fp-muted',text:network?L('Network cable · physical documentation','کابل شبکه · مستندسازی فیزیکی'):L('Profile is fixed to preserve core identity. Connection state is not recorded yet.','پروفایل برای حفظ هویت کورها ثابت است. وضعیت اتصال هنوز ثبت نشده است.')}));
+   E('p',{class:'fp-muted',text:network?L('Network cable · physical documentation','کابل شبکه · مستندسازی فیزیکی'):L('Profile is fixed to preserve core identity.','پروفایل برای حفظ هویت کورها ثابت است.')}));
   const physical=E('section',{class:'fp-core-info',id:'fpCablePhysicalRoutes'},E('h4',{text:L('Physical routes','مسیرهای فیزیکی کابل')}));
   detail.append(physical);
   const target=physical;
@@ -53,15 +54,17 @@ export function createUi({state,page,request}){
   }).catch(e=>{if(target.isConnected)target.append(E('p',{text:e.message}));});
   if(network){detail.append(E('p',{text:item.fiberType}),E('p',{class:'fp-notes',text:item.notes||L('No notes','بدون یادداشت')}));return;}
   const layout=buildLayout({cableId:item.id,...item.profile});
+  let reservationView;
+  const addReservations=choose=>{const owner=root,scope=companyId,ticket=sequence;reservationView=coreReservationsUi({E,btn,L,request,item,layout,swatch,marked,choose,active:()=>active()&&root===owner&&companyId===scope&&sequence===ticket&&selected?.id===item.id,canEdit,path:path(item.id)});detail.append(reservationView.root);reservationView.select(coreNumber);void reservationView.load();};
   if(item.profile.construction==='direct'){
    const cores=layout[0].cores,info=E('section',{id:'fpCoreInfo',class:'fp-core-info','aria-live':'polite'}),bank=E('div',{class:'fp-cores','data-direct-cores':''});
    const find=E('input',{id:'fpCoreNumber',type:'number',min:1,max:cores.length,value:coreNumber});
-   const choose=core=>{if(!core)return;find.value=core.number;info.dataset.coreId=core.id;info.replaceChildren(E('strong',{text:L('Core ','کور ')+core.number}),E('p',{},swatch(core.color),marked(core)));for(const b of bank.children)b.setAttribute('aria-pressed',String(b.dataset.coreId===core.id));};
+   const choose=core=>{if(!core)return;reservationView?.select(core.number);find.value=core.number;info.dataset.coreId=core.id;info.replaceChildren(E('strong',{text:L('Core ','کور ')+core.number}),E('p',{},swatch(core.color),marked(core)));for(const b of bank.children)b.setAttribute('aria-pressed',String(b.dataset.coreId===core.id));};
    for(const core of cores){const b=btn(core.number+' · '+marked(core),()=>choose(core),{'data-core':core.number,'data-core-id':core.id,class:'fp-core','aria-pressed':'false'});b.prepend(swatch(core.color));bank.append(b);}
    const goto=()=>choose(cores.find(c=>c.number===Number(find.value)));
    find.addEventListener('change',goto);
    detail.append(E('h4',{text:summary(item.profile)}),E('div',{class:'fp-toolbar'},E('label',{for:'fpCoreNumber',text:L('Find core','یافتن کور')}),find,btn(L('Show','نمایش'),goto)),info,bank,E('p',{class:'fp-notes',text:item.notes||L('No notes','بدون یادداشت')}));
-   choose(cores.find(c=>c.number===coreNumber)||cores[0]);return;
+   addReservations(n=>choose(cores.find(c=>c.number===n)));choose(cores.find(c=>c.number===coreNumber)||cores[0]);return;
   }
   const find=E('input',{id:'fpCoreNumber',type:'number',min:1,max:item.profile.total,value:coreNumber});
   const info=E('section',{id:'fpCoreInfo',class:'fp-core-info','aria-live':'polite'}),tree=E('div',{class:'fp-tubes'});
@@ -71,9 +74,9 @@ export function createUi({state,page,request}){
   const choose=(tube,core)=>{
    for(const node of tree.querySelectorAll('[aria-pressed]'))node.setAttribute('aria-pressed',String(node.dataset.coreId===core.id));
    for(const node of overview.querySelectorAll('[data-tube-select]'))node.setAttribute('aria-pressed',String(Number(node.dataset.tubeSelect)===tube.number));
-   find.value=core.number;
+   find.value=core.number;reservationView?.select(core.number);
    info.replaceChildren(E('strong',{text:L('Core ','کور ')+core.number}),E('p',{text:L('Tube ','تیوب ')+tube.number+' · '+marked(tube)}),
-    E('p',{text:L('Local core ','کور محلی ')+core.local+' · '+marked(core)}),E('p',{text:L('Connection: not recorded','اتصال: ثبت نشده')}));
+    E('p',{text:L('Local core ','کور محلی ')+core.local+' · '+marked(core)}));
    info.dataset.coreId=core.id;
   };
   for(const tube of layout){
@@ -92,7 +95,7 @@ export function createUi({state,page,request}){
   find.addEventListener('change',goto);
   detail.append(E('div',{class:'fp-toolbar'},E('label',{for:'fpCoreNumber',text:L('Find core','یافتن کور')}),find,btn(L('Show','نمایش'),goto)),info,overview,tree,
    E('p',{class:'fp-notes',text:item.notes||L('No notes','بدون یادداشت')}));
-  goto();
+  addReservations(n=>{find.value=n;goto();});goto();
  }
  function renderList(){
   list.replaceChildren();for(const item of items){
