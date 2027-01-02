@@ -641,8 +641,17 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   svg.dataset.wireFocus=String(hasFocus);allWires.disabled=!hasFocus;
  }
  async function load(message='',reviewUncertain=false){
+  // The target may be a particular cut side among multiple independent cables.
+  // Retain the exact selected occurrence and side across a successful reload.
+  const previousMid={cut:spliceCut.value,side:spliceSide.value,target:spliceEnd.value,tubes:{...midTubes}};
   const n=++ticket;data=null;catalog=null;renderMidspan();allWires.disabled=true;clearSelection();cassettes.update(null,null,false,mode==='splice');selectors.replaceChildren();cables.replaceChildren();panels.replaceChildren();svg.replaceChildren();updateActions();status.textContent=L('Loading saved connections…','در حال دریافت اتصال‌های ثبت‌شده…');
   try{const [result,locations,midspan,midspanSplices]=await Promise.all([request(base),request(base+'/cassettes'),request(base+'/midspan'),request(base+'/midspan-splices')]);if(!active()||n!==ticket)return;data={...result,...locations,midspan,midspanSplices};catalog=connectionCatalog(data);renderMidspan();
+   if(previousMid.cut&&[...spliceCut.options].some(o=>o.value===previousMid.cut)){
+    spliceCut.value=previousMid.cut;spliceSide.value=previousMid.side;spliceTargets();
+    if([...spliceEnd.options].some(o=>o.value===previousMid.target)){
+     spliceEnd.value=previousMid.target;Object.assign(midTubes,previousMid.tubes);
+    }
+   }
    if(reviewUncertain){uncertain=false;midUnknown=false;midDrafts=midDrafts.filter(p=>!data.midspanSplices.splices.some(l=>!l.stale&&l.a.cutId===p.cutId&&l.a.cutSide===p.cutSide&&sameTarget(l.b,p.end)));}midSelected=null;midFocus=null;
    // A saved response can be lost. Reconcile only exact endpoint pairs; never
    // replace occupied endpoints or rebase a stale route/panel revision silently.
