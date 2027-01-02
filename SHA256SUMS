@@ -64,7 +64,7 @@ ba8b3d5e6172968276fe7117c0b368e744898eb868a3058d65e7af6b5aadff18  docker-app/tes
 54c95ebee8563df83f52b7d8aebb08ee73b7e060f38e73233bdc96a315b5553e  docker-app/tests/features.test.mjs
 0d640b7d612cd5fdcb22447b5cb177f342d9fa963288844179c5fcd3f3ed2259  docker-app/tests/fiber-adapter-continuity-browser.mjs
 964b2b6acb54b922248f8ea94b7d2715e4c7d37dd9fe8031fc09ce2c98f48b1b  docker-app/tests/fiber-adapter-continuity.test.mjs
-063fd6744c3f2766939c444b75e16bfc29e8a4a2b0a806a67bec2611a23d31b1  docker-app/tests/fiber-cable-lifecycle-browser.mjs
+9cb047103ee08f46b7ad68c470019d4d6556ce80f1b8a22c2d30d4632ddde1f0  docker-app/tests/fiber-cable-lifecycle-browser.mjs
 bed5c49e325e84e0fa5d03bec8b55af26e424b1c7605d689839115315ecc5fce  docker-app/tests/fiber-cable-lifecycle.test.mjs
 87f7ae6ab679f107ee83f6dcefc59ef0f03d90aa0416669d7be2de6b41f64e33  docker-app/tests/fiber-cables-browser.mjs
 b61cca6b1d9e51c70952e2e82627e3415c0c138cdc9931282a177710e9368f8e  docker-app/tests/fiber-cables.test.mjs
