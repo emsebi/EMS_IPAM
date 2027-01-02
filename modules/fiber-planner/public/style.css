@@ -129,3 +129,12 @@
 .fp-reservation-table{width:100%;border-collapse:collapse;text-align:start}
 .fp-reservation-table th,.fp-reservation-table td{text-align:start;padding:.45rem;border-bottom:1px solid var(--border,#8391a333);overflow-wrap:anywhere}
 .fp-reservation-table .fp-core{white-space:normal}
+/* Explicit midspan cable banks use the same physical core and tube tokens as ordinary splices. */
+.fp-midsplice-board{gap:80px;margin-block:12px;background:var(--card);border:4px solid var(--line);align-items:stretch}
+.fp-midsplice-board>.fp-visual-assets>.fp-visual-cable{height:100%;box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-end;margin:0}
+.fp-midsplice-board .fp-visual-cores{margin-bottom:0}
+.fp-midsplice-board [data-midsplice-core]:disabled:not([data-draft=true]):not([data-connected=true]){opacity:.52}
+.fp-midsplice-board [data-draft=true]{opacity:1}
+[data-midsplice-editor] select{max-width:100%}
+[data-midsplice-editor] .fp-visual-table:has(tbody:empty){display:none}
+@media(max-width:650px){.fp-midsplice-board{gap:18px;padding:5px}.fp-midsplice-board .fp-visual-cross{width:125px;height:125px;border-width:4px}.fp-midsplice-board .fp-visual-cross button{width:24px;height:24px;font-size:9px}.fp-midsplice-board .fp-visual-cross i{display:none}.fp-midsplice-board .fp-visual-cores{padding:5px;gap:4px}.fp-midsplice-board .fp-visual-cable{padding:5px}.fp-midsplice-board .fp-visual-cores button{min-width:30px}}
