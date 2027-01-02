@@ -10,7 +10,7 @@ import sys
 
 spec=importlib.util.spec_from_file_location('installed_activation',Path(__file__).with_name('fiber-installed-activation.py'))
 base=importlib.util.module_from_spec(spec);spec.loader.exec_module(base)
-SOURCE='aa26ae057648d08d586a652e9a2889ec94b6ed04'
+SOURCE='baabe5b47965f0e8d7abd757c6b6be1f346603c7'
 PREVIOUS='e430e6afca92ff601572ab376a524fc8e98ea207f27f02f9416b3773fa896881'
 CANDIDATE='b9343001d9595db64d863a338d23843c550a69739a981c4146608983bbc59a9d'
 TABLE='fiber_planner_core_reservations'
