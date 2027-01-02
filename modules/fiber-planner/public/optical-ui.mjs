@@ -200,7 +200,7 @@ export function opticalUi({E,btn,L,request,pointId,pointLabel,owns,canEdit}){
     ? e.code+' · '+L('Adapter ','آداپتور ')+e.adapter+' · '+L('Port ','پورت ')+e.port+' · '+L(e.position,{'upper':'بالا','lower':'پایین','single':'تکی'}[e.position])+' · '+faceName(e.panelFace)
     : e.code+' · '+L(e.endSide,e.endSide==='start'?'ابتدا':'انتها')+' · '+(e.tube==null?'':L('Tube ','تیوب ')+e.tube+' '+colorName(e.tubeColor)+(e.tubeMarker?' ['+e.tubeMarker+']':'')+' · ') +L('Core ','کور ')+e.core+' '+colorName(e.coreColor)+(e.coreMarker?' ['+e.coreMarker+']':'');
    const show=()=>{if(saving||!active())return;invalidate();try{
-    reviewed=previewOpticalConnection({...data,links:[...data.links,...midspanSplices.splices.map(l=>({...l,a:l.b,b:l.b}))]},payload());
+    reviewed=previewOpticalConnection({...data,links:[...data.links,...midspanSplices.splices.filter(l=>!l.b.cutId).map(l=>({...l,a:l.b,b:l.b}))]},payload());
     preview.append(E('p',{text:L('Connections to save: ','تعداد اتصال برای ثبت: ')+reviewed.rows.length}),E('table',{},E('thead',{},E('tr',{},E('th',{text:L('From','مبدأ')}),E('th',{text:L('To','مقصد')}))),E('tbody',{},...reviewed.rows.map(row=>E('tr',{},...[row.a,row.b].map(e=>E('td',{},e.coreColor?swatch(e.coreColor):null,E('span',{text:describe(e)}))))))));
     confirmReview.disabled=false;reviewStatus.textContent=L('Review every mapping and confirm. Availability is checked again when saving.','نگاشت همه ردیف‌ها را بررسی و تأیید کنید. آزاد بودن سرها هنگام ذخیره دوباره کنترل می‌شود.');
    }catch(e){reviewed=null;reviewStatus.textContent=messages[e.message]||e.message;}};

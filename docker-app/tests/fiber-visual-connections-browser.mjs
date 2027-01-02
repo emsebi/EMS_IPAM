@@ -281,6 +281,34 @@ try{
  await d.locator('[data-visual-close]').click();d=await open(page,points[0]);await core('a',1).click();await d.locator('[data-visual-run-trace]').click();
  await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(2);await expect(d.locator('[data-visual-hop=cable]').last()).toContainText('MID-SPUR / 2');
  await d.locator('[data-visual-close]').click();d=await open(page,points[1]);page.once('dialog',x=>x.accept());await d.locator('[data-midsplice-remove]').click();await expect(d.locator('[data-midsplice-row]')).toHaveCount(0);await expect(d.locator('[data-midspan-row]')).toHaveCount(1);
+ // A different through cable, rather than a cable end, is now a valid B
+ // destination only after recording its cut. Both sides remain explicit.
+ await d.locator('[data-visual-close]').click();
+ const peer=(await api('POST',prefix+'/cables?companyId=test-co',{code:'MID-PEER',name:'کابل عبوری دوم',fiberType:'SM',routeColor:'#1257d5',notes:'',tubes:[12]},201)).item;
+ const peerRoute=(await api('POST',prefix+'/routes?companyId=test-co',{code:'R-MID-PEER',name:'مسیر عبوری دوم',notes:'',allowRepeatedPoints:false,steps:[points[0],points[1],points[3]].map(p=>({pointId:p.id})),cableIds:[peer.id]},201)).item;
+ const midData=await api('GET',path(points[1])+'/midspan'),pc=midData.candidates.find(c=>c.cableId===peer.id);
+ const pcResult=await api('POST',path(points[1])+'/midspan',{...Object.fromEntries(['cableId','routeId','routeRevision','stepId'].map(k=>[k,pc[k]])),first:2,last:2},201);
+ d=await open(page,points[1]);
+ const original=(await api('GET',path(points[1])+'/midspan')).cuts.find(c=>c.cableId!==peer.id);
+ await d.locator('[data-midsplice-cut]').selectOption(original.id);
+ await d.locator('[data-midsplice-side]').selectOption('before');
+ await d.locator('[data-midsplice-end]').selectOption('cut:'+pc.stepId+':'+peer.id+':after');
+ await mcore('a',1).click();await expect(mcore('b',1)).toBeDisabled();await mcore('b',2).click();
+ await expect(d.locator('[data-midsplice-wire=draft]')).toHaveCount(1);
+ await d.locator('[data-midsplice-save]').click();await expect(d.locator('[data-midsplice-row]')).toContainText('MID-PEER');
+ await expect(d.locator('[data-midsplice-wire=saved]')).toHaveCount(1);
+ await d.locator('[data-visual-close]').click();await page.reload();d=await open(page,points[1]);
+ await d.locator('[data-midsplice-inspect]').click();await expect(d.locator('[data-midsplice-wire=saved]')).toHaveCount(1);
+ await expect(d.locator('[data-midspan-restore]')).toHaveCount(2);
+ for(const b of await d.locator('[data-midspan-restore]').all())await expect(b).toBeDisabled();
+ await page.screenshot({path:'../docs/test-results/fiber-visual-midspan-cut-pair-fa.png'});
+ await d.locator('[data-midsplice-trace]').click();await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(2);
+ await d.locator('[data-visual-close]').click();d=await open(page,points[1]);
+ page.once('dialog',x=>x.accept());await d.locator('[data-midsplice-remove]').click();await expect(d.locator('[data-midsplice-row]')).toHaveCount(0);
+ await d.locator('[data-visual-close]').click();await api('DELETE',path(points[1])+'/midspan/'+pcResult.ids[0]);
+ const clearPeer=(await api('PUT',prefix+'/routes/'+peerRoute.id,{revision:peerRoute.revision,code:peerRoute.code,name:peerRoute.name,notes:peerRoute.notes,allowRepeatedPoints:peerRoute.allowRepeatedPoints,steps:peerRoute.steps.map(s=>({id:s.id,pointId:s.pointId})),cableIds:[]})).item;
+ await api('DELETE',prefix+'/routes/'+peerRoute.id,{revision:clearPeer.revision});await api('DELETE',prefix+'/cables/'+peer.id,{revision:peer.revision});d=await open(page,points[1]);
+
  page.once('dialog',x=>x.accept());await d.locator('[data-midspan-restore]').click();
  await expect(d.locator('[data-midspan-row]')).toHaveCount(0);assert.equal((await api('GET',path(points[1])+'/midspan')).cuts.length,0);
  await d.locator('[data-visual-close]').click();

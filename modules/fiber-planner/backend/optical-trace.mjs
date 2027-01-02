@@ -10,7 +10,8 @@ export const panelHop=(p,port,face='unknown')=>({kind:'panel',face,panelId:p.id,
 // recorded adapter edge. Co-location and neighbouring duplex positions never join.
 export function opticalWalker({ends,panels,links,adapters,current,cableHop,handoffAt=()=>null,midspanSplices=[],currentCut=()=>false}){
  const byCore=new Map(),bySocket=new Map(),byPanel=new Map(panels.map(p=>[p.id,p]));
- const midByCut=new Map(midspanSplices.map(l=>[cutKey(l.a),l])),midByEnd=new Map(midspanSplices.map(l=>[cableKey(l.b),l]));
+ const midByCut=new Map(),midByEnd=new Map();
+ for(const l of midspanSplices)for(const e of [l.a,l.b]){if(e.cutId)midByCut.set(cutKey(e),l);else midByEnd.set(cableKey(e),l);}
  const continuity=new Map(adapters.map(a=>[JSON.stringify([a.panelId,a.port]),a]));
  for(const link of links)for(const e of [link.a,link.b]){
   if(e.cableId)byCore.set(cableKey(e),link);
@@ -44,8 +45,8 @@ export function opticalWalker({ends,panels,links,adapters,current,cableHop,hando
    }
    const mid=e.cutId?midByCut.get(cutKey(e)):e.cableId?midByEnd.get(cableKey(e)):null;
    if(mid){
-    if(!currentCut(mid.a)||!current(mid.b))return stop('midspan-stale');
-    const other=e.cutId?mid.b:mid.a;
+    if(![mid.a,mid.b].every(x=>x.cutId?currentCut(x):current(x)))return stop('midspan-stale');
+    const other=e.cutId&&cutKey(e)===cutKey(mid.a)?mid.b:mid.a;
     hops.push({kind:'splice',pointId:mid.pointId,fromCore:e.core,toCore:other.core,midspan:true});
     e={...other};edge='cable';continue;
    }

@@ -116,6 +116,46 @@ test('Scoped intermediate open cores persist, stop both directional traces and p
   await call('DELETE',midSplice+'/'+spliced.ids[0]);assert.equal((await trace(0,1)).reason,'midspan-cut');
   assert.equal((await call('GET',midSplice)).splices.length,1);
   await call('DELETE',midSplice+'/'+spliced.ids[1]);assert.equal((await read(1)).cuts.length,2);
+  // A second cable passes through the same point but has no real end here.
+  // Both independent cuts are explicitly recorded before attachment.
+  const peer=(await call('POST','/cables?companyId=cut-a',{code:'PEER',name:'Independent passing cable',fiberType:'SM',routeColor:'#1257d5',notes:'',tubes:[12]})).item;
+  const peerRoute=(await call('POST','/routes?companyId=cut-a',{code:'R-PEER',name:'Peer route',notes:'',allowRepeatedPoints:false,steps:[points[0],points[1],points[3]].map(p=>({pointId:p.id})),cableIds:[peer.id]})).item;
+  const peerCandidate=(await read(1)).candidates.find(c=>c.cableId===peer.id);
+  const peerCuts=await call('POST',mid(1),payload(peerCandidate,1,2));
+  const cross=(a,as,b,bs)=>({cutId:a,cutSide:as,end:{cutId:b,cutSide:bs}});
+  const crossed=[cross(cut.ids[0],'before',peerCuts.ids[1],'after'),cross(cut.ids[1],'before',peerCuts.ids[0],'after')];
+  await assert.rejects(call('POST',midSplice,{pairs:crossed},viewer),{status:403});
+  await assert.rejects(call('POST',midSplice,{pairs:[cross(cut.ids[0],'before',cut.ids[1],'after')]}),{status:400});
+  await assert.rejects(call('POST',midSplice,{pairs:[cross(cut.ids[0],'before',peerCuts.ids[1],'after'),cross(peerCuts.ids[1],'after',cut.ids[1],'before')]}),{status:409});
+  assert.equal((await call('GET',midSplice)).splices.length,0);
+  const busyCut=await call('POST',midSplice,{pairs:[pair(peerCuts.ids[1],'after',4)]});
+  await assert.rejects(call('POST',midSplice,{pairs:[crossed[1],crossed[0]]}),{status:409});assert.equal((await call('GET',midSplice)).splices.length,1);
+  await call('DELETE',midSplice+'/'+busyCut.ids[0]);
+  if(process.env.FIBER_TEST_DATABASE_URL){
+   const race=await Promise.allSettled([call('POST',midSplice,{pairs:[crossed[0]]}),call('POST',midSplice,{pairs:[pair(peerCuts.ids[1],'after',4)]})]);
+   assert.equal(race.filter(x=>x.status==='fulfilled').length,1);assert.equal(race.find(x=>x.status==='rejected').reason.status,409);
+   await call('DELETE',midSplice+'/'+race.find(x=>x.status==='fulfilled').value.ids[0]);
+  }
+  const both=await call('POST',midSplice,{pairs:crossed});assert.equal(both.atomic,true);assert.equal(both.count,2);
+  const cutPairs=(await call('GET',midSplice,null,viewer)).splices;assert.equal(cutPairs.length,2);
+  assert.ok(cutPairs.every(l=>l.kind==='midspan-cut-pair'&&!l.stale&&l.b.cutId));
+  await assert.rejects(call('POST',midSplice,{pairs:[pair(peerCuts.ids[1],'after',4)]}),{status:409});
+  await assert.rejects(call('DELETE',mid(1)+'/'+peerCuts.ids[1]),{status:409});
+  const peerTrace=async(i,n)=>(await call('GET',p(i)+'/trace?'+new URLSearchParams({cableId:peer.id,endSide:i===0?'start':'end',core:n}))).directions[0];
+  const hops=r=>r.hops.filter(h=>h.kind==='cable').map(h=>[h.code,h.core,h.steps.map(s=>s.code)]);
+  assert.deepEqual(hops(await trace(0,1)),[['C12',1,['ORIGIN','PASS1']],['PEER',2,['PASS1','DEST']]]);
+  assert.deepEqual(hops(await peerTrace(3,2)),[['PEER',2,['DEST','PASS1']],['C12',1,['PASS1','ORIGIN']]]);
+  assert.equal((await peerTrace(0,2)).reason,'midspan-cut');
+  assert.equal((await trace(3,1)).reason,'midspan-cut');
+  assert.ok((await call('GET','/cables/'+peer.id+'/cores')).connections.some(c=>c.core===2&&c.endSide==='after'));
+  await call('DELETE',midSplice+'/'+both.ids[0]);assert.equal((await trace(0,1)).reason,'midspan-cut');
+  assert.ok((await peerTrace(3,1)).hops.some(h=>h.kind==='splice'));
+  await call('PUT','/routes/'+peerRoute.id,{revision:peerRoute.revision,code:peerRoute.code,name:'Reviewed peer revision',notes:'',allowRepeatedPoints:false,steps:peerRoute.steps.map(s=>({id:s.id,pointId:s.pointId})),cableIds:[peer.id]});
+  assert.equal((await trace(0,2)).reason,'midspan-stale');assert.equal((await call('GET',midSplice)).splices[0].stale,true);
+  await call('DELETE',midSplice+'/'+both.ids[1]);
+  for(const id of peerCuts.ids)await call('DELETE',mid(1)+'/'+id);
+  assert.equal((await read(1)).cuts.length,2);
+
   await assert.rejects(call('DELETE',mid(2)+'/'+cut.ids[0]),{status:404});
   await assert.rejects(call('DELETE',mid(1)+'/'+cut.ids[0],null,viewer),{status:403});
   await call('DELETE',mid(1)+'/'+cut.ids[0]);assert.deepEqual((await trace(0,1)).hops[0].steps.map(s=>s.code),['ORIGIN','PASS1','PASS2']);
