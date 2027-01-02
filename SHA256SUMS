@@ -85,7 +85,7 @@ aa4067beb76d6da753eb78b93e9b1bd567234ccc79b7e4f4140d0575508caa5a  docker-app/tes
 54442715839275733aea8851e997411207e371234a3cc94af912166e8cc858df  docker-app/tests/fiber-maps-browser.mjs
 2cd92f4136910382c1286270112cb36f501823e0f332207d41966dada98b065c  docker-app/tests/fiber-maps.test.mjs
 6077254c2b9a449955a8860822f9ab88d2fba4aad76c00ee8a85b534dc0edbc5  docker-app/tests/fiber-midspan-walker.test.mjs
-a0f14c8ed8ccbccc32c7520144115ecea62a4509a23d80abd3316821939edb78  docker-app/tests/fiber-midspan.test.mjs
+095739a91df081b7c948fc3d2f4c3c92b452549a0416572633de4cdf9595c6cf  docker-app/tests/fiber-midspan.test.mjs
 34607e16cdcc3d1a6c1a76106307f6a625d25d33208df3ae0d278b3eb7a645ea  docker-app/tests/fiber-optical-batch.test.mjs
 3f038fb561e1d5ed8294b7e23eeab5c544aa34dea33b9cd72e9446f68a018c1d  docker-app/tests/fiber-optical-browser.mjs
 8277fef5ea67c9e164d0340a765626d40a90b7e68a966f85b85263b373a461fc  docker-app/tests/fiber-optical-disconnect.test.mjs
@@ -107,7 +107,7 @@ f64244a0ee4c0ea6da374fa57debf766e6edcc88ad2a87253709b0da3d3a1a25  docker-app/tes
 96e9c58f0cdce22d48e5951e86c48ed4bfbe4280dab7841868d0a1ab83b67a62  docker-app/tests/fiber-sections.test.mjs
 065d4179bdfa98422c2e4b3988d007f164fab80a37e0e3f93b2e0a0e6d562cb4  docker-app/tests/fiber-termination-faces.test.mjs
 f1719a59c0c1023e240288b8a04025c86100395e877d477297c76bc8bcb53db8  docker-app/tests/fiber-trace-distance.test.mjs
-50ff46bf8b2433b1bd1e8dee2675ab8a3a8ae979558bff558fd98a476b9ac326  docker-app/tests/fiber-visual-connections-browser.mjs
+8a7e2517fd0bebb48424737bbda4dd573732452c46dd4949146c60942b96a15c  docker-app/tests/fiber-visual-connections-browser.mjs
 739952f33c29dc3f2d9a5553e00996bffa2037249a1be0d40e983dbd366b862a  docker-app/tests/fiber-visual-wires.test.mjs
 0ac904222d2f38e25b452d2032819336c78dfe87fa44b1d3c2edd6231d03fd21  docker-app/tests/fixture-company-isolation.test.mjs
 2fef0db4e484c416ebc7d1f81247eeb1e9d3ceadafc959ae554855d37d1c49a2  docker-app/tests/fixture-journal.test.mjs

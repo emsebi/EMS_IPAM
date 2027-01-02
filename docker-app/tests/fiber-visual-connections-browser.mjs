@@ -246,7 +246,7 @@ try{
  // Add a genuinely independent endpoint at PASS and connect only the
  // explicitly open side toward SOURCE. The other side remains a gap.
  await d.locator('[data-visual-close]').click();
- const spur=(await api('POST',prefix+'/cables?companyId=test-co',{code:'MID-SPUR',name:'انشعاب آزمایشی',fiberType:'SM',routeColor:'#1257d5',notes:'',tubes:[4]},201)).item;
+ const spur=(await api('POST',prefix+'/cables?companyId=test-co',{code:'MID-SPUR',name:'انشعاب آزمایشی',fiberType:'SM',routeColor:'#1257d5',notes:'',construction:'direct',total:4,coreColors:['blue','orange','green','brown']},201)).item;
  const spurRoute=(await api('POST',prefix+'/routes?companyId=test-co',{code:'R-MID-SPUR',name:'مسیر انشعاب',notes:'',allowRepeatedPoints:false,steps:[points[1],points[3]].map(p=>({pointId:p.id})),cableIds:[spur.id]},201)).item;
  d=await open(page,points[1]);await expect(d.locator('[data-midsplice-editor]')).toBeVisible();
  await expect(d.locator('[data-midsplice-end] option')).toHaveCount(1);await d.locator('[data-midsplice-end]').selectOption(spur.id+':start');await d.locator('[data-midsplice-first]').fill('2');
@@ -261,7 +261,8 @@ try{
  page.once('dialog',x=>x.accept());await d.locator('[data-midspan-restore]').click();
  await expect(d.locator('[data-midspan-row]')).toHaveCount(0);assert.equal((await api('GET',path(points[1])+'/midspan')).cuts.length,0);
  await d.locator('[data-visual-close]').click();
- await api('DELETE',prefix+'/routes/'+spurRoute.id,{revision:spurRoute.revision});await api('DELETE',prefix+'/cables/'+spur.id,{revision:spur.revision});
+ const clearedSpur=(await api('PUT',prefix+'/routes/'+spurRoute.id,{revision:spurRoute.revision,code:spurRoute.code,name:spurRoute.name,notes:spurRoute.notes,allowRepeatedPoints:spurRoute.allowRepeatedPoints,steps:spurRoute.steps.map(s=>({id:s.id,pointId:s.pointId})),cableIds:[]})).item;
+ await api('DELETE',prefix+'/routes/'+spurRoute.id,{revision:clearedSpur.revision});await api('DELETE',prefix+'/cables/'+spur.id,{revision:spur.revision});
  await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('en')]);d=await open();await expect(d.locator('[data-visual-cable-select=b]')).toBeVisible();await core('a',1).click();await d.locator('[data-visual-run-trace]').click();await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(2);await expect(d.locator('[data-visual-row=saved]')).toHaveCount((await api('GET',path(odc))).links.length);
  await page.setViewportSize({width:430,height:1000});await page.evaluate(()=>document.documentElement.setAttribute('data-theme','dark'));assert.ok(await d.evaluate(e=>e.scrollWidth<=e.clientWidth+1));await page.screenshot({path:'../docs/test-results/fiber-visual-batch-dark-en.png'});await d.locator('[data-visual-close]').click();
  const foreign=await api('POST','/api/companies',{name:'Private batch scope'},201),hidden=(await api('POST',prefix+'/points?companyId='+foreign.id,{code:'HIDDEN',name:'Hidden point',kind:'odc',status:'planned',location:'',notes:''},201)).item;

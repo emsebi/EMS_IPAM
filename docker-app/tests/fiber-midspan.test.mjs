@@ -77,7 +77,7 @@ test('Scoped intermediate open cores persist, stop both directional traces and p
   assert.deepEqual((await call('GET',p(3))).links,endLinks);assert.deepEqual(await call('GET','/routes/'+route.id),before);
   // The actual second cable has an endpoint at PASS1. A route merely
   // passing through PASS1 does not qualify as a destination.
-  const drop=(await call('POST','/cables?companyId=cut-a',{code:'DROP',name:'Synthetic drop',fiberType:'SM',routeColor:'#1257d5',notes:'',tubes:[4]})).item;
+  const drop=(await call('POST','/cables?companyId=cut-a',{code:'DROP',name:'Synthetic drop',fiberType:'SM',routeColor:'#1257d5',notes:'',construction:'direct',total:4,coreColors:['blue','orange','green','brown']})).item;
   const dropRoute=(await call('POST','/routes?companyId=cut-a',{code:'R-DROP',name:'Drop route',notes:'',allowRepeatedPoints:false,steps:[points[1],points[3]].map(p=>({pointId:p.id})),cableIds:[drop.id]})).item;
   const dropEnd=(await call('GET',p(1))).ends.find(e=>e.cableId===drop.id);
   const midSplice=p(1)+'/midspan-splices',exact=(e,core)=>({...Object.fromEntries(['cableId','endSide','routeId','routeRevision','stepId'].map(k=>[k,e[k]])),core});
