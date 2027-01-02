@@ -1,0 +1,191 @@
+name: Fiber midspan separated wire protected module activation
+on:
+  push:
+    branches: [ops/fiber-group-saved-activation-20270101]
+    paths:
+      - '.github/workflows/fiber-midwire-activation.yml'
+      - 'scripts/fiber-midwire-activation.py'
+      - 'scripts/fiber-browser-package-transfer.py'
+      - 'scripts/tests/test_fiber_browser_package_transfer.py'
+      - 'scripts/fiber-installed-activation.py'
+      - 'scripts/tests/test_fiber_midwire_activation.py'
+      - 'docker-app/tests/fiber-installed-midwire-browser.mjs'
+      - 'docker-app/tests/fiber-installed-midwire-fixture.mjs'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ems-ipam-lab-deploy
+  cancel-in-progress: false
+env:
+  FIBER_SOURCE_SHA: e5e380fa2ff0888f6e000c69a7ac9ce602c21f6b
+  FIBER_ACTION: prepare
+  FIBER_PREPARATION: "${{ github.run_id }}"
+jobs:
+  read-only-apt-pins:
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 5
+    steps:
+      - name: Read exact missing browser package metadata only (no Docker or application access)
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d "$RUNNER_TEMP/fiber-apt-pin.XXXXXX")
+          trap 'rm -rf "$tmp"' EXIT
+          git init -q "$tmp"
+          git -C "$tmp" fetch -q --depth=1 https://github.com/emsebi/EMS_IPAM.git "$GITHUB_SHA"
+          git -C "$tmp" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$tmp" rev-parse HEAD)" = "$GITHUB_SHA"
+          LC_ALL=C python3 "$tmp/scripts/fiber-browser-package-transfer.py" inventory "$RUNNER_TEMP/fiber-browser-pins.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vm-browser-pins
+          path: ${{ runner.temp }}/fiber-browser-pins.json
+          if-no-files-found: error
+          retention-days: 1
+  reviewed-ci-and-fixture:
+    needs: read-only-apt-pins
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require completed successful CI for this exact source
+        env:
+          GH_READ_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json,os,urllib.request,time
+          for run_id,name in {53257298869:'EMS-IPAM CI',53257298856:'EMS-IPAM Fiber Planner Acceptance'}.items():
+              request=urllib.request.Request('https://api.github.com/repos/emsebi/EMS_IPAM/actions/runs/'+str(run_id),headers={'Authorization':'Bearer '+os.environ['GH_READ_TOKEN'],'Accept':'application/vnd.github+json'})
+              deadline=time.monotonic()+600
+              while True:
+                  with urllib.request.urlopen(request,timeout=30) as response: run=json.load(response)
+                  assert run['head_sha']==os.environ['FIBER_SOURCE_SHA']
+                  if run['status']=='completed': break
+                  assert time.monotonic()<deadline, 'Exact source CI not complete'
+                  time.sleep(15)
+              assert run['head_sha']==os.environ['FIBER_SOURCE_SHA'] and run['name']==name and run['event']=='pull_request'
+              assert run['status']=='completed' and run['conclusion']=='success'
+              assert run['head_repository']['full_name']=='emsebi/EMS_IPAM'
+              print('PASS exact-source CI',run_id,run['head_sha'])
+          assert os.environ['FIBER_ACTION']=='prepare'
+          PY
+      - name: Fetch exact baseline and candidate for guard and cleanup tests
+        run: |
+          set -euo pipefail
+          git fetch -q --depth=1 origin 9713602d5f83b54956e19ba69c8f403d48976bfa "$FIBER_SOURCE_SHA"
+          mkdir .previous
+          git archive 9713602d5f83b54956e19ba69c8f403d48976bfa modules/fiber-planner | tar -x -C .previous
+          rm -rf modules/fiber-planner
+          git archive "$FIBER_SOURCE_SHA" modules/fiber-planner | tar -x
+          FIBER_VISUAL_PREVIOUS_DIR="$PWD/.previous/modules/fiber-planner" FIBER_VISUAL_CANDIDATE_DIR="$PWD/modules/fiber-planner" python3 -m unittest discover -s scripts/tests -p test_fiber_midwire_activation.py -v
+      - name: Test actual acceptance and cleanup only in a disposable local database
+        working-directory: docker-app
+        run: |
+          npm ci --ignore-scripts
+          npx --no-install playwright install chromium --only-shell
+          FIBER_EVIDENCE="$RUNNER_TEMP/midwire-fixture" node tests/fiber-installed-midwire-fixture.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: midwire-owned-fixture-result
+          path: ${{ runner.temp }}/midwire-fixture
+          retention-days: 14
+      - name: Test pinned transport fail-closed guards
+        run: python3 -m unittest discover -s scripts/tests -p test_fiber_browser_package_transfer.py -v
+      - uses: actions/download-artifact@v4
+        with:
+          name: vm-browser-pins
+          path: ${{ runner.temp }}/browser-pins
+      - name: Download exact VM-index package versions from official Ubuntu archive
+        run: python3 scripts/fiber-browser-package-transfer.py fetch "$RUNNER_TEMP/browser-pins/fiber-browser-pins.json" "$RUNNER_TEMP/browser-debs"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-browser-debs
+          path: ${{ runner.temp }}/browser-debs/
+          if-no-files-found: error
+          retention-days: 1
+  protected-vm:
+    needs: reviewed-ci-and-fixture
+    runs-on: [self-hosted, Linux, X64, ems-ipam-lab]
+    timeout-minutes: 20
+    steps:
+      - name: Fetch exact installer and source into a private temporary checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          checkout=$(mktemp -d "$RUNNER_TEMP/fiber-visual.XXXXXX")
+          git init -q "$checkout"
+          git -C "$checkout" fetch -q --depth=1 https://github.com/emsebi/EMS_IPAM.git "$GITHUB_SHA"
+          git -C "$checkout" checkout -q --detach FETCH_HEAD
+          test "$(git -C "$checkout" rev-parse HEAD)" = "$GITHUB_SHA"
+          git -C "$checkout" fetch -q --depth=1 https://github.com/emsebi/EMS_IPAM.git "$FIBER_SOURCE_SHA"
+          test "$(git -C "$checkout" rev-parse FETCH_HEAD)" = "$FIBER_SOURCE_SHA"
+          rm -rf "$checkout/modules/fiber-planner"
+          git -C "$checkout" archive "$FIBER_SOURCE_SHA" modules/fiber-planner | tar -x -C "$checkout"
+          echo "FIBER_CHECKOUT=$checkout" >> "$GITHUB_ENV"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$checkout/.playwright" >> "$GITHUB_ENV"
+          evidence=$(mktemp -d "$RUNNER_TEMP/fiber-visual-evidence.XXXXXX")
+          echo "FIBER_EVIDENCE=$evidence" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-browser-debs
+          path: ${{ env.FIBER_CHECKOUT }}/.browser-debs
+      - name: Prepare disposable browser tooling before protected activation
+        run: |
+          cd "$FIBER_CHECKOUT/docker-app"
+          npm ci --ignore-scripts
+          LC_ALL=C python3 "$FIBER_CHECKOUT/scripts/fiber-browser-package-transfer.py" unpack "$FIBER_CHECKOUT/.browser-debs" "$FIBER_CHECKOUT/.browser-libs"
+          export LD_LIBRARY_PATH="$FIBER_CHECKOUT/.browser-libs/usr/lib/x86_64-linux-gnu:$FIBER_CHECKOUT/.browser-libs/lib/x86_64-linux-gnu"
+          export FONTCONFIG_FILE="$FIBER_CHECKOUT/.browser-libs/fonts.conf"
+          npx --no-install playwright install chromium --only-shell
+          node --input-type=module -e "import {chromium} from 'playwright'; const b=await chromium.launch({headless:true,args:['--no-sandbox','--disable-dev-shm-usage']}); await b.close();"
+      - name: Exact-source restored rehearsal (no live mutation)
+        run: |
+          export LD_LIBRARY_PATH="$FIBER_CHECKOUT/.browser-libs/usr/lib/x86_64-linux-gnu:$FIBER_CHECKOUT/.browser-libs/lib/x86_64-linux-gnu"
+          export FONTCONFIG_FILE="$FIBER_CHECKOUT/.browser-libs/fonts.conf"
+          python3 "$FIBER_CHECKOUT/scripts/fiber-midwire-activation.py" "$FIBER_ACTION" --preparation "$FIBER_PREPARATION" --report "$FIBER_EVIDENCE/rehearsal-report.json"
+      - name: Require rehearsal proof then exact module-only journaled apply
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          r=json.loads((Path(os.environ['FIBER_EVIDENCE'])/'rehearsal-report.json').read_text())
+          assert r['status']=='rehearsed' and r['live_mutation'] is False
+          assert r['source']==os.environ['FIBER_SOURCE_SHA'] and r['preparation']==os.environ['FIBER_PREPARATION']
+          assert r['ui_only_upgrade'] is True and r['backend_module_upgrade'] is False and r['additive_migration_upgrade'] is False
+          assert 'original-Fiber-version-rollback-verified' in r['checks']
+          assert 'restored-VM-midwire-owned-cleanup-before-rollback' in r['checks']
+          assert 'owned-restored-clone-and-network-cleanup-verified' in r['checks']
+          PY
+          export LD_LIBRARY_PATH="$FIBER_CHECKOUT/.browser-libs/usr/lib/x86_64-linux-gnu:$FIBER_CHECKOUT/.browser-libs/lib/x86_64-linux-gnu"
+          export FONTCONFIG_FILE="$FIBER_CHECKOUT/.browser-libs/fonts.conf"
+          python3 "$FIBER_CHECKOUT/scripts/fiber-midwire-activation.py" apply --preparation "$FIBER_PREPARATION" --report "$FIBER_EVIDENCE/report.json"
+      - name: Require actual Persian screenshot evidence
+        run: |
+          set -euo pipefail
+          for phase in rehearsal installed; do
+            test -s "$FIBER_EVIDENCE/$phase/fiber-installed-midwire-saved-fa.png"
+            test -s "$FIBER_EVIDENCE/$phase/fiber-installed-midwire-drafts-fa.png"
+            test -s "$FIBER_EVIDENCE/$phase/fiber-installed-midwire-focus-fa.png"
+            test -s "$FIBER_EVIDENCE/$phase/fiber-installed-midwire-trace-fa.png"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fiber-midwire-protected-result
+          path: |
+            ${{ env.FIBER_EVIDENCE }}/report.json
+            ${{ env.FIBER_EVIDENCE }}/rehearsal-report.json
+            ${{ env.FIBER_EVIDENCE }}/rehearsal/browser-result.json
+            ${{ env.FIBER_EVIDENCE }}/rehearsal/fiber-installed-midwire-*.png
+            ${{ env.FIBER_EVIDENCE }}/installed/browser-result.json
+            ${{ env.FIBER_EVIDENCE }}/installed/fiber-installed-midwire-*.png
+          retention-days: 30
