@@ -110,6 +110,9 @@ try{
  await mcore('a',2).click();await mcore('b',1).click();await expect(d.locator('[data-midsplice-wire=draft]')).toHaveCount(2);
  stage='two-independent-wire-anchors-and-focus';
  const wireGeometryProof=async kind=>{
+  // spliceActions rebuilds the SVG on requestAnimationFrame; after resetting
+  // focus, its temporary empty state is not a geometry failure.
+  await expect(d.locator('[data-midsplice-wire='+kind+']')).toHaveCount(2);
   const proof=await d.locator('[data-midsplice-board]').evaluate((board,kind)=>{
    const svg=board.querySelector('.fp-midsplice-wires'),sr=svg.getBoundingClientRect();
    const a=[...board.querySelectorAll('[data-midsplice-core][data-midsplice-bank=a]')],b=[...board.querySelectorAll('[data-midsplice-core][data-midsplice-bank=b]')];
@@ -118,15 +121,15 @@ try{
    const paths=wires.map(w=>{const len=w.getTotalLength(),start=w.getPointAtLength(0),end=w.getPointAtLength(len);return {startY:start.y,endY:end.y,d:w.getAttribute('d'),inGutter:Array.from({length:51},(_,i)=>w.getPointAtLength(len*i/50)).every(p=>p.x>=lo-1&&p.x<=hi+1)}});
    return {gutter:hi-lo,paths};
   },kind);
-  assert.ok(proof.gutter>=20);assert.equal(proof.paths.length,2);
-  assert.ok(proof.paths.every(p=>p.inGutter));assert.notEqual(proof.paths[0].d,proof.paths[1].d);
-  assert.ok(Math.abs(proof.paths[0].startY-proof.paths[1].startY)>=20);
-  assert.ok(Math.abs(proof.paths[0].endY-proof.paths[1].endY)>=20);
+  assert.ok(proof.gutter>=20,'gutter width');assert.equal(proof.paths.length,2,'two visible paths');
+  assert.ok(proof.paths.every(p=>p.inGutter),'wire leaves gutter');assert.notEqual(proof.paths[0].d,proof.paths[1].d,'duplicate wire geometry');
+  assert.ok(Math.abs(proof.paths[0].startY-proof.paths[1].startY)>=20,'independent starts');
+  assert.ok(Math.abs(proof.paths[0].endY-proof.paths[1].endY)>=20,'independent ends');
  };
  const focused=()=>d.locator('[data-midsplice-wire-focused=true]');
  const focusProof=async()=>{await expect(focused()).toHaveCount(1);await expect(d.locator('[data-midsplice-wire-focused=false]')).toHaveAttribute('opacity','.15');await expect(d.locator('[data-midsplice-core][data-midsplice-focused=true]')).toHaveCount(2);};
- await wireGeometryProof('draft');
- await d.locator('[data-midsplice-draft-inspect]').first().click();await focusProof();
+ stage='draft-wire-gutter';await wireGeometryProof('draft');
+ stage='draft-wire-focus';await d.locator('[data-midsplice-draft-inspect]').first().click();await focusProof();
  await expect(d.locator('[data-midsplice-draft]')).toHaveCount(2);
  await d.locator('[data-midsplice-show-all]').click();await expect(focused()).toHaveCount(0);
  await mcore('a',2).click();await focusProof();
@@ -136,11 +139,11 @@ try{
  const [spliceResponse]=await Promise.all([page.waitForResponse(r=>r.url().endsWith(optical(pass)+'/midspan-splices')&&r.request().method()==='POST'),d.locator('[data-midsplice-save]').click()]);
  assert.equal(spliceResponse.status(),201);const result=await spliceResponse.json();assert.equal(result.count,2);assert.equal(result.atomic,true);for(const id of result.ids)state.splices.add(id);
  await expect(d.locator('[data-midsplice-row]')).toHaveCount(2);await expect(d.locator('[data-midsplice-wire=saved]')).toHaveCount(2);await expect(d.locator('[data-midspan-restore]').first()).toBeDisabled();await close();await page.reload();await open(pass);await expect(d.locator('[data-midsplice-row]')).toHaveCount(2);
- await expect(d.locator('[data-midsplice-wire=saved]')).toHaveCount(2);await wireGeometryProof('saved');
- await d.locator('[data-midsplice-inspect]').first().click();await focusProof();
+ stage='saved-wire-gutter';await expect(d.locator('[data-midsplice-wire=saved]')).toHaveCount(2);await wireGeometryProof('saved');
+ stage='saved-wire-focus';await d.locator('[data-midsplice-inspect]').first().click();await focusProof();
  await d.locator('[data-midsplice-editor]').screenshot({path:path.join(out,'fiber-installed-midwire-focus-fa.png')});
  await d.locator('[data-midsplice-show-all]').click();await expect(focused()).toHaveCount(0);
- await wireGeometryProof('saved');await d.locator('[data-midsplice-editor]').screenshot({path:path.join(out,'fiber-installed-midwire-saved-fa.png')});
+ stage='saved-wire-show-all-gutter';await wireGeometryProof('saved');await d.locator('[data-midsplice-editor]').screenshot({path:path.join(out,'fiber-installed-midwire-saved-fa.png')});
  const persisted=(await api('GET',optical(pass)+'/midspan-splices')).splices;
  assert.deepEqual(persisted.map(l=>[l.a.core,l.a.cutSide,l.b.core]).sort((a,b)=>a[0]-b[0]),[[1,'before',2],[2,'before',1]]);
  stage='midsplice-bidirectional-trace';
