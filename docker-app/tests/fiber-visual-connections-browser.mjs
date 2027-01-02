@@ -254,6 +254,20 @@ try{
  await expect(mcore('a',2)).toBeDisabled();await expect(d.locator('[data-midsplice-direct=b]')).toBeVisible();
  await mcore('a',1).click();await mcore('b',2).click();await expect(d.locator('[data-midsplice-wire=draft]')).toHaveCount(1);
  await expect(d.locator('[data-midsplice-draft]')).toHaveCount(1);await expect(d.locator('[data-midspan-add]')).toBeDisabled();
+ // Selecting a queued endpoint is inspection, not a second write. Every
+ // rendered wire exits the right/left edges into the central empty gutter.
+ await mcore('a',1).click();await expect(d.locator('[data-midsplice-wire-focused=true]')).toHaveCount(1);
+ await expect(d.locator('[data-midsplice-core][data-midsplice-focused=true]')).toHaveCount(2);
+ await expect(d.locator('[data-midsplice-draft]')).toHaveCount(1);
+ const gutter=async()=>assert.ok(await d.locator('[data-midsplice-board]').evaluate(board=>{
+  const svg=board.querySelector('.fp-midsplice-wires'),sr=svg.getBoundingClientRect();
+  const a=[...board.querySelectorAll('[data-midsplice-core][data-midsplice-bank=a]')].map(e=>e.getBoundingClientRect());
+  const b=[...board.querySelectorAll('[data-midsplice-core][data-midsplice-bank=b]')].map(e=>e.getBoundingClientRect());
+  const lo=Math.max(...a.map(r=>r.right))-sr.left,hi=Math.min(...b.map(r=>r.left))-sr.left;
+  const wires=[...svg.querySelectorAll('[data-midsplice-wire]')];
+  return hi>lo&&wires.length>0&&wires.every(w=>{const len=w.getTotalLength();return Array.from({length:21},(_,i)=>w.getPointAtLength(len*i/20)).every(p=>p.x>=lo-1&&p.x<=hi+1);});
+ }));
+ await gutter();await d.locator('[data-midsplice-show-all]').click();await expect(d.locator('[data-midsplice-wire-focused=true]')).toHaveCount(0);
  await d.locator('[data-midsplice-undo]').click();await expect(d.locator('[data-midsplice-draft]')).toHaveCount(0);
  await d.locator('[data-midsplice-first]').fill('2');await expect(d.locator('[data-midsplice-summary]')).toContainText('جفت آماده: 1');
  await d.locator('[data-midsplice-range-add]').click();await expect(d.locator('[data-midsplice-wire=draft]')).toHaveCount(1);
@@ -261,6 +275,7 @@ try{
  await expect(d.locator('[data-midsplice-row]')).toHaveCount(1);await expect(d.locator('[data-midsplice-wire=saved]')).toHaveCount(1);await expect(d.locator('[data-midspan-restore]')).toBeDisabled();
  await d.locator('[data-visual-close]').click();await page.reload();d=await open(page,points[1]);await expect(d.locator('[data-midsplice-row]')).toContainText('MID-SPUR');
  await expect(d.locator('[data-midsplice-wire=saved]')).toHaveCount(1);
+ await d.locator('[data-midsplice-inspect]').click();await expect(d.locator('[data-midsplice-wire-focused=true]')).toHaveCount(1);await gutter();
  await d.locator('[data-midsplice-trace]').click();await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(2);await expect(d.locator('[data-visual-hop=cable]').last()).toContainText('PASS → DEST');
  await page.screenshot({path:'../docs/test-results/fiber-visual-midspan-splice-fa.png'});
  await d.locator('[data-visual-close]').click();d=await open(page,points[0]);await core('a',1).click();await d.locator('[data-visual-run-trace]').click();

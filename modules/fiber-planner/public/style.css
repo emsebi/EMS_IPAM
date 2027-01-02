@@ -130,13 +130,32 @@
 .fp-reservation-table th,.fp-reservation-table td{text-align:start;padding:.45rem;border-bottom:1px solid var(--border,#8391a333);overflow-wrap:anywhere}
 .fp-reservation-table .fp-core{white-space:normal}
 /* Explicit midspan cable banks use the same physical core and tube tokens as ordinary splices. */
+/* Facing banks: each core has its own vertical anchor. All links stay in
+   the central gutter, including crossed mappings, rather than over core labels. */
 .fp-midsplice-board{gap:80px;margin-block:12px;background:var(--card);border:4px solid var(--line);align-items:stretch}
-.fp-midsplice-board>.fp-visual-assets>.fp-visual-cable{height:100%;box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-end;margin:0}
-.fp-midsplice-board .fp-visual-cores{margin-bottom:0}
+.fp-midsplice-board>.fp-visual-assets>.fp-visual-cable{height:100%;box-sizing:border-box;display:grid;grid-template-columns:minmax(0,1fr) 68px;grid-template-rows:auto 1fr;gap:8px;align-items:start;margin:0}
+.fp-midsplice-board [data-midsplice-side-bank=b]{grid-template-columns:68px minmax(0,1fr)!important}
+.fp-midsplice-board .fp-visual-cable>h4{grid-column:1/-1;margin:0 0 4px;overflow-wrap:anywhere}
+.fp-midsplice-profile{grid-column:1;grid-row:2;min-width:0;text-align:center}
+.fp-midsplice-board [data-midsplice-side-bank=b] .fp-midsplice-profile{grid-column:2}
+.fp-midsplice-profile p{overflow-wrap:anywhere;margin:8px auto}
+.fp-midsplice-board .fp-visual-cross{width:min(230px,100%);height:auto;aspect-ratio:1;box-sizing:border-box;max-width:100%}
+.fp-midsplice-board .fp-visual-cores{grid-column:2;grid-row:2;display:flex;flex-direction:column;flex-wrap:nowrap;gap:5px;padding:5px;margin:0;border-width:2px;border-radius:8px}
+.fp-midsplice-board [data-midsplice-side-bank=b] .fp-visual-cores{grid-column:1}
+.fp-midsplice-board .fp-visual-cores button{width:100%;min-width:0;min-height:28px;padding:2px 6px;box-sizing:border-box}
 .fp-midsplice-board [data-midsplice-core]:disabled:not([data-draft=true]):not([data-connected=true]){opacity:.52}
 .fp-midsplice-board [data-draft=true]{opacity:1}
+.fp-midsplice-board [data-midsplice-focused=true]{outline:3px solid var(--blue);outline-offset:2px}
 [data-midsplice-editor] select{max-width:100%}
 [data-midsplice-editor] .fp-visual-table:has(tbody:empty){display:none}
-@media(max-width:650px){.fp-midsplice-board{gap:18px;padding:5px}.fp-midsplice-board .fp-visual-cross{width:125px;height:125px;border-width:4px}.fp-midsplice-board .fp-visual-cross button{width:24px;height:24px;font-size:9px}.fp-midsplice-board .fp-visual-cross i{display:none}.fp-midsplice-board .fp-visual-cores{padding:5px;gap:4px}.fp-midsplice-board .fp-visual-cable{padding:5px}.fp-midsplice-board .fp-visual-cores button{min-width:30px}}
-
+@media(max-width:850px){
+ .fp-midsplice-board{gap:36px;padding:5px}
+ .fp-midsplice-board>.fp-visual-assets>.fp-visual-cable,.fp-midsplice-board [data-midsplice-side-bank=b]{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto auto 1fr;padding:5px}
+ .fp-midsplice-board .fp-midsplice-profile,.fp-midsplice-board [data-midsplice-side-bank=b] .fp-midsplice-profile{grid-column:1;grid-row:2}
+ .fp-midsplice-board .fp-visual-cores,.fp-midsplice-board [data-midsplice-side-bank=b] .fp-visual-cores{grid-column:1;grid-row:3;width:64px;box-sizing:border-box;justify-self:end}
+ .fp-midsplice-board [data-midsplice-side-bank=b] .fp-visual-cores{justify-self:start}
+ .fp-midsplice-board .fp-visual-cross{width:125px;border-width:4px}
+ .fp-midsplice-board .fp-visual-cross button{width:24px;height:24px;font-size:9px}
+ .fp-midsplice-board .fp-visual-cross i{display:none}
+}
 .fp-midsplice-wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2;overflow:hidden}
