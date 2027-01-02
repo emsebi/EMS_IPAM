@@ -93,6 +93,8 @@ try{
  await root.getByRole('spinbutton',{name:'First destination core/port',exact:true}).fill('3');await root.getByRole('spinbutton',{name:'Last destination core/port',exact:true}).fill('14');
  await root.getByRole('button',{name:'Preview rows',exact:true}).click();await expect(preview).toContainText('Adapter 2 · Port 3 · upper');await check.check();
  const [panelSave]=await Promise.all([page.waitForResponse(r=>r.url().endsWith(rackPath+'/links')&&r.request().method()==='POST'),save.click()]);assert.equal(panelSave.status(),201);
+  // Wait for the post-save reload to replace the details DOM before opening it.
+  await expect(root.locator('[data-optical-link]')).toHaveCount(12);
  const trace=await api('GET',prefix+'/optical/'+points[0].id+'/trace?'+new URLSearchParams({cableId:cables[0].id,endSide:'start',core:'13'}));
  assert.deepEqual(trace.directions[0].hops.map(h=>h.kind),['cable','splice','cable','panel']);assert.equal(trace.directions[0].hops.at(-1).port,3);
  // Read-only panel ports start the reverse trace from an exact duplex position.

@@ -87,7 +87,7 @@ aa4067beb76d6da753eb78b93e9b1bd567234ccc79b7e4f4140d0575508caa5a  docker-app/tes
 6077254c2b9a449955a8860822f9ab88d2fba4aad76c00ee8a85b534dc0edbc5  docker-app/tests/fiber-midspan-walker.test.mjs
 9e7922842e06997c5146a780b8ccd3be96c900c6adee7bbdc096332806044cca  docker-app/tests/fiber-midspan.test.mjs
 34607e16cdcc3d1a6c1a76106307f6a625d25d33208df3ae0d278b3eb7a645ea  docker-app/tests/fiber-optical-batch.test.mjs
-3f038fb561e1d5ed8294b7e23eeab5c544aa34dea33b9cd72e9446f68a018c1d  docker-app/tests/fiber-optical-browser.mjs
+e3edadbaa5f0aff6fdab62b606449501ddfb2b922b73f631e44c3eb994ada5b5  docker-app/tests/fiber-optical-browser.mjs
 8277fef5ea67c9e164d0340a765626d40a90b7e68a966f85b85263b373a461fc  docker-app/tests/fiber-optical-disconnect.test.mjs
 0ac36bbf403c07b0e74f3590a5fdd8eb0565a3fe1c97773f886b89542ab1f7eb  docker-app/tests/fiber-optical-review.test.mjs
 d6ffbd0ccd72ce140b7ea3751416ff6074460426a863f7bad35ea1774502ac82  docker-app/tests/fiber-panel-management.test.mjs
