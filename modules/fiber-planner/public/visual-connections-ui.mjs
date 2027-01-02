@@ -99,7 +99,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
    const sensitiveRequest=(...args)=>{dialog.dataset.handoffSensitive='true';return request(...args);};
    trace.append(...r.directions.map((d,i)=>E('section',{},E('h4',{text:L('Direction ','جهت ')+(i+1)}),
     E('ol',{},...d.hops.map(h=>E('li',{'data-visual-hop':h.kind,text:h.kind==='cable'?h.code+' / '+h.core+' · '+L('Core color: ','رنگ کور: ')+colorName(h.coreColor)+(h.tube==null?'':' · '+L('Tube ','تیوب ')+h.tube+' '+colorName(h.tubeColor))+' · '+h.steps.map(s=>s.code).join(' → '):h.kind==='panel'?h.code+' / '+h.port+' · '+faceName(h.face):h.kind==='adapter'?L('Recorded internal adapter','آداپتور داخلی ثبت‌شده')+' / '+h.port:h.kind==='handoff'?L('Boundary ','مرز اتصال ')+h.code+' · '+(h.continued?L('Authorized continuation','ادامه مجاز'):L('Continuation in another company','ادامه در شرکت دیگر')):h.kind==='patch-cord'?L('Patch cord ','پچ‌کورد ')+h.code+(h.duplex?' · Duplex '+h.duplex.code+' · '+h.fromLane+' → '+h.toLane:'')+' · '+h.name+' · '+h.fromConnector+' → '+h.toConnector+(h.lengthM===null?'': ' · '+h.lengthM+' m'):L('Recorded splice','فیوژن ثبت‌شده')+(h.cassette?' · '+h.cassette.code+' / '+h.cassette.position:'')}))),
-    E('p',{'data-visual-trace-reason':d.reason,text:L('Trace stops: ','توقف ردیابی: ')+L(d.reason,{'panel':'پیوستگی بعدی پنل ثبت نشده','handoff-boundary':'ادامه در شرکت دیگر؛ مجوز ردیابی وجود ندارد','unconnected':'اتصال ثبت نشده','adapter-disconnected':'آداپتور قطع است','face-unknown':'سمت نامشخص','route-changed':'مسیر تغییر کرده','route-unavailable':'مسیر نامشخص','loop':'حلقه','limit':'محدودیت'}[d.reason]||d.reason)}))));
+    E('p',{'data-visual-trace-reason':d.reason,text:L('Trace stops: ','توقف ردیابی: ')+L({'midspan-cut':'Recorded open intermediate core','midspan-stale':'Intermediate cut requires route review'}[d.reason]||d.reason,{'panel':'پیوستگی بعدی پنل ثبت نشده','handoff-boundary':'ادامه در شرکت دیگر؛ مجوز ردیابی وجود ندارد','unconnected':'اتصال ثبت نشده','adapter-disconnected':'آداپتور قطع است','face-unknown':'سمت نامشخص','route-changed':'مسیر تغییر کرده','midspan-cut':'کور باز در محل برش میانی ثبت شده','midspan-stale':'برش میانی نیازمند بازبینی مسیر است','route-unavailable':'مسیر نامشخص','loop':'حلقه','limit':'محدودیت'}[d.reason]||d.reason)}))));
    for(const [i,d] of r.directions.entries()){const items=trace.children[i].querySelectorAll('[data-visual-hop]');for(const [j,h] of d.hops.entries())if(h.kind==='cable'&&colors.includes(h.coreColor)){items[j].dataset.visualCoreColor=h.coreColor;items[j].style.setProperty('--trace-color',palette[colors.indexOf(h.coreColor)]);}}
    for(const [i,d] of r.directions.entries())if(d.hops.some(h=>['cable','patch-cord'].includes(h.kind)))trace.children[i].append(distanceLocator({E,btn,L,request:sensitiveRequest,path:base+'/trace',params:query,index:i,owns:()=>active()&&n===traceTicket}));
    if(r.directions.some(d=>d.hops.some(h=>h.kind==='cable')))trace.append(btn(L('Show trace on maps','نمایش مسیر روی نقشه‌ها'),()=>openTraceMaps({E,btn,L,request:sensitiveRequest,pointId,query,owns:()=>active()&&n===traceTicket,mount:dialog}),{'data-open-trace-maps':''}));
@@ -168,11 +168,55 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
  const search=E('input',{type:'search','data-connection-search':'','aria-label':L('Search connections','جستجوی اتصال‌ها'),placeholder:L('Search name, code, core or status','جستجوی نام، کد، کور یا وضعیت')}),shown=E('span',{'data-connection-shown':'','aria-live':'polite'});
  const table=E('div',{class:'fp-visual-table'},E('table',{},E('caption',{text:L('Connections · saved records and unsaved drafts','اتصال‌ها · ثبت‌شده‌ها و پیش‌نویس‌های ذخیره‌نشده')}),E('thead',{},E('tr',{},...['Point / operation','Source','Destination','Status','Action'].map((en,i)=>E('th',{scope:'col',text:L(en,['نقطه / عمل','مبدأ','مقصد','وضعیت','عملیات'][i])})))),rows));
  textA.oninput=()=>{suggestions();updateActions();};textB.oninput=textA.oninput;paste.oninput=()=>updateActions();search.oninput=()=>renderTable();
+ // Independent, explicit documentation of an open intermediate core. This
+ // never writes a splice, changes route geometry or touches physical equipment.
+ const midSelect=E('select',{'data-midspan-cable':'','aria-label':L('Passing cable occurrence','کابل عبوری و محل عبور')}),
+  midFirst=E('input',{type:'number',min:1,value:1,'data-midspan-first':''}),midLast=E('input',{type:'number',min:1,value:1,'data-midspan-last':''}),
+  midRows=E('div',{'data-midspan-rows':''});
+ const midBlocked=()=>busy||!active()||!isEditable()||uncertain||drafts.length>0||hasText();
+ const midWrite=async(path,options,message)=>{
+  if(midBlocked())return;
+  setBusy(true);try{await request(base+'/midspan'+path,options);if(active())await load(message);}
+  catch(e){if(active())await load(e.message);}finally{setBusy(false);}
+ };
+ const midAdd=btn(L('Record open cores','ثبت کورهای باز'),()=>{
+  const c=data?.midspan.candidates.find(c=>c.cableId+':'+c.stepId===midSelect.value);
+  const first=Number(midFirst.value),last=Number(midLast.value);
+  if(!c||!Number.isSafeInteger(first)||!Number.isSafeInteger(last)||first<1||last<first||last>c.profile.total||last-first>=288){status.textContent=L('Choose a valid core range (max 288).','بازه معتبر کور (حداکثر ۲۸۸) انتخاب کنید.');return;}
+  if(midBlocked()||!confirm(L('Record the selected cores as open at this occurrence? This is a documentation change only.','کورهای انتخاب‌شده در این محل باز ثبت شوند؟ فقط مستندات تغییر می‌کنند.')))return;
+  midWrite('',{method:'POST',body:JSON.stringify({cableId:c.cableId,routeId:c.routeId,routeRevision:c.routeRevision,stepId:c.stepId,first,last})},L('Open cores recorded. Other cores and the route are unchanged.','کورهای باز ثبت شدند؛ مسیر و سایر کورها بدون تغییرند.'));
+ },{'data-midspan-add':''});
+ const midForm=E('div',{class:'fp-toolbar'},E('label',{},L('Cable / occurrence','کابل / محل عبور'),midSelect),E('label',{},L('First core','از کور'),midFirst),E('label',{},L('Last core','تا کور'),midLast),midAdd);
+ const midRoot=E('section',{class:'fp-connection-editor','data-midspan-editor':'',hidden:true},E('h4',{text:L('Open cores in a passing cable','برش میانی کابل عبوری')}),
+  E('p',{class:'fp-muted',text:L('Unrecorded passages remain intact. Record an open core only after verifying the physical cut. This does not join its ends to another cable.','عبور ثبت‌نشده دست‌نخورده می‌ماند. فقط پس از بررسی برش فیزیکی، کور باز را ثبت کنید. این عمل دو سر را به کابل دیگری متصل نمی‌کند.')}),midForm,midRows);
+ function midActions(){
+  const blocked=midBlocked();midForm.hidden=!isEditable()||!data?.midspan.candidates.length;
+  midSelect.disabled=midFirst.disabled=midLast.disabled=blocked;midAdd.disabled=blocked||!midSelect.value;
+  for(const el of midRows.querySelectorAll('button'))el.disabled=blocked;
+ }
+ function renderMidspan(){
+  const mid=data?.midspan;midRoot.hidden=!mid||(!mid.candidates.length&&!mid.cuts.length);
+  const selected=midSelect.value;
+  midSelect.replaceChildren(...(mid?.candidates||[]).map(c=>E('option',{value:c.cableId+':'+c.stepId,text:c.code+' · '+c.name+' · '+c.previousCode+' → '+c.nextCode+' · #'+(c.position+1)+' · '+c.profile.total+' '+L('cores','کور')})));
+  if([...midSelect.options].some(o=>o.value===selected))midSelect.value=selected;
+  const max=()=>{const c=mid?.candidates.find(c=>c.cableId+':'+c.stepId===midSelect.value);midFirst.max=midLast.max=c?.profile.total||1;};
+  max();midSelect.onchange=max;
+  midRows.replaceChildren(...(mid?.cuts||[]).map(c=>{
+   const occurrence=mid.candidates.find(e=>e.cableId===c.cableId&&e.stepId===c.stepId);
+   const desc=c.code+' · '+L('Core ','کور ')+c.core+(occurrence?' · #'+(occurrence.position+1)+' · '+occurrence.previousCode+' → '+occurrence.nextCode:'');
+   return E('div',{class:'fp-toolbar','data-midspan-row':c.id,'data-midspan-core':c.core},
+    E('span',{text:desc+' · '+(c.stale?L('Route changed; review required','مسیر تغییر کرده؛ نیازمند بازبینی'):L('Recorded open','باز ثبت‌شده'))}),
+    ...(isEditable()?[btn(c.stale?L('Clear stale cut after physical review','رفع رکورد قدیمی پس از بررسی'):L('Record restored continuity','ثبت پیوستگی مجدد'),()=>{
+     if(midBlocked()||!confirm(L('Confirm that the physical core is continuous before removing this open record.','پیش از حذف رکورد برش، پیوستگی واقعی این کور را تأیید کنید.')))return;
+     midWrite('/'+c.id,{method:'DELETE'},L('Open record removed after review.','رکورد برش پس از بررسی برداشته شد.'));
+    },{'data-midspan-restore':c.id})]:[]));
+  }));midActions();
+ }
  dialog.append(E('header',{class:'fp-toolbar'},E('h3',{text:L('Inside: ','نمای داخلی: ')+(pointLabel||L('Selected point','نقطه انتخاب‌شده'))}),close),instructions,
   E('div',{class:'fp-toolbar'},E('label',{},L('Connection type: ','نوع اتصال: '),modeSelect),E('label',{},L('Panel face: ','سمت پنل: '),faceSelect),reload,allWires),status,patchDetails,selectors,wireLegend,board,
   E('details',{class:'fp-visual-range'},E('summary',{text:L('Connect a numbered range','اتصال یک بازه شماره‌دار')}),E('div',{class:'fp-toolbar'},E('label',{},L('Source from','مبدأ از'),rangeFirst),E('label',{},L('to','تا'),rangeLast),E('label',{},L('Destination starts at','مقصد از'),rangeTarget),rangeAdd)),
-  editor,E('div',{class:'fp-toolbar'},search,shown),bulkEditor,table,E('div',{class:'fp-visual-savebar'},count,undo,save),E('div',{class:'fp-toolbar'},traceButton,remove),cassettes.root,trace,
-  E('p',{class:'fp-muted',text:L('Recorded cable ends only. A passing route is not a cut or splice. Switch interfaces and mid-span cuts are not edited here.','فقط سر کابل‌های ثبت‌شده؛ عبور مسیر، برش یا فیوژن نیست. برش میانی و اینترفیس سوئیچ در این نما ویرایش نمی‌شوند.')}));
+  editor,E('div',{class:'fp-toolbar'},search,shown),bulkEditor,table,E('div',{class:'fp-visual-savebar'},count,undo,save),E('div',{class:'fp-toolbar'},traceButton,remove),cassettes.root,midRoot,trace,
+  E('p',{class:'fp-muted',text:L('Recorded cable ends only. A passing route is not a cut or splice. Use the passing-cable section for open cores. Switch interfaces are not edited here.','فقط سر کابل‌های ثبت‌شده؛ عبور مسیر، برش یا فیوژن نیست. کور باز را در بخش کابل عبوری ثبت کنید؛ اینترفیس سوئیچ در این نما ویرایش نمی‌شود.')}));
  function errorText(e){const messages={
   occupied:['An endpoint is occupied or already in the draft table.','سر اتصال اشغال است یا قبلاً در جدول پیش‌نویس آمده است.'],endpoint:['Select both cable ends, or a panel socket.','دو سر کابل یا سوکت پنل مقصد را انتخاب کنید.'],
   'same-cable':['Choose a different physical cable for B.','برای B یک کابل فیزیکی دیگر انتخاب کنید.'],range:['Invalid numbered range.','بازه شماره‌دار نامعتبر است.'],limit:['Maximum 288 draft pairs.','حداکثر ۲۸۸ جفت در هر ذخیره.'],
@@ -253,6 +297,7 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   status.textContent=L('Pair(s) added to drafts. Select the next pair or save all.','جفت‌ها به پیش‌نویس اضافه شدند؛ جفت بعدی را انتخاب کنید یا همه را ذخیره کنید.');render();
  }
  function updateActions(){
+  midActions();
   const blocked=busy||!active()||!isEditable();
   bulkCount.textContent=L('Selected: ','انتخاب‌شده: ')+bulkSelected.size;
   bulkPrepare.disabled=blocked||hasText()||!bulkSelected.size;bulkInput.hidden=!bulkReferences.size;
@@ -410,8 +455,8 @@ export function openVisualConnections({E,btn,L,request,pointId,pointLabel,canEdi
   svg.dataset.wireFocus=String(hasFocus);allWires.disabled=!hasFocus;
  }
  async function load(message='',reviewUncertain=false){
-  const n=++ticket;data=null;catalog=null;allWires.disabled=true;clearSelection();cassettes.update(null,null,false,mode==='splice');selectors.replaceChildren();cables.replaceChildren();panels.replaceChildren();svg.replaceChildren();updateActions();status.textContent=L('Loading saved connections…','در حال دریافت اتصال‌های ثبت‌شده…');
-  try{const [result,locations]=await Promise.all([request(base),request(base+'/cassettes')]);if(!active()||n!==ticket)return;data={...result,...locations};catalog=connectionCatalog(data);
+  const n=++ticket;data=null;catalog=null;renderMidspan();allWires.disabled=true;clearSelection();cassettes.update(null,null,false,mode==='splice');selectors.replaceChildren();cables.replaceChildren();panels.replaceChildren();svg.replaceChildren();updateActions();status.textContent=L('Loading saved connections…','در حال دریافت اتصال‌های ثبت‌شده…');
+  try{const [result,locations,midspan]=await Promise.all([request(base),request(base+'/cassettes'),request(base+'/midspan')]);if(!active()||n!==ticket)return;data={...result,...locations,midspan};catalog=connectionCatalog(data);renderMidspan();
    if(reviewUncertain)uncertain=false;
    // A saved response can be lost. Reconcile only exact endpoint pairs; never
    // replace occupied endpoints or rebase a stale route/panel revision silently.

@@ -224,7 +224,28 @@ try{
  await d.locator('[data-visual-close]').click();await page.reload();d=await open();await core('a',1).click();await d.locator('[data-visual-run-trace]').click();await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(2);
  await page.screenshot({path:'../docs/test-results/fiber-visual-type-conversion-reopened-fa.png'});
  assert.deepEqual((await api('GET',prefix+'/maps/'+map.id)).item,beforeMap);assert.deepEqual(await api('GET',prefix+'/routes?companyId=test-co'),beforeRoutes);assert.deepEqual(await api('GET',prefix+'/cables?companyId=test-co'),beforeCables);
- await d.locator('[data-visual-close]').click();d=await open(page,points[0]);await expect(d.locator('[data-visual-missing-cable]')).toContainText('کابل دوم');await expect(d.locator('[data-visual-save]')).toBeDisabled();await d.locator('[data-visual-close]').click();d=await open(page,points[1]);await expect(d.locator('[data-visual-cables]')).toContainText('عبور مسیر');assert.equal((await api('GET',path(points[1]))).links.length,0);await d.locator('[data-visual-close]').click();
+ await d.locator('[data-visual-close]').click();d=await open(page,points[0]);await expect(d.locator('[data-visual-missing-cable]')).toContainText('کابل دوم');await expect(d.locator('[data-visual-save]')).toBeDisabled();await d.locator('[data-visual-close]').click();d=await open(page,points[1]);await expect(d.locator('[data-visual-cables]')).toContainText('عبور مسیر');assert.equal((await api('GET',path(points[1]))).links.length,0);
+ // A passing cable is not a splice endpoint. Document an explicit open
+ // core from the ordinary Persian map point, then verify both trace sides.
+ await expect(d.locator('[data-midspan-editor]')).toBeVisible();
+ await expect(d.locator('[data-midspan-cable] option')).toHaveCount(1);
+ await expect(d.locator('[data-midspan-cable] option')).toContainText('SOURCE → ODC-02');
+ page.once('dialog',x=>x.accept());await d.locator('[data-midspan-add]').click();
+ await expect(d.locator('[data-midspan-core="1"]')).toHaveCount(1);
+ await d.locator('[data-visual-close]').click();await page.reload();
+ d=await open(page,points[1]);await expect(d.locator('[data-midspan-core="1"]')).toBeVisible();
+ await page.screenshot({path:'../docs/test-results/fiber-visual-midspan-open-fa.png'});
+ await d.locator('[data-visual-close]').click();d=await open(page,points[0]);await core('a',1).click();await d.locator('[data-visual-run-trace]').click();
+ await expect(d.locator('[data-visual-trace-reason=midspan-cut]')).toContainText('برش میانی');
+ await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(1);await expect(d.locator('[data-visual-hop=cable]')).toContainText('SOURCE → PASS');
+ await core('a',2).click();await d.locator('[data-visual-run-trace]').click();await expect(d.locator('[data-visual-hop=cable]').first()).toContainText('ODC-02');
+ await d.locator('[data-visual-close]').click();d=await open();await core('a',1).click();await d.locator('[data-visual-run-trace]').click();
+ await expect(d.locator('[data-visual-trace-reason=midspan-cut]')).toBeVisible();
+ await expect(d.locator('[data-visual-hop=cable]').first()).toContainText('ODC-02 → PASS');
+ await page.screenshot({path:'../docs/test-results/fiber-visual-midspan-trace-fa.png'});
+ await d.locator('[data-visual-close]').click();d=await open(page,points[1]);page.once('dialog',x=>x.accept());await d.locator('[data-midspan-restore]').click();
+ await expect(d.locator('[data-midspan-row]')).toHaveCount(0);assert.equal((await api('GET',path(points[1])+'/midspan')).cuts.length,0);
+ await d.locator('[data-visual-close]').click();
  await Promise.all([page.waitForEvent('load'),page.locator('#languageSelect').selectOption('en')]);d=await open();await expect(d.locator('[data-visual-cable-select=b]')).toBeVisible();await core('a',1).click();await d.locator('[data-visual-run-trace]').click();await expect(d.locator('[data-visual-hop=cable]')).toHaveCount(2);await expect(d.locator('[data-visual-row=saved]')).toHaveCount((await api('GET',path(odc))).links.length);
  await page.setViewportSize({width:430,height:1000});await page.evaluate(()=>document.documentElement.setAttribute('data-theme','dark'));assert.ok(await d.evaluate(e=>e.scrollWidth<=e.clientWidth+1));await page.screenshot({path:'../docs/test-results/fiber-visual-batch-dark-en.png'});await d.locator('[data-visual-close]').click();
  const foreign=await api('POST','/api/companies',{name:'Private batch scope'},201),hidden=(await api('POST',prefix+'/points?companyId='+foreign.id,{code:'HIDDEN',name:'Hidden point',kind:'odc',status:'planned',location:'',notes:''},201)).item;

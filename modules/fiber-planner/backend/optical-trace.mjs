@@ -24,7 +24,10 @@ export function opticalWalker({ends,panels,links,adapters,current,cableHop,hando
    if(e.cableId&&edge==='cable'){
     const from=ends.get(endKey(e)),to=ends.get(endKey({...e,endSide:e.endSide==='start'?'end':'start'}));
     if(!from||!to)return stop('route-unavailable');
-    hops.push(await cableHop(from,e.core));e={...to,core:e.core};edge='external';continue;
+    const hop=await cableHop(from,e.core);
+    if(hop.stopReason==='midspan-stale')return stop(hop.stopReason);
+    hops.push(hop);if(hop.stopReason)return stop(hop.stopReason);
+    e={...to,core:e.core};edge='external';continue;
    }
    if(e.panelId&&edge==='internal'){
     if(!['front','rear'].includes(e.face))return stop('panel');

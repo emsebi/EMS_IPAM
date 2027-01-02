@@ -1,8 +1,8 @@
 {
   "id": "fiber-planner",
   "name": "Fiber Planner",
-  "version": "0.28.0-lab.1",
-  "description": "Scoped cables, shared points, ordered routes, geographic and indoor maps, saved map geometry and explicit entry/exit map links. Explicit whole-route cable-end splices, numbered panels and optical trace; explicit two-company handoff sockets with separate approvals. Mid-span connections remain under development.",
+  "version": "0.29.0-lab.1",
+  "description": "Scoped cables, shared points, ordered routes, geographic and indoor maps, saved map geometry and explicit entry/exit map links. Explicit whole-route cable-end splices, numbered panels and optical trace; explicit two-company handoff sockets with separate approvals. Recorded intermediate open cores truncate tracing without changing cable geometry. Mid-span splices remain under development.",
   "enabled": true,
   "apiVersion": 1,
   "permissions": [
